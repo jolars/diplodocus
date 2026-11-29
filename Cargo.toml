@@ -27,7 +27,7 @@ name = "diplodocus"
 path = "src/main.rs"
 
 [dependencies]
-arity-parser = "=0.8.0"
+arity-parser = "=0.9.0"
 base64 = "=0.23.1"
 clap = { version = "4.5", features = ["derive"] }
 console = "0.16"
@@ -41,13 +41,13 @@ image = { version = "=0.25.10", default-features = false, features = [
   "png",
 ] }
 indicatif = "0.18"
-jupyter-protocol = "=2.0.3"
+jupyter-protocol = "=2.0.4"
 jupyter-zmq-client = { version = "=3.0.1", features = ["tokio-runtime"] }
 katex = { package = "katex-rs", version = "=0.3.0", default-features = false }
 markup5ever_rcdom = "=0.40.1"
 panache-parser = "=0.36.0"
 pep440_rs = "=0.7.3"
-notify = "=8.2.0"
+notify = "=9.0.0"
 percent-encoding = "=2.3.2"
 png = "=0.18.1"
 pydocstring = "=0.4.1"
@@ -66,9 +66,9 @@ rowan = "=0.17.0"
 rusqlite = { version = "=0.43.0", default-features = false, features = [
   "bundled",
 ] }
-ruff_python_ast = "=0.0.22"
-ruff_python_parser = "=0.0.22"
-ruff_text_size = "=0.0.22"
+ruff_python_ast = "=0.0.23"
+ruff_python_parser = "=0.0.23"
+ruff_text_size = "=0.0.23"
 rustdoc-types = "=0.61.0"
 serde = { version = "1.0", features = ["derive"] }
 semver = "=1.0.28"
@@ -97,11 +97,11 @@ tokio = { version = "1.36", features = [
   "signal",
   "io-util",
 ] }
-toml = "=1.2.1"
+toml = "=1.2.3"
 two-face = { version = "=0.5.2", default-features = false, features = [
   "syntect-fancy",
 ] }
-url = "=2.5.8"
+url = "=2.5.9"
 zune-core = "=0.5.3"
 zune-jpeg = "=0.5.15"
 
@@ -122,7 +122,7 @@ tokio = { version = "1.36", features = [
 [build-dependencies]
 clap = { version = "4.5", features = ["derive"] }
 clapdown = "=0.3.1"
-toml = "=1.2.1"
+toml = "=1.2.3"
 
 [profile.dist]
 inherits = "release"
