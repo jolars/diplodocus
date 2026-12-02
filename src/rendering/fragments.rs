@@ -148,7 +148,7 @@ pub fn fragment_inventory(site: &Site<'_>) -> Result<FragmentInventory, SiteErro
     let mut assets =
         std::collections::BTreeSet::from([CONTENT_CSS.into(), TABSETS.into(), SEARCH_INDEX.into()]);
     assets.extend(images.into_cache().into_files().map(|(path, _)| path));
-    for digest in site.assets.keys() {
+    for (digest, _) in site.published_assets() {
         assets.insert(site.asset_route(digest)?);
     }
     assets.extend(site.public_assets.keys().cloned());

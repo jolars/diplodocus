@@ -37,7 +37,7 @@ pub use publish::{RenderedFile, RenderedSite};
 use crate::configuration::ExecutionMode;
 use crate::execution::{
     CellExecutionResult, EffectiveCellOptions, ExecutionFailure, ExecutionOutput, ExecutionPage,
-    OutputVisibility, PreparedCell, validate_figure_options,
+    PreparedCell, validate_figure_options,
 };
 use crate::ir::SourceSegment;
 
@@ -132,8 +132,8 @@ fn presentation<'a>(
     }
     let execution = &options.execution;
     CellPresentation {
-        source: (execution.include.value && execution.echo.value).then_some(source),
-        outputs: if execution.include.value && execution.output.value != OutputVisibility::Hide {
+        source: execution.shows_source().then_some(source),
+        outputs: if execution.shows_output() {
             outputs
         } else {
             &[]

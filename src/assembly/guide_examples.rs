@@ -7,6 +7,7 @@ use crate::validation::ContentAsset;
 use serde::Deserialize;
 use std::io::Read;
 use std::process::Stdio;
+use std::time::Duration;
 
 type Plans = BTreeMap<String, Vec<Example>>;
 
@@ -28,9 +29,13 @@ impl WorkspaceSources {
         for (id, page) in &self.prepared_pages {
             let collection = &self.workspace.content_collections
                 [&self.configuration.content[page.collection].id];
-            let examples = guide_examples::plan(&page.source, collection, &self.workspace, |id| {
-                self.paths.packages.iter().any(|package| package.id == id)
-            })
+            let examples = guide_examples::plan(
+                &page.source,
+                page.preparation(),
+                collection,
+                &self.workspace,
+                |id| self.paths.packages.iter().any(|package| package.id == id),
+            )
             .map_err(|(span, message)| failure(page, span, message))?;
             if !examples.is_empty() {
                 let mut blocks = self.workspace.pages[id].document.document.blocks.clone();
@@ -43,7 +48,7 @@ impl WorkspaceSources {
                         outputs: Vec::new(),
                     })
                     .collect::<Vec<_>>();
-                if !guide_examples::project(&mut blocks, &shapes) {
+                if !guide_examples::project(&mut blocks, page.preparation(), &shapes) {
                     return Err(failure(
                         page,
                         examples[0].span,
@@ -77,6 +82,7 @@ impl WorkspaceSources {
             }
             let mut results = BTreeMap::new();
             let mut assets = BTreeMap::new();
+            let mut sessions = Vec::new();
             for group in groups {
                 let example = group[0].1;
                 let package = self
@@ -177,74 +183,95 @@ impl WorkspaceSources {
                     .kill_on_drop(true);
                 #[cfg(target_os = "linux")]
                 command.process_group(0);
-                let child = command
-                    .spawn()
-                    .map_err(|error| failure(page, example.span, error.to_string()))?;
-                let mut process = super::rd_examples::Process {
-                    #[cfg(target_os = "linux")]
-                    group: child
-                        .id()
-                        .and_then(|pid| rustix::process::Pid::from_raw(pid as i32)),
-                    child,
-                };
-                let failed = |message: String| {
-                    let index = fs::read_to_string(staging.path().join("progress"))
-                        .ok()
-                        .and_then(|value| value.parse::<usize>().ok());
-                    let block = index
-                        .and_then(|index| group.get(index))
-                        .map_or(example, |(_, block)| *block);
-                    failure(page, block.span, message)
-                };
-                let status = tokio::select! {
-                    status = process.child.wait() => status?,
-                    message = super::documenter_examples::progress(staging.path(), group.len(), deadlines) => {
-                        super::rd_examples::terminate(&mut process, deadlines).await?;
-                        return Err(failed(message.replace("Documenter", "guide")));
-                    },
-                    () = cancellation.as_mut() => {
-                        super::rd_examples::terminate(&mut process, deadlines).await?;
-                        return Err(AssemblyError::Cancelled);
+                sessions.push(GuideSession {
+                    command,
+                    process: None,
+                    staging,
+                    errors,
+                    package_root: package.path.clone(),
+                    group,
+                });
+            }
+
+            let mut schedule: Vec<_> = sessions
+                .iter()
+                .enumerate()
+                .flat_map(|(session, runner)| {
+                    runner
+                        .group
+                        .iter()
+                        .enumerate()
+                        .map(move |(cell, (ordinal, _))| (*ordinal, session, cell))
+                })
+                .collect();
+            if page.preparation().is_some() {
+                schedule.sort_unstable_by_key(|&(ordinal, _, _)| ordinal);
+            }
+            let run = async {
+                for (_, session, cell) in schedule {
+                    sessions[session]
+                        .run_cell(cell, page, deadlines, cancellation)
+                        .await?;
+                    if cell + 1 == sessions[session].group.len() {
+                        sessions[session]
+                            .finish(page, deadlines, cancellation)
+                            .await?;
                     }
-                };
-                drop(process);
-                if !status.success() {
-                    let message = read_bounded(&errors)
-                        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-                        .unwrap_or_default();
-                    let message = message
-                        .replace(staging.path().to_string_lossy().as_ref(), "<runner>")
-                        .replace(package.path.to_string_lossy().as_ref(), "<package>");
-                    return Err(failed(format!(
-                        "{} guide execution failed ({status}). {}",
-                        example.language,
-                        message.trim()
-                    )));
                 }
-                let output: Results = serde_json::from_slice(
-                    &read_bounded(&staging.path().join("results.json"))
-                        .map_err(|error| failed(error.to_string()))?,
-                )
-                .map_err(|error| failed(format!("Invalid guide output: {error}")))?;
-                if output.blocks.len() != group.len() || output.version.trim().is_empty() {
-                    return Err(failed("Incomplete guide execution results.".into()));
+                for session in &sessions {
+                    let example = session.group[0].1;
+                    let failed = |message| failure(page, example.span, message);
+                    let output: Results = serde_json::from_slice(
+                        &read_bounded(&session.staging.path().join("results.json"))
+                            .map_err(|error| failed(error.to_string()))?,
+                    )
+                    .map_err(|error| failed(format!("Invalid guide output: {error}")))?;
+                    if output.blocks.len() != session.group.len()
+                        || output.version.trim().is_empty()
+                    {
+                        return Err(failed("Incomplete guide execution results.".into()));
+                    }
+                    for (index, ((ordinal, block), outputs)) in
+                        session.group.iter().zip(output.blocks).enumerate()
+                    {
+                        let outputs =
+                            decode_outputs(outputs, index, session.staging.path(), &mut assets)
+                                .map_err(|error| failure(page, block.span, error.to_string()))?;
+                        results.insert(
+                            *ordinal,
+                            GuideExampleOutcome {
+                                span: block.span,
+                                package: block.package.clone(),
+                                runtime_version: output.version.clone(),
+                                outputs,
+                            },
+                        );
+                    }
                 }
-                for (index, ((ordinal, block), outputs)) in
-                    group.into_iter().zip(output.blocks).enumerate()
-                {
-                    let outputs = decode_outputs(outputs, index, staging.path(), &mut assets)
-                        .map_err(|error| failure(page, block.span, error.to_string()))?;
-                    results.insert(
-                        ordinal,
-                        GuideExampleOutcome {
-                            span: block.span,
-                            package: block.package.clone(),
-                            runtime_version: output.version.clone(),
-                            outputs,
-                        },
-                    );
+                Ok::<_, AssemblyError>(())
+            }
+            .await;
+            if let Err(error) = run {
+                for session in &mut sessions {
+                    if let Some(process) = &mut session.process {
+                        process.kill();
+                    }
                 }
-                staging.close()?;
+                for session in &mut sessions {
+                    if let Some(process) = &mut session.process
+                        && let Err(cleanup) =
+                            super::rd_examples::terminate(process, deadlines).await
+                    {
+                        return Err(AssemblyError::Cleanup {
+                            cause: Box::new(error),
+                            source: std::io::Error::other(cleanup),
+                        });
+                    }
+                }
+                return Err(error);
+            }
+            for session in sessions {
+                session.staging.close()?;
             }
             self.revalidate()?;
             let results = results.into_values().collect::<Vec<_>>();
@@ -254,7 +281,8 @@ impl WorkspaceSources {
                 .get_mut(&id)
                 .expect("authored page")
                 .document;
-            if !guide_examples::project(&mut document.document.blocks, &results) {
+            if !guide_examples::project(&mut document.document.blocks, page.preparation(), &results)
+            {
                 return Err(failure(
                     page,
                     examples[0].span,
@@ -276,6 +304,130 @@ impl WorkspaceSources {
             self.native_assets.extend(assets);
         }
         Ok(())
+    }
+}
+
+// Each helper waits for a permit before a cell and acknowledges its completion
+// after writing outputs. The filesystem handshake leaves the cell's stdin alone.
+struct GuideSession<'a> {
+    command: tokio::process::Command,
+    process: Option<super::rd_examples::Process>,
+    staging: tempfile::TempDir,
+    errors: PathBuf,
+    package_root: PathBuf,
+    group: Vec<(usize, &'a Example)>,
+}
+
+impl GuideSession<'_> {
+    async fn run_cell(
+        &mut self,
+        index: usize,
+        page: &PreparedPage,
+        deadlines: ExecutionDeadlines,
+        cancellation: &mut ExecutionCancellation<'_>,
+    ) -> Result<(), AssemblyError> {
+        let example = self.group[index].1;
+        if self.process.is_none() {
+            let child = self
+                .command
+                .spawn()
+                .map_err(|error| failure(page, example.span, error.to_string()))?;
+            self.process = Some(super::rd_examples::Process {
+                #[cfg(target_os = "linux")]
+                group: child
+                    .id()
+                    .and_then(|pid| rustix::process::Pid::from_raw(pid as i32)),
+                child,
+            });
+            self.wait_for(
+                Some("ready"),
+                deadlines.startup,
+                page,
+                example,
+                cancellation,
+            )
+            .await?;
+        }
+        fs::write(self.staging.path().join(format!("run-{index}")), [])?;
+        self.wait_for(
+            Some(&format!("done-{index}")),
+            deadlines.cell,
+            page,
+            example,
+            cancellation,
+        )
+        .await
+    }
+
+    async fn finish(
+        &mut self,
+        page: &PreparedPage,
+        deadlines: ExecutionDeadlines,
+        cancellation: &mut ExecutionCancellation<'_>,
+    ) -> Result<(), AssemblyError> {
+        self.wait_for(
+            None,
+            deadlines.shutdown,
+            page,
+            self.group.last().unwrap().1,
+            cancellation,
+        )
+        .await?;
+        self.process.take();
+        Ok(())
+    }
+
+    async fn wait_for(
+        &mut self,
+        marker: Option<&str>,
+        milliseconds: u64,
+        page: &PreparedPage,
+        example: &Example,
+        cancellation: &mut ExecutionCancellation<'_>,
+    ) -> Result<(), AssemblyError> {
+        let marker = marker.map(|name| self.staging.path().join(name));
+        let process = self.process.as_mut().expect("started guide session");
+        let wait_marker = async {
+            let Some(path) = &marker else {
+                return std::future::pending().await;
+            };
+            while !path.try_exists()? {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Ok::<_, std::io::Error>(())
+        };
+        let status = tokio::select! {
+            biased;
+            () = cancellation.as_mut() => return Err(AssemblyError::Cancelled),
+            status = process.child.wait() => status?,
+            result = wait_marker => return result.map_err(Into::into),
+            () = tokio::time::sleep(Duration::from_millis(milliseconds.max(1))) => {
+                return Err(failure(page, example.span, "Native guide execution timed out."));
+            }
+        };
+        if status.success()
+            && marker
+                .as_ref()
+                .map(|path| path.try_exists())
+                .transpose()?
+                .unwrap_or(true)
+        {
+            return Ok(());
+        }
+        let message = read_bounded(&self.errors)
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .unwrap_or_default()
+            .replace(self.staging.path().to_string_lossy().as_ref(), "<runner>")
+            .replace(self.package_root.to_string_lossy().as_ref(), "<package>");
+        Err(failure(
+            page,
+            example.span,
+            format!(
+                "{} guide execution failed ({status}). {}",
+                example.language,
+                message.trim()
+            ),
+        ))
     }
 }
 

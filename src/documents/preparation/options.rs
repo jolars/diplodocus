@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::configuration::ExecutionEngine;
 use crate::diagnostics::{Diagnostic, DiagnosticCode};
 use crate::execution::{
     EffectiveCellOptions, EffectiveOption, ExecutionDefaults, OptionOrigin, OutputVisibility,
@@ -14,6 +15,7 @@ use super::scalars::Value;
 pub(super) fn document_defaults(
     source: &str,
     metadata: Option<&MetadataValue>,
+    engine: Option<ExecutionEngine>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> (ExecutionDefaults, bool) {
     let mut options = EffectiveCellOptions::default();
@@ -57,14 +59,14 @@ pub(super) fn document_defaults(
                         if matches!(key, "mode" | "engine" | "kernel" | "<<") {
                             continue;
                         }
-                        if !inheritable(key) {
+                        if !inheritable(key) || !engine_supports(engine, key) {
                             diagnostics.push(error(
                                 DiagnosticCode::UnsupportedQmdMetadata,
                                 format!("Unsupported document execution option `{key}`."),
                                 option.span,
                             ));
                         } else if let Some(value) =
-                            parse_option(key, Value::Yaml(&option.value, source))
+                            parse_option(key, Value::Yaml(&option.value, source), engine)
                         {
                             apply(
                                 &mut options,
@@ -113,6 +115,7 @@ pub(super) fn cell_options(
     source: &str,
     cell: &CodeCell,
     defaults: &ExecutionDefaults,
+    engine: Option<ExecutionEngine>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> EffectiveCellOptions {
     let mut options = EffectiveCellOptions {
@@ -147,7 +150,7 @@ pub(super) fn cell_options(
                 diagnostics.push(diagnostic);
             }
             for declaration in &group {
-                if !supported(key) {
+                if !supported(key) || !engine_supports(engine, key) {
                     diagnostics.push(error(
                         DiagnosticCode::UnsupportedCellOption,
                         format!("Unsupported cell option `{key}`."),
@@ -170,7 +173,7 @@ pub(super) fn cell_options(
                         None => Value::Inline(""),
                     },
                 };
-                if let Some(value) = parse_option(key, value) {
+                if let Some(value) = parse_option(key, value, engine) {
                     if group.len() == 1 {
                         let origin = match tier {
                             CellOptionSource::InlineInfo => OptionOrigin::Inline {
@@ -200,7 +203,22 @@ fn inheritable(key: &str) -> bool {
 }
 
 fn supported(key: &str) -> bool {
-    inheritable(key) || matches!(key, "label" | "fig-alt" | "fig-cap" | "fig-subcap")
+    inheritable(key)
+        || matches!(
+            key,
+            "package" | "label" | "fig-alt" | "fig-cap" | "fig-subcap"
+        )
+}
+
+fn engine_supports(engine: Option<ExecutionEngine>, key: &str) -> bool {
+    !matches!(
+        (engine, key),
+        (Some(ExecutionEngine::Jupyter), "package")
+            | (
+                Some(ExecutionEngine::Native),
+                "error" | "fig-alt" | "fig-cap" | "fig-subcap"
+            )
+    )
 }
 
 pub(super) fn valid_label(label: &str) -> bool {
@@ -214,6 +232,7 @@ pub(super) fn valid_label(label: &str) -> bool {
 }
 
 enum ParsedOption {
+    Package(String),
     Eval(bool),
     Echo(bool),
     Output(OutputVisibility),
@@ -225,8 +244,13 @@ enum ParsedOption {
     FigSubcap(Vec<String>),
 }
 
-fn parse_option(key: &str, value: Value<'_>) -> Option<ParsedOption> {
+fn parse_option(
+    key: &str,
+    value: Value<'_>,
+    engine: Option<ExecutionEngine>,
+) -> Option<ParsedOption> {
     Some(match key {
+        "package" => ParsedOption::Package(value.string().filter(|s| !s.trim().is_empty())?),
         "eval" => ParsedOption::Eval(value.boolean()?),
         "echo" => ParsedOption::Echo(value.boolean()?),
         "include" => ParsedOption::Include(value.boolean()?),
@@ -234,7 +258,11 @@ fn parse_option(key: &str, value: Value<'_>) -> Option<ParsedOption> {
         "output" => ParsedOption::Output(match value.boolean() {
             Some(true) => OutputVisibility::Show,
             Some(false) => OutputVisibility::Hide,
-            None if value.string().as_deref() == Some("asis") => OutputVisibility::AsIs,
+            None if engine != Some(ExecutionEngine::Native)
+                && value.string().as_deref() == Some("asis") =>
+            {
+                OutputVisibility::AsIs
+            }
             None => return None,
         }),
         "label" => ParsedOption::Label(value.string().filter(|s| valid_label(s))?),
@@ -247,6 +275,7 @@ fn parse_option(key: &str, value: Value<'_>) -> Option<ParsedOption> {
 
 fn apply(options: &mut EffectiveCellOptions, value: ParsedOption, origin: OptionOrigin) {
     match value {
+        ParsedOption::Package(value) => options.package = Some(value),
         ParsedOption::Eval(value) => options.execution.eval = EffectiveOption { value, origin },
         ParsedOption::Echo(value) => options.execution.echo = EffectiveOption { value, origin },
         ParsedOption::Output(value) => options.execution.output = EffectiveOption { value, origin },

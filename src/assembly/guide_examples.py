@@ -6,6 +6,7 @@ import json
 import pathlib
 import platform
 import sys
+import time
 
 from python_environment import verify_module
 
@@ -24,15 +25,16 @@ def verify_checkout():
 verify_checkout()
 namespace = {"__name__": "__main__"}
 results = []
+(staging / "ready").touch()
 for index, code in enumerate(request["blocks"]):
-    progress = staging / "progress.tmp"
-    progress.write_text(str(index), encoding="ascii")
-    progress.replace(staging / "progress")
+    while not (staging / f"run-{index}").exists():
+        time.sleep(0.01)
     output = staging / f"text-{index}"
     with output.open("w", encoding="utf-8") as stream:
         with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
             exec(compile(code, f"<guide block {index + 1}>", "exec"), namespace)
     results.append([{"type": "text-file", "file": output.name}])
+    (staging / f"done-{index}").touch()
 
 verify_checkout()
 (staging / "results.json").write_text(

@@ -16,7 +16,10 @@ use crate::provenance::fingerprint_bytes;
 mod repository_links;
 mod walk;
 pub(crate) use repository_links::repository_target_url;
-pub(crate) use walk::{anchors as document_anchors, references as document_references};
+pub(crate) use walk::{
+    anchors as document_anchors, anchors_for as document_anchors_for,
+    references as document_references,
+};
 
 pub(crate) fn external_url_allowed(kind: ReferenceKind, spelling: &str, generated: bool) -> bool {
     let Ok(decoded) = percent_encoding::percent_decode_str(spelling).decode_utf8() else {
@@ -583,7 +586,7 @@ fn resolve(
         .map(|d| {
             (
                 d.identity.clone(),
-                walk::anchors(&d.document.document.blocks),
+                walk::anchors_for(workspace, &d.identity, &d.document.document.blocks),
             )
         })
         .collect();

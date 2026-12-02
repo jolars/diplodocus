@@ -34,7 +34,7 @@ Collections use Quarto Markdown (`format: qmd`) by default. Write new pages as
 
 `qmd`
 :   Quarto Markdown (`.md` and `.qmd`) with definition lists, callouts, and
-    optional Jupyter execution.
+    optional native Python, native R, or Jupyter execution.
 
 `gfm`
 :   GitHub Flavored Markdown (`.md`) with optional native Python and R examples.
@@ -52,25 +52,67 @@ Collections use Quarto Markdown (`format: qmd`) by default. Write new pages as
 
 In the default format, use braces around the language, such as `{python}` on
 the opening fence. This works in both `.md` and `.qmd` pages. Cells display
-code by default. To run them, install the Jupyter kernel you need and set the
-collection’s [`execution`](../reference/configuration.md#collection-execution)
-to `mode: execute`, `engine: jupyter`, and a `kernel` such as `python3`.
-Cells on a page share one kernel session.
+code by default. To run them, configure native package execution or Jupyter
+for the collection.
 
 Set cell options in the fence's info string or in `#|` lines inside the fence.
 The `#|` lines take precedence. Use `eval: false` to skip a cell or
-`echo: false` to hide its source. Other supported options are `include`,
-`output`, `error`, `label`, `fig-alt`, `fig-cap`, and `fig-subcap`.
+`echo: false` to hide its source. Set `output: false` to hide results or
+`include: false` to hide both. Use `label` to give the cell a link target.
+Set `execute: false` in the page frontmatter to skip execution for the page.
 
 `diplodocus check` validates pages and links without running code cells.
 During extraction, enabled cells run with the permissions of the user or CI
 job building the site. Review the source before building a workspace that
 executes code.
 
-### Runnable Markdown blocks
+#### Run cells against local packages
 
-GFM collections can run examples against local Python and R packages. Enable
-native execution on the collection in `diplodocus.yaml`:
+Set `format: qmd` and enable native execution in `diplodocus.yaml`:
+
+```yaml
+content:
+  - path: docs
+    mount: guide
+    format: qmd
+    execution: { mode: execute, engine: native }
+```
+
+Use package IDs from your workspace to choose which checkout each cell uses.
+
+````markdown
+```{python}
+#| package: stats-python
+from stats_example import fit
+print(fit([1, 2, 3]))
+```
+
+```{r}
+#| package: stats-r
+library(statsexample)
+plot(fit(c(1, 2, 3)))
+```
+````
+
+A package guide defaults to its owning package. A shared guide can omit
+`package` when exactly one local package has a matching native extraction
+target. Prepare each package as you would for API extraction. Cells for the
+same package share a fresh session within each page. Cells run in page order,
+even across packages. Relative paths start at the guide's directory. Python and R text output and R plots appear below
+their cells.
+
+#### Run cells in a Jupyter kernel
+
+Install the kernel you need and set the collection’s
+[`execution`](../reference/configuration.md#collection-execution) to
+`mode: execute`, `engine: jupyter`, and a `kernel` such as `python3`.
+Cells on a page share one kernel session. Jupyter also supports `error`,
+`output: asis`, `fig-alt`, `fig-cap`, and `fig-subcap`.
+
+### Runnable GFM blocks
+
+GFM collections use the same native package environments. Enable native
+execution on the collection in `diplodocus.yaml`:
 
 ```yaml
 content:

@@ -7,7 +7,7 @@ use super::html::{escape, plain};
 use crate::configuration::FragmentAliasTarget;
 use crate::ir::*;
 use crate::site::{PageModel, Site, SiteError};
-use crate::validation::{DocumentIdentity, document_anchors};
+use crate::validation::{DocumentIdentity, document_anchors, document_anchors_for};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Target {
@@ -609,7 +609,13 @@ impl Inventory {
                 }
                 Block::Paragraph { inlines, .. } => self.inlines(inlines),
                 Block::CodeCell(_) => {
-                    for anchor in document_anchors(std::slice::from_ref(block)) {
+                    let block = std::slice::from_ref(block);
+                    let anchors = if let Some(record) = headings.page.resolved {
+                        document_anchors_for(site.workspace, &record.document, block)
+                    } else {
+                        document_anchors(block)
+                    };
+                    for anchor in anchors {
                         self.id(&anchor);
                     }
                 }

@@ -119,7 +119,7 @@ fn omitted_empty_and_explicit_never_settings_have_the_same_serialized_defaults()
 }
 
 #[test]
-fn execute_requires_both_an_explicit_jupyter_engine_and_kernel() {
+fn qmd_execution_requires_a_compatible_engine_and_jupyter_requires_a_kernel() {
     for (settings, message) in [
         ("mode: \"execute\"\n", "requires `engine: jupyter`"),
         (
@@ -133,6 +133,12 @@ fn execute_requires_both_an_explicit_jupyter_engine_and_kernel() {
     ] {
         assert_rejected(&configuration("qmd", &execution(settings)), message);
     }
+    let native = "mode: execute\nengine: native\n";
+    parse_configuration(&configuration("qmd", &execution(native))).unwrap();
+    assert_rejected(
+        &configuration("qmd", &execution(&format!("{native}kernel: python3\n"))),
+        "does not accept a kernel",
+    );
     for (key, value) in [("mode", "auto"), ("engine", "knitr"), ("engine", "Jupyter")] {
         let settings = "mode: \"execute\"\nengine: \"jupyter\"\nkernel: \"python3\"\n".replace(
             &format!(

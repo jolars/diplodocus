@@ -1,7 +1,8 @@
 //! Source selection and presentation shared by execution and snapshot validation.
 
-use super::{AstNode, CodeBlock, Flavor, ParserOptions, span};
+use super::{AstNode, AuthoredFormat, CodeBlock, Flavor, ParserOptions, QmdPreparation, span};
 use crate::configuration::{ExecutionEngine, ExecutionMode};
+use crate::execution::PreparedCell;
 use crate::ir::*;
 
 pub(crate) struct Example {
@@ -12,19 +13,53 @@ pub(crate) struct Example {
 }
 
 pub(crate) fn enabled(collection: &ContentCollection) -> bool {
-    collection.format == super::AuthoredFormat::Gfm
+    matches!(collection.format, AuthoredFormat::Gfm | AuthoredFormat::Qmd)
         && collection.execution.mode == ExecutionMode::Execute
         && collection.execution.engine == Some(ExecutionEngine::Native)
 }
 
 pub(crate) fn plan(
     source: &str,
+    qmd: Option<&QmdPreparation>,
     collection: &ContentCollection,
     workspace: &Workspace,
     available: impl Fn(&str) -> bool,
 ) -> Result<Vec<Example>, (SourceSpan, String)> {
     if !enabled(collection) {
         return Ok(Vec::new());
+    }
+    if let Some(qmd) = qmd {
+        if !qmd.execution_eligible {
+            return Ok(Vec::new());
+        }
+        return qmd
+            .cells
+            .iter()
+            .filter(|cell| cell.options.execution.eval.value)
+            .map(|cell| {
+                let language = cell
+                    .cell
+                    .language
+                    .as_deref()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let span = cell.cell.span;
+                let package = select_package(
+                    &language,
+                    cell.options.package.as_deref(),
+                    collection,
+                    workspace,
+                    &available,
+                )
+                .map_err(|message| (span, message))?;
+                Ok(Example {
+                    span,
+                    language,
+                    package,
+                    code: cell.cell.source.clone(),
+                })
+            })
+            .collect();
     }
 
     let mut options = ParserOptions::for_flavor(Flavor::Gfm);
@@ -59,51 +94,8 @@ pub(crate) fn plan(
             ),
         };
         let language = language.to_ascii_lowercase();
-        if !matches!(language.as_str(), "python" | "r") {
-            return Err(error(format!(
-                "Native guide execution does not support {language}."
-            )));
-        }
-        let eligible = |id: &str, package: &Package| {
-            available(id)
-                && package.ecosystem == language
-                && package
-                    .extraction_targets
-                    .values()
-                    .any(|target| target.extractor == language)
-        };
-        let owner = match &collection.owner {
-            ContentOwner::Project => None,
-            ContentOwner::Package { package } => Some(package.as_str()),
-        };
-        let package = if let Some(id) = selector.or(owner) {
-            workspace
-                .packages
-                .get(id)
-                .filter(|package| eligible(id, package))
-                .ok_or_else(|| {
-                    error(format!(
-                        "Package {id} needs a compatible native {language} extraction target."
-                    ))
-                })?;
-            id.to_owned()
-        } else {
-            let mut matches = workspace
-                .packages
-                .iter()
-                .filter(|(id, package)| eligible(id, package));
-            let Some((id, _)) = matches.next() else {
-                return Err(error(format!(
-                    "No package has a native {language} extraction target."
-                )));
-            };
-            if matches.next().is_some() {
-                return Err(error(format!(
-                    "Multiple {language} packages match. Select one with package=ID."
-                )));
-            }
-            id.clone()
-        };
+        let package = select_package(&language, selector, collection, workspace, &available)
+            .map_err(error)?;
         examples.push(Example {
             span: location,
             language,
@@ -114,7 +106,70 @@ pub(crate) fn plan(
     Ok(examples)
 }
 
-pub(crate) fn project(blocks: &mut [Block], results: &[GuideExampleOutcome]) -> bool {
+fn select_package(
+    language: &str,
+    selector: Option<&str>,
+    collection: &ContentCollection,
+    workspace: &Workspace,
+    available: &impl Fn(&str) -> bool,
+) -> Result<String, String> {
+    if !matches!(language, "python" | "r") {
+        return Err(format!(
+            "Native guide execution does not support language {language:?}."
+        ));
+    }
+    let eligible = |id: &str, package: &Package| {
+        available(id)
+            && package.ecosystem == language
+            && package
+                .extraction_targets
+                .values()
+                .any(|target| target.extractor == language)
+    };
+    let owner = match &collection.owner {
+        ContentOwner::Project => None,
+        ContentOwner::Package { package } => Some(package.as_str()),
+    };
+    if let Some(id) = selector.or(owner) {
+        return workspace
+            .packages
+            .get(id)
+            .filter(|package| eligible(id, package))
+            .map(|_| id.to_owned())
+            .ok_or_else(|| {
+                format!("Package {id} needs a compatible native {language} extraction target.")
+            });
+    }
+    let mut matches = workspace
+        .packages
+        .iter()
+        .filter(|(id, package)| eligible(id, package));
+    let Some((id, _)) = matches.next() else {
+        return Err(format!(
+            "No package has a native {language} extraction target."
+        ));
+    };
+    if matches.next().is_some() {
+        let option = if collection.format == AuthoredFormat::Qmd {
+            "#| package: ID"
+        } else {
+            "package=ID"
+        };
+        return Err(format!(
+            "Multiple {language} packages match. Select one with {option}."
+        ));
+    }
+    Ok(id.clone())
+}
+
+pub(crate) fn project(
+    blocks: &mut [Block],
+    qmd: Option<&QmdPreparation>,
+    results: &[GuideExampleOutcome],
+) -> bool {
+    if let Some(qmd) = qmd {
+        return project_qmd(blocks, qmd, results);
+    }
     let mut matched = 0;
     super::documenter::rewrite(blocks, &mut |block| {
         let Block::CodeBlock { span, .. } = block else {
@@ -151,6 +206,76 @@ pub(crate) fn project(blocks: &mut [Block], results: &[GuideExampleOutcome]) -> 
     matched == results.len()
 }
 
+fn project_qmd(
+    blocks: &mut [Block],
+    qmd: &QmdPreparation,
+    results: &[GuideExampleOutcome],
+) -> bool {
+    let mut cells = qmd.cells.iter();
+    let mut results = results.iter();
+    let mut valid = true;
+    super::documenter::rewrite(blocks, &mut |block| {
+        let Block::CodeCell(cell) = block else {
+            return;
+        };
+        let Some(prepared) = cells
+            .next()
+            .filter(|prepared| prepared.cell.span == cell.span)
+        else {
+            valid = false;
+            return;
+        };
+        let outputs = if prepared.options.execution.eval.value {
+            let Some(result) = results.next().filter(|result| result.span == cell.span) else {
+                valid = false;
+                return;
+            };
+            visible_outputs(Some(prepared), result)
+        } else {
+            &[]
+        };
+        let span = cell.span;
+        let mut blocks = Vec::new();
+        if prepared.options.execution.shows_source() {
+            blocks.push(Block::CodeBlock {
+                language: cell.language.clone(),
+                source: cell.source.clone(),
+                source_segments: cell.source_segments.clone(),
+                span,
+            });
+        }
+        if !outputs.is_empty() {
+            blocks.push(Block::Container {
+                kind: DocumentContainerKind::GeneratedOutput,
+                identifier: None,
+                blocks: outputs
+                    .iter()
+                    .map(|output| super::documenter::rendered_output(output, span))
+                    .collect(),
+                span,
+            });
+        }
+        *block = Block::Container {
+            kind: DocumentContainerKind::GeneratedChunk,
+            identifier: prepared.options.label.value.clone(),
+            blocks,
+            span,
+        };
+    });
+    valid && cells.next().is_none() && results.next().is_none()
+}
+
+pub(crate) fn visible_outputs<'a>(
+    cell: Option<&PreparedCell>,
+    result: &'a GuideExampleOutcome,
+) -> &'a [DocumenterOutput] {
+    if cell.is_none_or(|cell| cell.options.execution.shows_output()) {
+        &result.outputs
+    } else {
+        &[]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,16 +304,16 @@ mod tests {
         let mut workspace = Workspace::default();
         let implicit = "```python run\nprint(1)\n```\n";
         assert!(
-            plan(implicit, &collection, &workspace, |_| true)
+            plan(implicit, None, &collection, &workspace, |_| true)
                 .unwrap()
                 .is_empty()
         );
         collection.execution.mode = ExecutionMode::Execute;
         collection.execution.engine = Some(ExecutionEngine::Native);
-        assert!(plan(implicit, &collection, &workspace, |_| true).is_err());
+        assert!(plan(implicit, None, &collection, &workspace, |_| true).is_err());
         workspace.packages.insert("first".into(), package("python"));
         let source = format!("```r\nstop()\n```\n\n{implicit}");
-        let planned = plan(&source, &collection, &workspace, |_| true).unwrap();
+        let planned = plan(&source, None, &collection, &workspace, |_| true).unwrap();
         assert_eq!(planned.len(), 1);
         assert_eq!(planned[0].package, "first");
         assert_eq!(planned[0].code, "print(1)\n");
@@ -196,22 +321,23 @@ mod tests {
         workspace
             .packages
             .insert("second".into(), package("python"));
-        assert!(plan(implicit, &collection, &workspace, |_| true).is_err());
+        assert!(plan(implicit, None, &collection, &workspace, |_| true).is_err());
         collection.owner = ContentOwner::Package {
             package: "first".into(),
         };
         assert_eq!(
-            plan(implicit, &collection, &workspace, |_| true).unwrap()[0].package,
+            plan(implicit, None, &collection, &workspace, |_| true).unwrap()[0].package,
             "first"
         );
         let explicit = "```python run package=second\npass\n```\n";
         assert_eq!(
-            plan(explicit, &collection, &workspace, |_| true).unwrap()[0].package,
+            plan(explicit, None, &collection, &workspace, |_| true).unwrap()[0].package,
             "second"
         );
         assert!(
             plan(
                 &explicit.replace("python", "r"),
+                None,
                 &collection,
                 &workspace,
                 |_| true
@@ -221,6 +347,7 @@ mod tests {
         assert!(
             plan(
                 &explicit.replace("second", "missing"),
+                None,
                 &collection,
                 &workspace,
                 |_| true
@@ -230,11 +357,59 @@ mod tests {
         assert!(
             plan(
                 &explicit.replace("second", "second package=first"),
+                None,
                 &collection,
                 &workspace,
                 |_| true
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn qmd_cells_resolve_packages_only_when_eligible() {
+        let config = serde_saphyr::from_str(
+            "id: guide\nowner: project\nrepository: repo\npath: docs\nmount: guide\nformat: qmd\nexecution: {mode: execute, engine: native}\n",
+        )
+        .unwrap();
+        let collection = ContentCollection {
+            owner: ContentOwner::Project,
+            repository: "repo".into(),
+            path: None,
+            mount: "guide".into(),
+            format: AuthoredFormat::Qmd,
+            navigation: Default::default(),
+            execution: ExecutionConfiguration {
+                mode: ExecutionMode::Execute,
+                engine: Some(ExecutionEngine::Native),
+                ..Default::default()
+            },
+        };
+        let mut workspace = Workspace::default();
+        workspace.packages.insert("first".into(), package("python"));
+        workspace
+            .packages
+            .insert("second".into(), package("python"));
+        let plan_source = |source| {
+            let prepared = super::super::prepare_collection_document(source, &config)
+                .unwrap()
+                .preparation
+                .unwrap();
+            plan(source, Some(&prepared), &collection, &workspace, |_| true)
+        };
+        assert!(matches!(
+            plan_source("```{python}\npass\n```\n"),
+            Err((_, message)) if message.contains("Multiple python")
+        ));
+        assert_eq!(
+            plan_source("```{python}\n#| package: second\npass\n```\n").unwrap()[0].package,
+            "second"
+        );
+        for source in [
+            "---\nexecute: false\n---\n\n```{python}\n#| package: missing\npass\n```\n",
+            "```{julia}\n#| eval: false\nerror()\n```\n",
+        ] {
+            assert!(plan_source(source).unwrap().is_empty());
+        }
     }
 }

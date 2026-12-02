@@ -177,6 +177,11 @@ impl Snapshot {
                     && stored.record.page.format == declaration.format,
                 "execution page association",
             )?;
+            require(
+                declaration.execution.engine
+                    == Some(crate::configuration::ExecutionEngine::Jupyter),
+                "Jupyter execution collection",
+            )?;
             let raw = page
                 .document
                 .raw_source

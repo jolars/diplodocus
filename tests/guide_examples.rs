@@ -32,6 +32,57 @@ raise AssertionError("illustrative fence ran")
 ```
 "#;
 
+const QMD_GUIDE: &str = r#"# Shared guide
+
+[Jump to the result](#result).
+
+```{python}
+#| package: demo
+#| include: false
+from generated_demo import answer
+from pathlib import Path
+Path("executed").write_text("python")
+value = answer()
+print("hidden setup output")
+```
+
+```{python label=early}
+#| label: result
+#| echo: false
+print("Python result:", value)
+```
+
+```{r}
+stopifnot(readLines("executed", warn = FALSE) == "python")
+writeLines("r", "executed")
+value <- answer()
+cat("R result:", value, "\n")
+plot(1:3, c(3, 1, 2))
+```
+
+```{python}
+#| eval: false
+#| package: absent
+raise AssertionError("illustrative fence ran")
+```
+
+```{python}
+assert Path("executed").read_text().strip() == "r"
+print("Python continued:", value + 1)
+```
+
+```{r}
+#| output: false
+#| echo: false
+cat("hidden figure output")
+plot(1:2)
+```
+
+```{r}
+cat("R continued:", value + 1L, "\n")
+```
+"#;
+
 fn command(root: &support::TestWorkspace, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_diplodocus"))
         .current_dir(root.path())
@@ -51,6 +102,21 @@ fn success(output: Output) {
 #[test]
 #[ignore = "native Python, Sphinx, and R guide acceptance"]
 fn shared_guide_runs_against_both_checkouts_and_generates_offline() {
+    assert_shared_guide("md", GUIDE, "", "```r run\nstop('broken guide')\n```");
+}
+
+#[test]
+#[ignore = "native Python, Sphinx, and R guide acceptance"]
+fn qmd_guide_runs_against_both_checkouts_and_generates_offline() {
+    assert_shared_guide(
+        "qmd",
+        QMD_GUIDE,
+        "    format: qmd\n",
+        "```{r}\nstop('broken guide')\n```",
+    );
+}
+
+fn assert_shared_guide(extension: &str, guide: &str, format: &str, failure: &str) {
     let root = support::TestWorkspace::from_fixture("generated-python");
     root.write(
         "generated_demo/__init__.py",
@@ -63,14 +129,32 @@ fn shared_guide_runs_against_both_checkouts_and_generates_offline() {
         "r/man/answer.Rd",
         "\\name{answer}\\alias{answer}\\title{Answer}\\usage{answer()}\\description{Answer.}\n",
     );
-    root.write("diplodocus.yaml", format!("{}  - id: r\n    name: R demo\n    slug: r\n    ecosystem: r\n    repository: repo\n    path: r\n    metadata-path: DESCRIPTION\n    targets:\n      - id: api\n        extractor: r\n        path: .\n        role: public-api\ncontent:\n  - path: docs\n    mount: ''\n    execution: {{ mode: execute, engine: native }}\n", root.read("diplodocus.yaml")));
-    root.write("docs/guide.md", GUIDE);
+    root.write("diplodocus.yaml", format!("{}  - id: r\n    name: R demo\n    slug: r\n    ecosystem: r\n    repository: repo\n    path: r\n    metadata-path: DESCRIPTION\n    targets:\n      - id: api\n        extractor: r\n        path: .\n        role: public-api\ncontent:\n  - path: docs\n    mount: ''\n{format}    execution: {{ mode: execute, engine: native }}\n", root.read("diplodocus.yaml")));
+    let guide_path = format!("docs/guide.{extension}");
+    if extension == "qmd" {
+        root.write(
+            &guide_path,
+            format!("{guide}\n[Overridden label](#early).\n"),
+        );
+        let output = command(&root, &["check"]);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("#early"));
+    }
+    root.write(&guide_path, guide);
     success(command(&root, &["check"]));
     assert!(!root.path().join("docs/executed").exists());
 
     success(command(&root, &["build"]));
     assert!(root.path().join("docs/executed").exists());
     let html = root.read("site/guide.html");
+    if extension == "qmd" {
+        assert!(html.contains("href=\"#result\""));
+        assert!(html.contains("id=\"result\""));
+        assert!(html.contains("illustrative fence ran"));
+        assert!(!html.contains("hidden setup output"));
+        assert!(!html.contains("hidden figure output"));
+        assert_eq!(html.matches("<img ").count(), 1);
+    }
     let mut previous = 0;
     for expected in [
         "Python result: 42",
@@ -95,13 +179,79 @@ fn shared_guide_runs_against_both_checkouts_and_generates_offline() {
     let database = root.path().join(".diplodocus/documentation.sqlite");
     let snapshot = fs::read(&database).unwrap();
 
-    root.write(
-        "docs/guide.md",
-        format!("{GUIDE}\n```r run\nstop('broken guide')\n```\n"),
-    );
+    if extension == "qmd" {
+        let loaded = diplodocus::snapshots::Snapshot::load(&database).unwrap();
+        let hidden = loaded
+            .assets()
+            .keys()
+            .find(|digest| !plot.contains(digest.as_str()))
+            .unwrap();
+        let site = diplodocus::site::Site::new(&loaded).unwrap();
+        let inventory = diplodocus::rendering::fragment_inventory(&site).unwrap();
+        assert!(inventory.assets.iter().any(|asset| asset == plot));
+        assert!(inventory.assets.iter().all(|asset| !asset.contains(hidden)));
+        assert!(
+            fs::read_dir(root.path().join("site/assets"))
+                .unwrap()
+                .all(|entry| {
+                    !entry
+                        .unwrap()
+                        .file_name()
+                        .to_string_lossy()
+                        .contains(hidden)
+                })
+        );
+
+        #[cfg(target_os = "linux")]
+        {
+            use diplodocus::assembly::{WorkspaceExecution, assemble_workspace};
+            use diplodocus::snapshots::Snapshot;
+            use diplodocus::validation::resolve_executed_workspace;
+
+            let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+            let staging = tempfile::tempdir().unwrap();
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let executed = runtime
+                .block_on(sources.execute(WorkspaceExecution {
+                    staging_parent: staging.path(),
+                    deadlines: Default::default(),
+                    cancellation: Box::pin(std::future::pending()),
+                }))
+                .unwrap();
+            let resolved = resolve_executed_workspace(&executed).unwrap();
+            Snapshot::from_executed(&executed, &resolved).unwrap();
+            executed.discard().unwrap();
+        }
+    }
+
+    if extension == "qmd" {
+        root.write(
+            &guide_path,
+            format!("{guide}\n{{{{< include ../parts/failing.md >}}}}\n"),
+        );
+        root.write(
+            "parts/failing.md",
+            "```{r}\n#| package: absent\nstop('should not run during check')\n```\n",
+        );
+        let output = command(&root, &["check"]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success());
+        assert!(stderr.contains("Package absent"), "{stderr}");
+        assert!(stderr.contains("parts/failing.md"), "{stderr}");
+        root.write("parts/failing.md", failure);
+    } else {
+        root.write(&guide_path, format!("{guide}\n{failure}\n"));
+    }
     let output = command(&root, &["build"]);
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("broken guide"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("broken guide"), "{stderr}");
+    if extension == "qmd" {
+        assert!(stderr.contains("parts/failing.md"), "{stderr}");
+    }
     assert_eq!(fs::read(&database).unwrap(), snapshot);
     assert_eq!(root.read("site/guide.html"), html);
 

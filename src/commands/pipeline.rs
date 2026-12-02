@@ -250,7 +250,7 @@ async fn prepare_snapshot_inner(
             .prefix(crate::generated_storage::EXECUTION_TEMP_PREFIX)
             .tempdir()?;
         let executed = sources
-            .execute(WorkspaceExecution {
+            .execute_jupyter(WorkspaceExecution {
                 staging_parent: staging.path(),
                 deadlines,
                 cancellation,
@@ -288,7 +288,7 @@ async fn prepare_snapshot_inner(
         if sources
             .prepared_pages()
             .values()
-            .any(|p| p.preparation().is_some_and(|p| p.execution_eligible))
+            .any(|page| sources.jupyter_page(page))
         {
             return Err(CommandError::UnsupportedExecution);
         }

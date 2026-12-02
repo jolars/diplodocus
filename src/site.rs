@@ -67,6 +67,7 @@ pub struct Site<'a> {
     pub(crate) routes: BTreeMap<DocumentIdentity, String>,
     pub(crate) overload_anchors: BTreeMap<ItemReference, String>,
     pub(crate) assets: &'a BTreeMap<String, ContentAsset>,
+    unpublished_guide_assets: BTreeSet<&'a str>,
     pub(crate) base_url: Option<url::Url>,
     pub(crate) canonical_urls: BTreeMap<String, String>,
     pub(crate) redirects: BTreeMap<String, String>,
@@ -183,7 +184,7 @@ impl<'a> Site<'a> {
     }
 
     fn from_snapshot(snapshot: &'a Snapshot, preview: bool) -> Result<Self, SiteError> {
-        Self::from_inputs(
+        let mut site = Self::from_inputs(
             SiteInputs {
                 workspace: snapshot.workspace(),
                 presentation: snapshot.presentation(),
@@ -200,7 +201,71 @@ impl<'a> Site<'a> {
             },
             |id| snapshot.executed_page(id),
             preview,
-        )
+        )?;
+        let mut hidden: BTreeSet<_> = snapshot
+            .workspace()
+            .pages
+            .values()
+            .flat_map(|page| &page.document.provenance)
+            .filter_map(|record| match &record.activity {
+                ProvenanceActivity::GuideExamples { examples, .. } => Some(examples),
+                _ => None,
+            })
+            .flatten()
+            .flat_map(|example| &example.outputs)
+            .filter_map(|output| match output {
+                DocumenterOutput::Image { asset, .. } => Some(asset.fingerprint.value.as_str()),
+                _ => None,
+            })
+            .collect();
+        if !hidden.is_empty() {
+            for reference in snapshot
+                .documents()
+                .iter()
+                .flat_map(|record| &record.references)
+            {
+                if let ReferenceTarget::Asset { asset, .. } = &reference.target {
+                    hidden.remove(asset.fingerprint.value.as_str());
+                }
+            }
+            for asset in [
+                site.logo,
+                site.logo_dark,
+                site.header_logo,
+                site.header_logo_dark,
+                site.open_graph,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                hidden.remove(asset.fingerprint.value.as_str());
+            }
+            for digest in site.public_assets.values().chain(
+                site.components
+                    .values()
+                    .flat_map(|bundle| bundle.files.values()),
+            ) {
+                hidden.remove(digest.as_str());
+            }
+            for page in snapshot
+                .workspace()
+                .pages
+                .keys()
+                .filter_map(|id| snapshot.executed_page(id))
+            {
+                for asset in page.referenced_assets() {
+                    hidden.remove(asset.reference.fingerprint.value.as_str());
+                }
+            }
+        }
+        site.unpublished_guide_assets = hidden;
+        Ok(site)
+    }
+
+    pub(crate) fn published_assets(&self) -> impl Iterator<Item = (&String, &ContentAsset)> {
+        self.assets
+            .iter()
+            .filter(|(digest, _)| !self.unpublished_guide_assets.contains(digest.as_str()))
     }
 
     pub(crate) fn check_presentation(
@@ -256,6 +321,7 @@ impl<'a> Site<'a> {
             routes: BTreeMap::new(),
             overload_anchors: BTreeMap::new(),
             assets: inputs.assets,
+            unpublished_guide_assets: BTreeSet::new(),
             base_url: inputs
                 .presentation
                 .site_base_url()

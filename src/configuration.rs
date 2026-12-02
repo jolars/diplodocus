@@ -1439,15 +1439,21 @@ impl ContentConfiguration {
             }
         }
         if self.format == AuthoredFormat::Qmd {
-            if execution.engine != Some(ExecutionEngine::Jupyter) {
-                return Err(ExecutionConfigurationError::MissingEngine);
-            }
-            let kernel = execution
-                .kernel
-                .as_deref()
-                .ok_or(ExecutionConfigurationError::MissingKernel)?;
-            if !valid_kernel_selector(kernel) {
-                return Err(ExecutionConfigurationError::InvalidKernel);
+            match execution.engine {
+                Some(ExecutionEngine::Native) if execution.kernel.is_none() => {}
+                Some(ExecutionEngine::Native) => {
+                    return Err(ExecutionConfigurationError::NativeQmdKernel);
+                }
+                Some(ExecutionEngine::Jupyter) => {
+                    let kernel = execution
+                        .kernel
+                        .as_deref()
+                        .ok_or(ExecutionConfigurationError::MissingKernel)?;
+                    if !valid_kernel_selector(kernel) {
+                        return Err(ExecutionConfigurationError::InvalidKernel);
+                    }
+                }
+                _ => return Err(ExecutionConfigurationError::MissingEngine),
             }
         }
 
@@ -1538,9 +1544,12 @@ pub enum ExecutionConfigurationError {
         "`julia-project` must name a repository-relative Project.toml or JuliaProject.toml for Documenter execution with `engine: julia`"
     )]
     JuliaProject,
-    /// Execution has no explicitly selected Jupyter engine.
-    #[error("`mode: execute` requires `engine: jupyter`")]
+    /// QMD execution has no compatible engine.
+    #[error("QMD execution requires `engine: jupyter` or `engine: native`")]
     MissingEngine,
+    /// Native QMD execution selects packages rather than a kernelspec.
+    #[error("QMD execution with `engine: native` does not accept a kernel")]
+    NativeQmdKernel,
     /// Execution has no explicitly selected kernel.
     #[error("`mode: execute` requires an explicit kernel")]
     MissingKernel,

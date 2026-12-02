@@ -327,7 +327,7 @@ pub(crate) fn render_with_image_cache(
     } else {
         files.extend(images.into_files());
     }
-    for (digest, asset) in site.assets {
+    for (digest, asset) in site.published_assets() {
         assets.item(digest);
         files.insert(
             site.asset_route(digest)?,

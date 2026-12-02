@@ -303,6 +303,12 @@ impl Extend<crate::incremental::Manifest> for CacheObservations {
 }
 
 impl WorkspaceSources {
+    pub(crate) fn jupyter_page(&self, page: &PreparedPage) -> bool {
+        self.configuration.content[page.collection].execution.engine
+            == Some(crate::configuration::ExecutionEngine::Jupyter)
+            && page.preparation().is_some_and(|p| p.execution_eligible)
+    }
+
     /// Portable records assembled so far, without a claim of final validation.
     pub fn workspace(&self) -> &Workspace {
         &self.workspace

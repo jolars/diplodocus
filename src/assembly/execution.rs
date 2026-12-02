@@ -22,6 +22,16 @@ impl WorkspaceSources {
         mut options: WorkspaceExecution<'_>,
     ) -> Result<ExecutedWorkspace, AssemblyError> {
         check_cancellation(&mut options.cancellation).await?;
+        self.execute_guide_examples(options.deadlines, &mut options.cancellation)
+            .await?;
+        self.execute_jupyter(options).await
+    }
+
+    pub(crate) async fn execute_jupyter(
+        mut self,
+        mut options: WorkspaceExecution<'_>,
+    ) -> Result<ExecutedWorkspace, AssemblyError> {
+        check_cancellation(&mut options.cancellation).await?;
         let mut staging: Option<tempfile::TempDir> = None;
         let mut pages = BTreeMap::new();
         let timing = self.reporting.phase(Phase::Examples, None, None);
@@ -35,11 +45,7 @@ impl WorkspaceSources {
             let mut order: Vec<_> = self
                 .prepared_pages
                 .iter()
-                .filter(|(_, page)| {
-                    page.preparation
-                        .as_ref()
-                        .is_some_and(|p| p.execution_eligible)
-                })
+                .filter(|(_, page)| self.jupyter_page(page))
                 .collect();
             order.sort_by_key(|(_, page)| (page.collection, &page.relative));
             // Empty runs still verify inputs at completion. Only a run that

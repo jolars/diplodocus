@@ -6,8 +6,8 @@ use crate::execution::assets::validate_authored_image_bytes;
 use crate::ir::*;
 use crate::provenance::fingerprint_bytes;
 use crate::validation::{
-    DocumentIdentity, ReferenceKind, ReferenceTarget, document_anchors, document_references,
-    resolve_item,
+    DocumentIdentity, ReferenceKind, ReferenceTarget, document_anchors, document_anchors_for,
+    document_references, resolve_item,
 };
 
 mod documenter;
@@ -53,7 +53,6 @@ impl Snapshot {
         python::validate(&self.workspace)?;
         r::validate(&self.workspace)?;
         documenter::validate(self)?;
-        guide_examples::validate(self)?;
         let outputs = self.restore_outputs()?;
         let workspace = &self.workspace;
         require(
@@ -213,6 +212,7 @@ impl Snapshot {
             "document record set",
         )?;
         let mut used_assets = BTreeSet::new();
+        guide_examples::validate(self, &records, &mut used_assets)?;
         require(
             self.presentation.asset_directories.is_empty(),
             "unexpanded public asset directories",
@@ -350,8 +350,11 @@ impl Snapshot {
                 "collection-relative document path",
             )?;
             source_maps::validate(record, document, authored)?;
+            let blocks = &document.document.blocks;
             require(
-                record.anchors == document_anchors(&document.document.blocks),
+                record.anchors == document_anchors_for(workspace, &identity, blocks)
+                    // Older source-only native guides retained overridden labels.
+                    || record.anchors == document_anchors(blocks),
                 "document anchors",
             )?;
             let mut references = Vec::new();

@@ -6,7 +6,9 @@ use panache_parser::syntax::{
     AstNode, ChunkInfoItem, CodeBlock, SyntaxKind, SyntaxNode, YamlBlockMapKey, YamlFlowMapKey,
 };
 
-use crate::configuration::{ContentConfiguration, ExecutionConfigurationError, ExecutionMode};
+use crate::configuration::{
+    ContentConfiguration, ExecutionConfigurationError, ExecutionEngine, ExecutionMode,
+};
 use crate::diagnostics::{Diagnostic, DiagnosticCode, Severity};
 use crate::execution::{EffectiveOption, ExecutionDefaults, OptionOrigin, PreparedCell};
 use crate::ir::{Attributes, Block, CodeCell, Inline, SourceSpan};
@@ -26,7 +28,7 @@ pub struct PreparedDocument {
     pub preparation: Option<QmdPreparation>,
 }
 
-/// Pure preparation under `qmd-mvp-v1`, before kernel language selection.
+/// Pure preparation under `qmd-mvp-v1`, before runtime or package selection.
 ///
 /// Valid disabled pages retain their cells and options. This record is not an
 /// execution request or proof of authorization; callers still gate dispatch on
@@ -43,8 +45,7 @@ pub struct QmdPreparation {
     pub authored_anchors: BTreeSet<String>,
     /// Collection authority, no veto, and at least one `eval: true` cell.
     ///
-    /// This is preliminary eligibility, not a request to discover a kernel.
-    /// The executor must still match the explicitly selected kernel's language.
+    /// The executor must still select a compatible kernel or package.
     pub execution_eligible: bool,
 }
 
@@ -115,10 +116,12 @@ pub(crate) fn prepare_collection_document_with_resources(
         diagnostics: &mut parsed.diagnostics,
         cells: Vec::new(),
         anchors: BTreeMap::new(),
+        engine: collection.execution.engine,
     };
     let (defaults, page_veto) = options::document_defaults(
         source,
         parsed.document.frontmatter.as_ref(),
+        context.engine,
         context.diagnostics,
     );
     context.blocks(&parsed.document.blocks, &defaults);
@@ -151,6 +154,7 @@ struct PreparationContext<'a> {
     diagnostics: &'a mut Vec<Diagnostic>,
     cells: Vec<PreparedCell>,
     anchors: BTreeMap<String, Vec<Anchor>>,
+    engine: Option<ExecutionEngine>,
 }
 
 struct Anchor {
@@ -249,7 +253,8 @@ impl PreparationContext<'_> {
     }
 
     fn cell(&mut self, cell: &CodeCell, defaults: &ExecutionDefaults) {
-        let mut options = options::cell_options(self.source, cell, defaults, self.diagnostics);
+        let mut options =
+            options::cell_options(self.source, cell, defaults, self.engine, self.diagnostics);
         for class in &cell.classes {
             self.diagnostics.push(error(
                 DiagnosticCode::UnsupportedCellOption,

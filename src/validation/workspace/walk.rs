@@ -102,11 +102,38 @@ fn inlines_references(
 }
 
 pub(crate) fn anchors(blocks: &[Block]) -> BTreeSet<String> {
+    collect_document_anchors(blocks, false)
+}
+
+pub(crate) fn anchors_for(
+    workspace: &Workspace,
+    identity: &DocumentIdentity,
+    blocks: &[Block],
+) -> BTreeSet<String> {
+    let native_qmd = match identity {
+        DocumentIdentity::Page { page } => workspace.pages.get(page).is_some_and(|page| {
+            let PageKind::Authored { collection } = &page.kind else {
+                return false;
+            };
+            workspace
+                .content_collections
+                .get(collection)
+                .is_some_and(|collection| {
+                    collection.format == crate::documents::AuthoredFormat::Qmd
+                        && crate::documents::guide_examples::enabled(collection)
+                })
+        }),
+        _ => false,
+    };
+    collect_document_anchors(blocks, native_qmd)
+}
+
+fn collect_document_anchors(blocks: &[Block], effective_labels: bool) -> BTreeSet<String> {
     let mut anchors = BTreeSet::new();
-    collect_anchors(blocks, &mut anchors);
+    collect_anchors(blocks, &mut anchors, effective_labels);
     anchors
 }
-fn collect_anchors(blocks: &[Block], anchors: &mut BTreeSet<String>) {
+fn collect_anchors(blocks: &[Block], anchors: &mut BTreeSet<String>, effective_labels: bool) {
     for block in blocks {
         match block {
             Block::ApiDocumentation { identifier, .. } => {
@@ -125,7 +152,7 @@ fn collect_anchors(blocks: &[Block], anchors: &mut BTreeSet<String>) {
                     kind,
                     DocumentContainerKind::GeneratedChunk | DocumentContainerKind::GeneratedOutput
                 ) {
-                    collect_anchors(blocks, anchors);
+                    collect_anchors(blocks, anchors, effective_labels);
                 }
             }
             Block::Heading {
@@ -147,37 +174,38 @@ fn collect_anchors(blocks: &[Block], anchors: &mut BTreeSet<String>) {
                 attributes, blocks, ..
             } => {
                 attribute(attributes, anchors);
-                collect_anchors(blocks, anchors);
+                collect_anchors(blocks, anchors, effective_labels);
             }
-            Block::BlockQuote { blocks, .. } => collect_anchors(blocks, anchors),
+            Block::BlockQuote { blocks, .. } => collect_anchors(blocks, anchors, effective_labels),
             Block::List { items, .. } => {
                 for item in items {
-                    collect_anchors(&item.blocks, anchors);
+                    collect_anchors(&item.blocks, anchors, effective_labels);
                 }
             }
             Block::Table { caption, rows, .. } => {
                 inline_anchors(caption, anchors);
                 for row in rows {
                     for cell in &row.cells {
-                        collect_anchors(&cell.blocks, anchors);
+                        collect_anchors(&cell.blocks, anchors, effective_labels);
                     }
                 }
             }
             Block::CodeCell(cell) => {
-                // Preparation resolves hashpipe labels and fence identifiers.
-                if let Some(id) = &cell.identifier {
-                    anchors.insert(id.value.clone());
-                }
-                for label in &cell.labels {
-                    anchors.insert(label.value.clone());
-                }
-                for option in &cell.resolved_options {
+                let label = cell.resolved_options.iter().find_map(|option| {
                     if option.key == "label"
                         && let CellOptionResolution::Resolved { declaration } = option.resolution
-                        && let Some(label) = &cell.options[declaration].cooked_value
                     {
-                        anchors.insert(label.clone());
+                        return cell.options[declaration].cooked_value.as_ref();
                     }
+                    None
+                });
+                let identifier = cell.identifier.as_ref().map(|id| &id.value);
+                if effective_labels {
+                    anchors.extend(label.or(identifier).cloned());
+                } else {
+                    anchors.extend(identifier.cloned());
+                    anchors.extend(cell.labels.iter().map(|label| label.value.clone()));
+                    anchors.extend(label.cloned());
                 }
             }
             _ => {}

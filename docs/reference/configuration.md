@@ -289,7 +289,7 @@ Fields in a collection’s `execution` mapping:
 | --- | --- | --- | --- |
 | `mode` | string | `execute` for `rmd`; `never` otherwise | `never` keeps code illustrative; `execute` requests evaluation. |
 | `engine` | string | `knitr` for `rmd`; unset otherwise | `native`, `jupyter`, `knitr`, or `julia`, as allowed by the format. |
-| `kernel` | string | Unset | Required Jupyter kernelspec name for executable QMD. |
+| `kernel` | string | Unset | Required kernelspec name for the Jupyter engine. |
 | `julia-project` | path | Unset | Required prepared project file for executable Documenter pages, relative to the collection’s path base. |
 | `declared-environment-inputs` | list of paths | `[]` | Additional files recorded as execution inputs, relative to the collection’s path base. |
 
@@ -300,6 +300,7 @@ The supported combinations are:
 | `gfm` | `never` | Unset | No engine or environment inputs. |
 | `gfm` | `execute` | `native` | A local Python or R package with a native extraction target. |
 | `qmd` | `never` | Unset | No kernel or environment inputs. |
+| `qmd` | `execute` | `native` | A local Python or R package with a native extraction target. |
 | `qmd` | `execute` | `jupyter` | An explicit `kernel`. |
 | `documenter` | `never` | Unset | No project, kernel, or environment inputs. |
 | `documenter` | `execute` | `julia` | A `julia-project`, with no kernel. |
@@ -318,7 +319,7 @@ automatically.
 `declared-environment-inputs` names individual existing files, not directories
 or globs. Use forward slashes. Paths must stay in the repository and must be
 distinct after normalization. Diplodocus records these inputs rather than
-installing or interpreting them. QMD inputs also contribute to execution cache
+installing or interpreting them. Jupyter inputs also contribute to execution cache
 keys. These fields are invalid with `mode: never`.
 
 Document metadata can disable QMD execution but cannot enable it for a

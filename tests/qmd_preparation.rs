@@ -1,4 +1,6 @@
-use diplodocus::configuration::{ContentConfiguration, ExecutionConfigurationError};
+use diplodocus::configuration::{
+    ContentConfiguration, ExecutionConfigurationError, ExecutionEngine,
+};
 use diplodocus::diagnostics::{DiagnosticCode, Severity};
 use diplodocus::documents::{
     AuthoredFormat, PreparedDocument, parse_authored_document, parse_collection_document,
@@ -38,6 +40,41 @@ fn prepare(source: &str, execute: bool) -> PreparedDocument {
 
 fn text(source: &str, span: SourceSpan) -> &str {
     source[span.start..span.end].trim()
+}
+
+#[test]
+fn native_qmd_prepares_package_options_and_core_controls() {
+    let source = "---\nexecute: {eval: false, echo: false}\n---\n\n```{python package=first}\n#| package: second\n#| eval: true\n#| output: false\nprint(1)\n```\n";
+    let mut native = collection(true);
+    native.execution.engine = Some(ExecutionEngine::Native);
+    native.execution.kernel = None;
+    let prepared = prepare_collection_document(source, &native)
+        .unwrap()
+        .preparation
+        .unwrap();
+    assert!(prepared.execution_eligible);
+    let options = &prepared.cells[0].options;
+    assert_eq!(options.package.as_deref(), Some("second"));
+    assert!(options.execution.eval.value);
+    assert!(!options.execution.echo.value);
+    assert_eq!(options.execution.output.value, OutputVisibility::Hide);
+
+    assert!(prepare(source, false).preparation.is_some());
+    assert!(prepare(source, true).preparation.is_none());
+    for declarations in [
+        "#| error: true",
+        "#| output: asis",
+        "#| fig-alt: Plot",
+        "#| fig-cap: Plot",
+        "#| fig-subcap: [Plot]",
+        "#| package: false",
+        "#| package: ''",
+        "#| package: first\n#| package: second",
+    ] {
+        let source = format!("```{{python}}\n{declarations}\npass\n```\n");
+        let result = prepare_collection_document(&source, &native).unwrap();
+        assert!(result.preparation.is_none(), "{declarations}");
+    }
 }
 
 #[test]

@@ -3,11 +3,11 @@ local({
   request <- jsonlite::fromJSON(file.path(staging, "request.json"))
   checkout <- load_checkout(request$root, request$name, request$version)
   env <- new.env(parent = globalenv())
+  stopifnot(file.create(file.path(staging, "ready")))
   results <- lapply(seq_along(request$blocks), function(i) {
     index <- i - 1L
-    progress <- file.path(staging, "progress.tmp")
-    cat(index, file = progress)
-    if (!file.rename(progress, file.path(staging, "progress"))) stop("Could not report guide progress")
+    permit <- file.path(staging, sprintf("run-%d", index))
+    while (!file.exists(permit)) Sys.sleep(0.01)
     events <- evaluate::evaluate(request$blocks[[i]], envir = env, stop_on_error = 2L, new_device = TRUE)
     outputs <- list()
     for (event in events) {
@@ -27,6 +27,7 @@ local({
       }
       outputs[[length(outputs) + 1L]] <- output
     }
+    stopifnot(file.create(file.path(staging, sprintf("done-%d", index))))
     outputs
   })
   checkout$verify()

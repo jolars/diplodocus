@@ -80,6 +80,16 @@ pub struct ExecutionDefaults {
     pub error: EffectiveOption<bool>,
 }
 
+impl ExecutionDefaults {
+    pub(crate) fn shows_source(&self) -> bool {
+        self.include.value && self.echo.value
+    }
+
+    pub(crate) fn shows_output(&self) -> bool {
+        self.include.value && self.output.value != OutputVisibility::Hide
+    }
+}
+
 impl Default for ExecutionDefaults {
     fn default() -> Self {
         Self {
@@ -100,6 +110,9 @@ impl Default for ExecutionDefaults {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EffectiveCellOptions {
+    /// Explicit package ID for native guide execution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package: Option<String>,
     /// Effective inherited options after cell overrides.
     pub execution: ExecutionDefaults,
     /// Optional page-local cell anchor.
@@ -115,6 +128,7 @@ pub struct EffectiveCellOptions {
 impl Default for EffectiveCellOptions {
     fn default() -> Self {
         Self {
+            package: None,
             execution: ExecutionDefaults::default(),
             label: EffectiveOption::defaulted(None),
             fig_alt: EffectiveOption::defaulted(None),

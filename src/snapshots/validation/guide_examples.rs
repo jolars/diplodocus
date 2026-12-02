@@ -1,9 +1,14 @@
 //! Verify that native guide results reproduce the published document.
 
 use super::*;
-use crate::documents::{ParseMode, guide_examples, includes, parse_document_with_resources};
+use crate::configuration::{ContentConfiguration, ExecutionConfiguration};
+use crate::documents::{guide_examples, includes, prepare_collection_document_with_resources};
 
-pub(super) fn validate(snapshot: &Snapshot) -> Result<(), SnapshotError> {
+pub(super) fn validate(
+    snapshot: &Snapshot,
+    documents: &BTreeMap<DocumentIdentity, &crate::validation::ResolvedDocument>,
+    used_assets: &mut BTreeSet<String>,
+) -> Result<(), SnapshotError> {
     let workspace = &snapshot.workspace;
     for (id, page) in &workspace.pages {
         let records: Vec<_> = page
@@ -15,11 +20,14 @@ pub(super) fn validate(snapshot: &Snapshot) -> Result<(), SnapshotError> {
                 _ => None,
             })
             .collect();
-        let collection = match &page.kind {
-            PageKind::Authored { collection } => workspace.content_collections.get(collection),
+        let declaration = match &page.kind {
+            PageKind::Authored { collection } => {
+                workspace.content_collections.get_key_value(collection)
+            }
             _ => None,
         };
-        let Some(collection) = collection.filter(|collection| guide_examples::enabled(collection))
+        let Some((collection_id, collection)) =
+            declaration.filter(|(_, collection)| guide_examples::enabled(collection))
         else {
             require(records.is_empty(), "unexpected guide execution evidence")?;
             continue;
@@ -30,7 +38,54 @@ pub(super) fn validate(snapshot: &Snapshot) -> Result<(), SnapshotError> {
             .raw_source
             .as_ref()
             .ok_or(SnapshotError::Invalid("missing guide source"))?;
-        let plan = guide_examples::plan(raw, collection, workspace, |id| {
+        let source = page
+            .document
+            .source_location
+            .as_ref()
+            .ok_or(SnapshotError::Invalid("missing guide source location"))?;
+        let resolved = documents
+            .get(&DocumentIdentity::Page { page: id.clone() })
+            .ok_or(SnapshotError::Invalid("missing resolved guide"))?;
+        let configuration = ContentConfiguration {
+            id: collection_id.clone(),
+            owner: match &collection.owner {
+                ContentOwner::Project => "project".into(),
+                ContentOwner::Package { package } => package.clone(),
+            },
+            repository: collection.repository.clone(),
+            path: ".".into(),
+            mount: collection.mount.clone(),
+            format: collection.format,
+            navigation: collection.navigation,
+            incremental: Default::default(),
+            execution: ExecutionConfiguration {
+                mode: collection.execution.mode,
+                engine: collection.execution.engine,
+                kernel: collection.execution.kernel.clone(),
+                julia_project: collection
+                    .execution
+                    .julia_project
+                    .as_ref()
+                    .map(|path| path.as_str().into()),
+                declared_environment_inputs: Vec::new(),
+            },
+        };
+        let prepared =
+            prepare_collection_document_with_resources(raw, &configuration, &|target, span| {
+                includes::resource_target(target, span, source, &resolved.source_ranges)
+                    .unwrap_or_else(|| target.to_owned())
+            })
+            .map_err(|_| SnapshotError::Invalid("guide execution configuration"))?;
+        require(
+            !prepared
+                .parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == Severity::Error),
+            "guide preparation",
+        )?;
+        let qmd = prepared.preparation.as_ref();
+        let plan = guide_examples::plan(raw, qmd, collection, workspace, |id| {
             // Only the selected checkouts are needed to verify persisted execution.
             records
                 .first()
@@ -39,6 +94,12 @@ pub(super) fn validate(snapshot: &Snapshot) -> Result<(), SnapshotError> {
         .map_err(|_| SnapshotError::Invalid("invalid guide execution selection"))?;
         if plan.is_empty() {
             require(records.is_empty(), "unexpected guide execution evidence")?;
+            if qmd.is_some() {
+                require(
+                    prepared.parsed.document == page.document.document,
+                    "guide document without execution",
+                )?;
+            }
             continue;
         }
         let [(input, examples)] = records.as_slice() else {
@@ -52,12 +113,13 @@ pub(super) fn validate(snapshot: &Snapshot) -> Result<(), SnapshotError> {
                 && plan.len() == examples.len(),
             "guide execution input association",
         )?;
-        let resolved = snapshot
-            .documents
-            .iter()
-            .find(|record| record.document == (DocumentIdentity::Page { page: id.clone() }))
-            .ok_or(SnapshotError::Invalid("missing resolved guide"))?;
+        let mut cells = qmd.into_iter().flat_map(|qmd| {
+            qmd.cells
+                .iter()
+                .filter(|cell| cell.options.execution.eval.value)
+        });
         for (block, result) in plan.iter().zip(*examples) {
+            let visible = guide_examples::visible_outputs(cells.next(), result);
             require(
                 block.span == result.span
                     && block.package == result.package
@@ -79,31 +141,25 @@ pub(super) fn validate(snapshot: &Snapshot) -> Result<(), SnapshotError> {
                                 == format!("guide-assets/sha256/{}.png", asset.fingerprint.value),
                         "guide image association",
                     )?;
-                    require(
-                        resolved.references.iter().any(|reference| {
+                    used_assets.insert(asset.fingerprint.value.clone());
+                    if !visible.is_empty() {
+                        require(
+                            resolved.references.iter().any(|reference| {
                             reference.kind == ReferenceKind::Image
                                 && reference.spelling == asset.path.as_str()
                                 && matches!(&reference.target, ReferenceTarget::Asset { asset: target, fragment: None }
                                     if target.fingerprint == asset.fingerprint
                                         && target.path.as_str() == format!("content-assets/sha256/{}", asset.fingerprint.value))
-                        }),
-                        "guide image resolution association",
-                    )?;
+                            }),
+                            "guide image resolution association",
+                        )?;
+                    }
                 }
             }
         }
-        let mut document = parse_document_with_resources(
-            raw,
-            collection.format,
-            ParseMode::Collection,
-            &|target, span| {
-                includes::resource_target(target, span, &input.source, &resolved.source_ranges)
-                    .unwrap_or_else(|| target.to_owned())
-            },
-        )
-        .document;
+        let mut document = prepared.parsed.document;
         require(
-            guide_examples::project(&mut document.blocks, examples)
+            guide_examples::project(&mut document.blocks, qmd, examples)
                 && document == page.document.document,
             "guide execution document projection",
         )?;
