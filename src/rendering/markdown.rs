@@ -803,6 +803,41 @@ impl Markdown<'_, '_> {
                     attributes, blocks, ..
                 } => output.push_str(&self.tabset(attributes, blocks)?),
                 Block::Container {
+                    kind: DocumentContainerKind::DefinitionList,
+                    identifier,
+                    blocks,
+                    ..
+                } => {
+                    if let Some(identifier) = identifier {
+                        anchor(&mut output, identifier);
+                    }
+                    for block in blocks {
+                        let content = self.blocks(std::slice::from_ref(block))?;
+                        match block {
+                            Block::Container {
+                                kind: DocumentContainerKind::DefinitionTerm,
+                                ..
+                            } => writeln!(output, "{}", content.trim_end()).unwrap(),
+                            Block::Container {
+                                kind: DocumentContainerKind::Definition,
+                                ..
+                            } => {
+                                let mut lines = content.trim_end().lines();
+                                writeln!(output, ":   {}", lines.next().unwrap_or("")).unwrap();
+                                for line in lines {
+                                    if line.is_empty() {
+                                        output.push('\n');
+                                    } else {
+                                        writeln!(output, "    {line}").unwrap();
+                                    }
+                                }
+                                output.push('\n');
+                            }
+                            _ => output.push_str(&content),
+                        }
+                    }
+                }
+                Block::Container {
                     kind: DocumentContainerKind::GeneratedOutput,
                     blocks,
                     ..

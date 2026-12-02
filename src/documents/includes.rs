@@ -61,7 +61,7 @@ pub(crate) fn watch_inputs(
     inputs
 }
 
-fn include_prefix(format: AuthoredFormat) -> Option<&'static str> {
+pub(crate) fn include_prefix(format: AuthoredFormat) -> Option<&'static str> {
     match format {
         AuthoredFormat::Gfm => Some("<!--@include"),
         AuthoredFormat::Qmd => Some("{{< include"),

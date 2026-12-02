@@ -223,13 +223,50 @@ fn single_file_provenance_rejects_selection_of_sibling_files() {
 }
 
 #[test]
+fn default_markdown_renders_definitions_and_prepares_display_only_cells() {
+    let root = workspace("project", "project");
+    let config = root.path().join("diplodocus.yaml");
+    root.write(
+        "diplodocus.yaml",
+        root.read("diplodocus.yaml")
+            .replacen("    format: gfm\n", "", 1),
+    );
+    root.write(
+        "docs/index.md",
+        "# Options\n\n`--count`\n:   Number of examples.\n\n    Defaults to one.\n\n```{python}\n#| echo: true\nprint(42)\n```\n",
+    );
+
+    let sources = assemble_workspace(config).unwrap();
+    let prepared = sources
+        .prepared_pages()
+        .values()
+        .find_map(|page| page.preparation())
+        .unwrap();
+    assert!(!prepared.execution_eligible);
+    assert_eq!(prepared.cells.len(), 1);
+    assert_eq!(prepared.cells[0].cell.source, "print(42)\n");
+
+    let resolved = resolve_workspace(&sources).unwrap();
+    let snapshot = Snapshot::from_sources(&sources, &resolved).unwrap();
+    let rendered = render_site(&Site::new(&snapshot).unwrap()).unwrap();
+    let html = std::str::from_utf8(&rendered.files()["guide/index.html"].bytes).unwrap();
+    assert!(html.contains("<dl class=\"definition-list\">"));
+    assert!(html.contains("<dt class=\"definition-term\"><p><code>--count</code>"));
+    assert!(html.contains("<dd class=\"definition-body\"><p>Number of examples."));
+    assert!(html.contains("<p>Defaults to one."));
+    let markdown = std::str::from_utf8(&rendered.files()["guide/index.md"].bytes).unwrap();
+    assert!(markdown.contains("`--count`\n:   Number of examples."));
+    assert!(markdown.contains("\n\n    Defaults to one."));
+}
+
+#[test]
 fn single_files_require_the_declared_formats_extension() {
     let root = workspace("project", "project");
     let path = root.path().join("diplodocus.yaml");
     let mut config = load_configuration(&path).unwrap();
     for (format, extensions) in [
         (AuthoredFormat::Gfm, vec!["md"]),
-        (AuthoredFormat::Qmd, vec!["qmd"]),
+        (AuthoredFormat::Qmd, vec!["md", "qmd"]),
         (AuthoredFormat::Rmd, vec!["rmd", "Rmd"]),
     ] {
         config.content[1].format = format;

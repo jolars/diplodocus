@@ -229,7 +229,7 @@ paths are relative to the package and mounts are relative to its site URL.
 | `id` | string | Derived from owner, path, and mount | Workspace-wide collection identifier. Set an explicit ID to retain page identities when moving or remounting the collection. |
 | `path` | path | Required | Source directory or file, relative to the config directory for project pages or the package root for package pages. |
 | `mount` | string | Required | URL directory beneath the owner's documentation root. `""` uses that root. |
-| `format` | string | `gfm` | `gfm`, `qmd`, `rmd`, or `documenter`. |
+| `format` | string | `qmd` | `qmd`, `gfm`, `rmd`, or `documenter`. |
 | `navigation` | string | `all` | `all`, `index`, or `none` for automatic sidebar inclusion. |
 | `incremental` | mapping | Automatic reuse | Tracked dependencies and extra inputs; see [incremental preparation](#incremental-preparation). |
 | `execution` | mapping | Depends on format | Collection execution settings, described below. |
@@ -238,10 +238,10 @@ Existing top-level collections can still declare `owner` and `repository`.
 Their paths start at the selected checkout. A project collection's selected
 root must stay within the configuration checkout.
 
-Formats select `.md` files for `gfm` and `documenter`, `.qmd` for `qmd`, and
-`.Rmd` or `.rmd` for `rmd`. A single-file collection retains its basename and
-case beneath the mount, so `CHANGELOG.md` with `mount: reference` produces
-`reference/CHANGELOG.html`.
+Formats select `.md` and `.qmd` files for `qmd`, `.md` for `gfm` and
+`documenter`, and `.Rmd` or `.rmd` for `rmd`. A single-file collection retains
+its basename and case beneath the mount, so `CHANGELOG.md` with
+`mount: reference` produces `reference/CHANGELOG.html`.
 
 `navigation: index` includes only the collection's root index page.
 `navigation: none` omits all its automatic sidebar links. These settings do not
@@ -275,6 +275,8 @@ The supported combinations are:
 A kernel selector uses ASCII letters, digits, `-`, `.`, or `_`. Empty names,
 `.` and `..`, and filesystem paths are invalid. The kernel must already be
 installed and discoverable.
+
+If a collection sets `engine: native` and omits `format`, it uses `gfm`.
 
 `julia-project` must name `Project.toml` or `JuliaProject.toml` within the
 repository. The project file and available manifests beside it are observed

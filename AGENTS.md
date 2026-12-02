@@ -36,8 +36,8 @@ with `npm ci --ignore-scripts`.
 Use rustfmt defaults, four-space Rust indentation, `snake_case` functions and
 modules, and `PascalCase` types. Match existing two-space JavaScript and
 TypeScript indentation. Document public Rust APIs, preserve the unsafe-code
-prohibition, and explain nonobvious decisions in comments. Write Markdown using
-GFM, as configured in `panache.toml`.
+prohibition, and explain nonobvious decisions in comments. Use the Markdown
+flavor configured for the file in `panache.toml`.
 
 ## Testing Guidelines
 

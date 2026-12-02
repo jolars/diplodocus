@@ -1181,8 +1181,8 @@ struct ContentDeclaration {
     repository: Option<String>,
     path: PathBuf,
     mount: String,
-    #[serde(default)]
-    format: AuthoredFormat,
+    #[serde(default, deserialize_with = "deserialize_declared")]
+    format: Option<AuthoredFormat>,
     #[serde(default)]
     navigation: ContentNavigation,
     #[serde(default)]
@@ -1254,14 +1254,19 @@ impl ContentDeclaration {
             }
         }
         let execution = self.execution.unwrap_or_default();
-        let rmd = self.format == AuthoredFormat::Rmd;
+        // Existing native guide collections used GFM implicitly.
+        let format = self.format.unwrap_or(match execution.engine {
+            Some(ExecutionEngine::Native) => AuthoredFormat::Gfm,
+            _ => AuthoredFormat::default(),
+        });
+        let rmd = format == AuthoredFormat::Rmd;
         let collection = ContentConfiguration {
             id,
             owner,
             repository: self.repository.unwrap_or_else(local_repository_id),
             path: self.path,
             mount: self.mount,
-            format: self.format,
+            format,
             navigation: self.navigation,
             incremental: self.incremental,
             execution: ExecutionConfiguration {

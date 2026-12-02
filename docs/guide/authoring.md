@@ -8,7 +8,7 @@ example, a project-owned `CHANGELOG.md` with `mount: project` becomes
 
 ## Write a page
 
-Start with a heading and ordinary Markdown. For a GFM collection whose path is
+Start with a heading and ordinary Markdown. For a collection whose path is
 `docs` and mount is `guide`, save this as `docs/tutorial.md`:
 
 ````markdown
@@ -29,21 +29,54 @@ broken links, then use `diplodocus serve` to preview edits.
 
 ## Choose a format {#choose-a-format}
 
-| `format` | Source | Use it for |
-| --- | --- | --- |
-| `gfm` | `.md` | Markdown guides with optional native Python and R blocks. |
-| `qmd` | `.qmd` | Quarto Markdown callouts and optionally executable code cells. |
-| `rmd` | `.Rmd`, `.rmd` | [R Markdown articles](extraction/r.md#r-markdown-articles) evaluated with knitr. |
-| `documenter` | `.md` | [Julia Documenter pages](extraction/julia.md#documenter-pages) with API links and directives. |
+Collections use Quarto Markdown (`format: qmd`) by default. Write new pages as
+`.md` or use `.qmd` if you also render them with Quarto.
+
+`qmd`
+:   Quarto Markdown (`.md` and `.qmd`) with definition lists, callouts, and
+    optional Jupyter execution.
+
+`gfm`
+:   GitHub Flavored Markdown (`.md`) with optional native Python and R examples.
+    Select it for guides that use GFM include directives.
+
+`rmd`
+:   [R Markdown articles](extraction/r.md#r-markdown-articles) (`.Rmd` and
+    `.rmd`) evaluated with knitr.
+
+`documenter`
+:   [Julia Documenter pages](extraction/julia.md#documenter-pages) (`.md`) with
+    API links and directives.
+
+### Executable cells {#qmd-cells}
+
+In the default format, use braces around the language, such as `{python}` on
+the opening fence. This works in both `.md` and `.qmd` pages. Cells display
+code by default. To run them, install the Jupyter kernel you need and set the
+collection’s [`execution`](../reference/configuration.md#collection-execution)
+to `mode: execute`, `engine: jupyter`, and a `kernel` such as `python3`.
+Cells on a page share one kernel session.
+
+Set cell options in the fence's info string or in `#|` lines inside the fence.
+The `#|` lines take precedence. Use `eval: false` to skip a cell or
+`echo: false` to hide its source. Other supported options are `include`,
+`output`, `error`, `label`, `fig-alt`, `fig-cap`, and `fig-subcap`.
+
+`diplodocus check` validates pages and links without running code cells.
+During extraction, enabled cells run with the permissions of the user or CI
+job building the site. Review the source before building a workspace that
+executes code.
 
 ### Runnable Markdown blocks
 
-Enable native execution on the collection in `diplodocus.yaml`:
+GFM collections can run examples against local Python and R packages. Enable
+native execution on the collection in `diplodocus.yaml`:
 
 ```yaml
 content:
   - path: docs
     mount: guide
+    format: gfm
     execution: { mode: execute, engine: native }
 ```
 
@@ -71,25 +104,6 @@ package share a fresh session within each page. Relative paths start at the
 guide's directory. Python and R text output and R plots appear below their
 blocks. `diplodocus check` validates package selection without running the
 blocks.
-
-### QMD cells
-
-QMD cells use braces around the language, such as `{python}` on the opening
-fence. They display code by default. To run them, install the Jupyter kernel
-you need and set the collection's
-[`execution`](../reference/configuration.md#collection-execution) to
-`mode: execute`, `engine: jupyter`, and a `kernel` such as `python3`.
-Cells on a page share one kernel session.
-
-Set cell options in the fence's info string or in `#|` lines inside the fence.
-The `#|` lines take precedence. Use `eval: false` to skip a cell or
-`echo: false` to hide its source. Other supported options are `include`,
-`output`, `error`, `label`, `fig-alt`, `fig-cap`, and `fig-subcap`.
-
-`diplodocus check` validates pages and links without running code cells.
-During extraction, enabled cells run with the permissions of the user or CI
-job building the site. Review the source before building a workspace that
-executes code.
 
 ## Package landing pages {#package-landing-pages}
 
@@ -152,6 +166,14 @@ complete example.
 Use Markdown headings, links, images, lists, quotes, and tables. Write inline
 math with `$...$` and display math with `$$...$$`. Escape literal dollar signs
 with a backslash or put them in code spans.
+
+To write a definition list in Quarto Markdown, put the term on its own line
+and start its definition with a colon:
+
+```markdown
+`--no-cache`
+:   Recompute results without reading or writing caches.
+```
 
 Add a language label such as `python` to a code fence for syntax highlighting.
 Use `text` for plain output. Run `diplodocus check` to see diagnostics for
@@ -291,11 +313,11 @@ example includes lines 3 through 8 of `demo.py`.
 
 QMD uses shortcode syntax.
 
-````markdown
-```python
-{{< include-code "../examples/my demo.py"{3-8} >}}
-```
-````
+> ````markdown
+> ```python
+> {{< include-code "../examples/my demo.py"{3-8} >}}
+> ```
+> ````
 
 Omit `{3-8}` to include the entire file. Ranges are one-based and inclusive.
 Code includes accept local UTF-8 files of any extension and use the same path

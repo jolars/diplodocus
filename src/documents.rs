@@ -41,9 +41,9 @@ pub use rmarkdown::{RmdPreparation, parse_evaluated_rmd, prepare_rmd_document};
 #[serde(rename_all = "kebab-case")]
 pub enum AuthoredFormat {
     /// Diplodocus's safe GitHub Flavored Markdown profile.
-    #[default]
     Gfm,
     /// Diplodocus's documented Quarto Markdown profile.
+    #[default]
     Qmd,
     /// R Markdown articles evaluated by native knitr.
     Rmd,
@@ -59,7 +59,7 @@ impl AuthoredFormat {
                 path.extension().and_then(|extension| extension.to_str())
             ),
             (Self::Gfm | Self::Documenter, Some("md"))
-                | (Self::Qmd, Some("qmd"))
+                | (Self::Qmd, Some("md" | "qmd"))
                 | (Self::Rmd, Some("rmd" | "Rmd"))
         )
     }
@@ -457,7 +457,7 @@ impl AdapterContext<'_> {
             },
             BlockNode::PandocTitleBlock(node) => Some(self.unsupported_syntax(node.syntax())),
             BlockNode::MmdTitleBlock(node) => Some(self.unsupported_syntax(node.syntax())),
-            BlockNode::DefinitionList(node) if self.format == AuthoredFormat::Rmd => {
+            BlockNode::DefinitionList(node) => {
                 let mut blocks = Vec::new();
                 for item in node.items() {
                     for child in item.syntax().children() {
@@ -501,20 +501,14 @@ impl AdapterContext<'_> {
                     span: span(node.syntax().text_range()),
                 })
             }
-            BlockNode::DefinitionList(node) => Some(self.unsupported_syntax(node.syntax())),
             BlockNode::LineBlock(node) => Some(self.unsupported_syntax(node.syntax())),
             BlockNode::FootnoteDefinition(_) if self.format == AuthoredFormat::Rmd => None,
             BlockNode::FootnoteDefinition(node) => Some(self.unsupported_syntax(node.syntax())),
-            BlockNode::DisplayMath(node)
-                if matches!(self.format, AuthoredFormat::Gfm | AuthoredFormat::Rmd) =>
-            {
-                Some(Block::DisplayMath {
-                    latex: node.content(),
-                    fallback: None,
-                    span: span(node.syntax().text_range()),
-                })
-            }
-            BlockNode::DisplayMath(node) => Some(self.unsupported_syntax(node.syntax())),
+            BlockNode::DisplayMath(node) => Some(Block::DisplayMath {
+                latex: node.content(),
+                fallback: None,
+                span: span(node.syntax().text_range()),
+            }),
             BlockNode::TexBlock(node)
                 if self.format == AuthoredFormat::Rmd
                     && rmarkdown::math_environment(&node.text()) =>
@@ -842,24 +836,15 @@ impl AdapterContext<'_> {
                 container.syntax().text().to_string(),
                 container.syntax().text_range(),
             ),
-            InlineNode::Math(math)
-                if matches!(self.format, AuthoredFormat::Gfm | AuthoredFormat::Rmd) =>
-            {
-                Inline::Math {
-                    latex: math.content(),
-                    fallback: None,
-                    span: span(math.syntax().text_range()),
-                }
-            }
+            InlineNode::Math(math) => Inline::Math {
+                latex: math.content(),
+                fallback: None,
+                span: span(math.syntax().text_range()),
+            },
             InlineNode::Executable(code) if self.format == AuthoredFormat::Rmd => Inline::Code {
                 value: code.syntax().text().to_string(),
                 span: span(code.syntax().text_range()),
             },
-            InlineNode::Math(math) => self.unsupported_inline(
-                format!("{:?}", math.syntax().kind()),
-                math.syntax().text().to_string(),
-                math.syntax().text_range(),
-            ),
             InlineNode::Unknown(node) => {
                 if self.format == AuthoredFormat::Gfm
                     && let Some(math) = node

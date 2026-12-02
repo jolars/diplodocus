@@ -467,10 +467,12 @@ blockquote,
 }
 
 .definition-term {
+  grid-column: 1;
   font-weight: 600;
 }
 
 .definition-body {
+  grid-column: 2;
   min-width: 0;
   margin: 0;
 }

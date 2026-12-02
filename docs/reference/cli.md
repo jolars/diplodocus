@@ -8,21 +8,18 @@ Build coherent documentation websites for polyglot software projects.
 
 ## Options
 
-- `--color <COLOR>`
-
-    Control terminal colors in help, diagnostics, and status output
+`--color <COLOR>`
+:   Control terminal colors in help, diagnostics, and status output
 
     Default value: `auto`
 
     Possible values: `auto`, `always`, `never`
 
-- `--no-progress`
+`--no-progress`
+:   Print stage summaries instead of animated progress bars
 
-    Print stage summaries instead of animated progress bars
-
-- `-q`, `--quiet`
-
-    Suppress routine status output while retaining warnings and errors
+`-q`, `--quiet`
+:   Suppress routine status output while retaining warnings and errors
 
 ## `diplodocus build`
 
@@ -32,17 +29,14 @@ Build a static documentation site
 
 ### Options
 
-- `--no-cache`
+`--no-cache`
+:   Recompute results without reading or writing incremental caches
 
-    Recompute results without reading or writing incremental caches
+`--config <PATH>`
+:   Path to the workspace configuration file. Omit to use diplodocus.yaml or discover a root R package
 
-- `--config <PATH>`
-
-    Path to the workspace configuration file. Omit to use diplodocus.yaml or discover a root R package
-
-- `--output <PATH>`
-
-    Directory in which to write the generated site
+`--output <PATH>`
+:   Directory in which to write the generated site
 
     Default value: `./site`
 
@@ -54,13 +48,11 @@ Check documentation without writing a site
 
 ### Options
 
-- `--no-cache`
+`--no-cache`
+:   Recompute results without reading or writing incremental caches
 
-    Recompute results without reading or writing incremental caches
-
-- `--config <PATH>`
-
-    Path to the workspace configuration file. Omit to use diplodocus.yaml or discover a root R package
+`--config <PATH>`
+:   Path to the workspace configuration file. Omit to use diplodocus.yaml or discover a root R package
 
 ## `diplodocus extract`
 
@@ -70,21 +62,17 @@ Extract a portable SQLite documentation snapshot
 
 ### Options
 
-- `--no-cache`
+`--no-cache`
+:   Recompute results without reading or writing incremental caches
 
-    Recompute results without reading or writing incremental caches
+`--config <PATH>`
+:   Path to the workspace configuration file. Omit to use diplodocus.yaml or discover a root R package
 
-- `--config <PATH>`
+`--output <PATH>`
+:   Snapshot destination (defaults to .diplodocus/documentation.sqlite beside the configuration)
 
-    Path to the workspace configuration file. Omit to use diplodocus.yaml or discover a root R package
-
-- `--output <PATH>`
-
-    Snapshot destination (defaults to .diplodocus/documentation.sqlite beside the configuration)
-
-- `--watch`
-
-    Re-extract changed inputs and emit a JSON line after each published snapshot
+`--watch`
+:   Re-extract changed inputs and emit a JSON line after each published snapshot
 
 ## `diplodocus bundle`
 
@@ -100,19 +88,16 @@ Extract and export one package API bundle
 
 #### Options
 
-- `--no-cache`
+`--no-cache`
+:   Recompute results without using incremental caches
 
-    Recompute results without using incremental caches
-
-- `--config <CONFIG>`
-
-    Producer configuration file
+`--config <CONFIG>`
+:   Producer configuration file
 
     Default value: `./diplodocus.yaml`
 
-- `--output <OUTPUT>`
-
-    Destination SQLite artifact
+`--output <OUTPUT>`
+:   Destination SQLite artifact
 
 ## `diplodocus generate`
 
@@ -122,33 +107,27 @@ Generate a site using only a completed snapshot
 
 ### Options
 
-- `--allow-components`
+`--allow-components`
+:   Emit executable browser bundles retained in this trusted snapshot
 
-    Emit executable browser bundles retained in this trusted snapshot
+`--allow-site-scripts`
+:   Load site-wide scripts retained in this trusted snapshot
 
-- `--allow-site-scripts`
+`--input <PATH>`
+:   Completed SQLite documentation snapshot
 
-    Load site-wide scripts retained in this trusted snapshot
+`--output <PATH>`
+:   Directory for generated pages or fragments (defaults to ./site)
 
-- `--input <PATH>`
-
-    Completed SQLite documentation snapshot
-
-- `--output <PATH>`
-
-    Directory for generated pages or fragments (defaults to ./site)
-
-- `--format <FORMAT>`
-
-    Output a complete site, embeddable fragments, or a JSON inventory on stdout
+`--format <FORMAT>`
+:   Output a complete site, embeddable fragments, or a JSON inventory on stdout
 
     Default value: `site`
 
     Possible values: `site`, `fragments`, `inventory`
 
-- `--url-map <PATH>`
-
-    Public document and asset URL map (requires --format fragments)
+`--url-map <PATH>`
+:   Public document and asset URL map (requires --format fragments)
 
 ## `diplodocus serve`
 
@@ -158,44 +137,35 @@ Build and serve a site, rebuilding when declared inputs change
 
 ### Options
 
-- `--no-cache`
+`--no-cache`
+:   Recompute results without reading or writing incremental caches
 
-    Recompute results without reading or writing incremental caches
+`--config <PATH>`
+:   Path to the workspace configuration file. Omit to use diplodocus.yaml or discover a root R package
 
-- `--config <PATH>`
+`--output <PATH>`
+:   Write the generated site to this directory as well as serving it
 
-    Path to the workspace configuration file. Omit to use diplodocus.yaml or discover a root R package
-
-- `--output <PATH>`
-
-    Write the generated site to this directory as well as serving it
-
-- `--host <ADDRESS>`
-
-    Address on which to serve the generated site
+`--host <ADDRESS>`
+:   Address on which to serve the generated site
 
     Default value: `127.0.0.1`
 
-- `--port <PORT>`
-
-    Port on which to serve the generated site
+`--port <PORT>`
+:   Port on which to serve the generated site
 
     Default value: `8000`
 
-- `--live-reload`
-
-    Refresh open browser pages after successful rebuilds (enabled by default)
+`--live-reload`
+:   Refresh open browser pages after successful rebuilds (enabled by default)
 
     Default value: `true`
 
-- `--no-live-reload`
+`--no-live-reload`
+:   Disable automatic browser refresh after successful rebuilds
 
-    Disable automatic browser refresh after successful rebuilds
+`--no-watch`
+:   Build once and serve the result without watching for changes
 
-- `--no-watch`
-
-    Build once and serve the result without watching for changes
-
-- `--open`
-
-    Open the local preview in a browser after the first successful build
+`--open`
+:   Open the local preview in a browser after the first successful build

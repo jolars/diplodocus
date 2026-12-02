@@ -11,9 +11,9 @@ test("plain serve updates Markdown in place and reloads after a title change", a
   await mkdir(join(workspace, "docs"));
   const source = join(workspace, "docs/index.md");
   const padding = "\n\nLook at how the preview updates while scrolling.".repeat(80);
-  const body = "# First preview\n\nThe original marker text." + padding;
+  const body = "# First preview\n\nThe original marker text.\n\n```{python}\nprint('original cell')\n```" + padding;
   await writeFile(source, body);
-  await writeFile(join(workspace, "diplodocus.yaml"), "project:\n  name: Incremental preview\nrepositories:\n  - id: docs\n    path: .\ncontent:\n  - id: guide\n    owner: project\n    repository: docs\n    path: docs\n    mount: ''\n    format: gfm\n");
+  await writeFile(join(workspace, "diplodocus.yaml"), "project:\n  name: Incremental preview\nrepositories:\n  - id: docs\n    path: .\ncontent:\n  - id: guide\n    owner: project\n    repository: docs\n    path: docs\n    mount: ''\n");
   const child = spawn(binary, ["serve", "--port", "0"], {
     cwd: workspace,
     stdio: ["ignore", "ignore", "pipe"],
@@ -31,6 +31,7 @@ test("plain serve updates Markdown in place and reloads after a title change", a
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(address);
     await expect(page.locator("h1")).toHaveText("First preview");
+    await expect(page.locator("pre code").first()).toContainText("original cell");
     await expect(page.locator("html")).toHaveAttribute("data-diplodocus-router", "true");
     await expect(stat(join(workspace, "site"))).rejects.toMatchObject({ code: "ENOENT" });
     await page.evaluate(() => {
@@ -42,8 +43,9 @@ test("plain serve updates Markdown in place and reloads after a title change", a
     await search.fill("previewquartz");
     await expect(page.locator(".search-dialog [role=status]")).toContainText(/no results/i);
     const before = await page.evaluate(() => ({ y: scrollY, history: history.length }));
-    await writeFile(source, body.replace("original marker text", "previewquartz"));
+    await writeFile(source, body.replace("original marker text", "previewquartz").replace("original cell", "updated cell"));
     await expect(page.getByText("The previewquartz.", { exact: true })).toBeVisible();
+    await expect(page.locator("pre code").first()).toContainText("updated cell");
     await expect(page.locator("#search-results a").first()).toContainText("First preview");
     await expect(search).toBeFocused();
     expect(await page.evaluate(() => ({

@@ -1,1 +1,16 @@
-flavor = "gfm"
+flavor = "quarto"
+
+[flavors]
+gfm = [
+  "**/README.md",
+  "**/CHANGELOG.md",
+  "**/CONTRIBUTING.md",
+  "**/CODE_OF_CONDUCT.md",
+  "**/LICENSE.md",
+  "**/NEWS.md",
+  "examples/monorepo/docs/**/*.md",
+  "examples/monorepo/python/docs/**/*.md",
+  "examples/monorepo/rust/docs/**/*.md",
+  "examples/vitepress/docs/**/*.md",
+]
+rmarkdown = ["**/*.Rmd", "**/*.rmd"]

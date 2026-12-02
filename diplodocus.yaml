@@ -164,5 +164,5 @@ content:
   - { path: docs/guide, mount: guide }
   - { path: docs/reference, mount: reference }
   - { path: docs/development/design.md, mount: development }
-  - { path: CHANGELOG.md, mount: development }
-  - { path: CONTRIBUTING.md, mount: development }
+  - { path: CHANGELOG.md, mount: development, format: gfm }
+  - { path: CONTRIBUTING.md, mount: development, format: gfm }

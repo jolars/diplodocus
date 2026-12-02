@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::assembly::WorkspaceSources;
 use crate::configuration::{ContentConfiguration, ExecutionMode};
-use crate::documents::{AuthoredFormat, document_title, prepare_collection_document};
+use crate::documents::{document_title, includes, prepare_collection_document};
 use crate::paths::ResolvedRepositoryPaths;
 use crate::rendering::{self, ImageCache, RenderedFile, RenderedSite};
 use crate::site::{Site, SiteError};
@@ -51,7 +51,7 @@ impl PreviewSources {
             let collection = &sources.configuration().content[prepared.collection];
             let paths = &sources.paths().content[prepared.collection];
             let repository = &sources.paths().repositories[paths.repository_index];
-            if collection.format == AuthoredFormat::Gfm
+            if includes::include_prefix(collection.format).is_some()
                 && collection.execution.mode == ExecutionMode::Never
                 && prepared
                     .source_ranges
@@ -108,7 +108,8 @@ impl PreviewSources {
             return Ok(None);
         };
         // Include edits can introduce new subscriptions or change other pages.
-        if source.contains("<!--@include")
+        if includes::include_prefix(input.collection.format)
+            .is_some_and(|prefix| source.contains(prefix))
             || !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
             || !input
                 .repository
@@ -121,9 +122,9 @@ impl PreviewSources {
         let page = &site.pages[route];
         let old = page.document.expect("authored page");
         let record = page.resolved.expect("validated authored page");
-        let parsed = prepare_collection_document(&source, &input.collection)
-            .map_err(|_| SiteError::Evidence)?
-            .parsed;
+        let prepared = prepare_collection_document(&source, &input.collection)
+            .map_err(|_| SiteError::Evidence)?;
+        let parsed = prepared.parsed;
         if !parsed.diagnostics.is_empty()
             || document_title(&parsed.document)
                 .as_deref()
@@ -160,7 +161,8 @@ impl PreviewSources {
         let mut document = old.clone();
         document.document = parsed.document;
         document.raw_source = Some(source);
-        let page = page.with_authored_document(&document, record);
+        let mut page = page.with_authored_document(&document, record);
+        page.cells = prepared.preparation.map(|p| p.cells).unwrap_or_default();
         Ok(
             rendering::render_preview_page(site, route, &page, baseline, images)?
                 .map(|page| (route.clone(), page)),

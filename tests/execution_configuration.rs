@@ -40,13 +40,18 @@ fn assert_rejected(source: &str, message: &str) {
 }
 
 #[test]
-fn collections_default_to_gfm_and_reject_unsupported_formats() {
+fn collections_default_to_qmd_and_reject_unsupported_formats() {
     for format in ["gfm", "qmd"] {
         parse_configuration(&configuration(format, "")).unwrap();
     }
-    let missing = configuration("qmd", "").replace("format: \"qmd\"\n", "");
+    let missing = configuration("qmd", "").replace("    format: \"qmd\"\n", "");
     assert_eq!(
         parse_configuration(&missing).unwrap().content[0].format,
+        AuthoredFormat::Qmd
+    );
+    let native = missing + &execution("mode: execute\nengine: native");
+    assert_eq!(
+        parse_configuration(&native).unwrap().content[0].format,
         AuthoredFormat::Gfm
     );
     for format in ["", "markdown", "quarto", "GFM", "QMD"] {
