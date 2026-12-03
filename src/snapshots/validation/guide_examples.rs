@@ -54,6 +54,7 @@ pub(super) fn validate(
             },
             repository: collection.repository.clone(),
             path: ".".into(),
+            generate: None,
             mount: collection.mount.clone(),
             format: collection.format,
             navigation: collection.navigation,
