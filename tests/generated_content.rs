@@ -23,7 +23,7 @@ content:
       extra-inputs: [input, render-reference]
 "#;
 
-const MARKDOWN: &str = "# CLI Reference\n\n## Fetch\n\nSee the [guide](index.md).\n";
+const MARKDOWN: &str = "# CLI Reference\n\n## Fetch\n\nSee the [guide](index.md).\n\n`--offline`\n:   Use cached data.\n";
 
 fn fixture(root: &Path) {
     fs::create_dir_all(root.join("docs")).unwrap();
@@ -88,6 +88,7 @@ fn generated_page_is_linked_and_retained_in_a_detached_snapshot() {
     let html = fs::read_to_string(site.join("reference/cli.html")).unwrap();
     assert!(html.contains("CLI Reference") && html.contains("id=\"fetch\""));
     assert!(html.contains("href=\"../index.html\""));
+    assert!(html.contains("<dl class=\"definition-list\">"));
     let guide = fs::read_to_string(site.join("index.html")).unwrap();
     assert!(guide.contains("href=\"reference/cli.html#fetch\""));
     assert!(guide.contains("href=\"reference/cli.html\">CLI</a>"));
@@ -131,8 +132,8 @@ fn generated_page_rejects_bad_inputs_and_reports_producer_errors() {
             "nonempty executable",
         ),
         (
-            CONFIG.replace("id: cli\n", "id: cli\n    format: qmd\n"),
-            "requires GFM",
+            CONFIG.replace("id: cli\n", "id: cli\n    format: documenter\n"),
+            "requires QMD or GFM",
         ),
         (
             CONFIG.replace("path: docs/cli.md", "path: missing/cli.md"),
@@ -201,6 +202,8 @@ fn preview_rebuilds_on_producer_input_changes_and_keeps_the_last_success() {
     let scratch = tempfile::tempdir().unwrap();
     let root = scratch.path();
     fixture(root);
+    let config = CONFIG.replace("id: cli\n", "id: cli\n    format: gfm\n");
+    fs::write(root.join("diplodocus.yaml"), config).unwrap();
     let log = root.join("preview.log");
     let _preview = Preview(
         cli(root)

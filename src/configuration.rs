@@ -1268,7 +1268,6 @@ impl ContentDeclaration {
         let execution = self.execution.unwrap_or_default();
         // Existing native guide collections used GFM implicitly.
         let format = self.format.unwrap_or(match execution.engine {
-            _ if self.generate.is_some() => AuthoredFormat::Gfm,
             Some(ExecutionEngine::Native) => AuthoredFormat::Gfm,
             _ => AuthoredFormat::default(),
         });
@@ -1352,12 +1351,13 @@ impl ContentConfiguration {
         let Some(generator) = &self.generate else {
             return Ok(());
         };
-        if self.format != AuthoredFormat::Gfm || self.execution != ExecutionConfiguration::default()
+        if !matches!(self.format, AuthoredFormat::Qmd | AuthoredFormat::Gfm)
+            || self.execution != ExecutionConfiguration::default()
         {
-            return Err("generated content requires GFM with execution disabled");
+            return Err("generated content requires QMD or GFM with execution disabled");
         }
         if !self.format.matches_path(&self.path) {
-            return Err("generated content requires a .md path");
+            return Err("generated content path must match its format");
         }
         if generator
             .command

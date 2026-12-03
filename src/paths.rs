@@ -546,7 +546,8 @@ pub fn resolve_workspace_paths(
             .transpose()?;
         let path_field = format!("{field}.path");
         let (path, source_root) = if generator.is_some() {
-            let (path, parent) = resolver.generated_page(&path_field, &collection.path, root)?;
+            let (path, parent) =
+                resolver.generated_page(&path_field, &collection.path, root, collection.format)?;
             if !generated_paths.insert(path.clone()) {
                 return Err(resolver.error(
                     &path_field,
@@ -662,6 +663,7 @@ impl Resolver<'_> {
         field: &str,
         declared: &Path,
         root: &Path,
+        format: crate::documents::AuthoredFormat,
     ) -> Result<(PathBuf, PathBuf), PathResolutionError> {
         let invalid = |reason| {
             self.error(
@@ -676,7 +678,7 @@ impl Resolver<'_> {
         let (Some(name), Some(parent)) = (declared.file_name(), declared.parent()) else {
             return Err(invalid("expected a logical Markdown filename"));
         };
-        if declared.extension().is_none_or(|ext| ext != "md")
+        if !format.matches_path(declared)
             || declared
                 .as_os_str()
                 .as_encoded_bytes()
@@ -684,7 +686,9 @@ impl Resolver<'_> {
                 .next()
                 != Some(name.as_encoded_bytes())
         {
-            return Err(invalid("expected a logical .md filename"));
+            return Err(invalid(
+                "expected a logical filename matching the declared format",
+            ));
         }
         let parent = self.child(
             field,

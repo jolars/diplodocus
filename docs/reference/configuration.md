@@ -252,8 +252,8 @@ still link to those pages. See [navigation](../guide/navigation.md).
 ### Generated pages {#generated-pages}
 
 Use `generate.command` to publish a CLI reference from a documentation
-generator. The command writes one complete UTF-8 GFM document to standard
-output. Give the page a `.md` path whose parent directory exists and whose
+generator. The command writes one complete UTF-8 Markdown document to standard
+output. Give the page a Markdown path whose parent directory exists and whose
 filename is available. Diplodocus uses that path for relative links and assets
 and publishes the page under the collection's mount.
 
@@ -276,9 +276,10 @@ toolchain and dependencies before building.
 
 List the files and directories that affect the page under
 `incremental.extra-inputs` so preview rebuilds when they change. Producers
-run again on each full rebuild. Generated pages use `format: gfm` and
-`execution.mode: never`. Use standard Markdown links and fenced code in the
-produced document. Once extracted, the page renders from the snapshot alone.
+run again on each full rebuild. Generated pages use the Quarto/Pandoc profile
+by default. Set `format: gfm` to use GitHub Flavored Markdown. Both profiles
+keep code examples illustrative. Once extracted, the page renders from the
+snapshot alone.
 
 ### Collection execution {#collection-execution}
 
