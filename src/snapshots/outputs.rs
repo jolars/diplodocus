@@ -187,6 +187,7 @@ impl Snapshot {
                 owner: "project".into(),
                 repository: declaration.repository.clone(),
                 path: ".".into(),
+                generate: None,
                 mount: declaration.mount.clone(),
                 format: declaration.format,
                 navigation: declaration.navigation,

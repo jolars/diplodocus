@@ -528,9 +528,7 @@ fn markdown(
     );
     workspace.diagnostics.extend(parsed.diagnostics);
     let mut document = parsed.document;
-    let mut identifiers = crate::validation::document_anchors(&document.blocks);
-    identifiers.extend(["main", "search", "search-results"].map(str::to_owned));
-    heading_identifiers(&mut document.blocks, &mut identifiers);
+    super::authored::assign_heading_identifiers(&mut document);
     let title_heading = overview
         && matches!(
             document.blocks.first(),
@@ -586,56 +584,6 @@ fn declaration(location: &SourceLocation) -> Provenance {
         source: Some(source(location)),
         span: None,
         tools: builtin_tools(),
-    }
-}
-
-fn heading_identifiers(blocks: &mut [Block], identifiers: &mut std::collections::BTreeSet<String>) {
-    for block in blocks {
-        match block {
-            Block::Heading {
-                inlines,
-                attributes,
-                span,
-                ..
-            } if attributes.identifier.is_none() => {
-                let label = super::authored::inline_text(inlines);
-                let slug = label
-                    .to_lowercase()
-                    .split(|character: char| !character.is_alphanumeric())
-                    .filter(|part| !part.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("-");
-                let base = if slug.is_empty() { "section" } else { &slug };
-                let mut identifier = base.to_owned();
-                let mut suffix = 2;
-                while !identifiers.insert(identifier.clone()) {
-                    identifier = format!("{base}-{suffix}");
-                    suffix += 1;
-                }
-                attributes.identifier = Some(SpannedString {
-                    value: identifier,
-                    span: *span,
-                });
-            }
-            Block::BlockQuote { blocks, .. }
-            | Block::Container { blocks, .. }
-            | Block::Component { blocks, .. }
-            | Block::Tabset { blocks, .. }
-            | Block::Callout { blocks, .. } => heading_identifiers(blocks, identifiers),
-            Block::List { items, .. } => {
-                for item in items {
-                    heading_identifiers(&mut item.blocks, identifiers);
-                }
-            }
-            Block::Table { rows, .. } => {
-                for row in rows {
-                    for cell in &mut row.cells {
-                        heading_identifiers(&mut cell.blocks, identifiers);
-                    }
-                }
-            }
-            _ => {}
-        }
     }
 }
 

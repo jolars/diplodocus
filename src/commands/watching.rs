@@ -1082,22 +1082,33 @@ impl SourceWatchInputs {
         );
         let documents = workspace
             .pages
-            .values()
-            .map(|p| &p.document)
+            .iter()
+            .map(|(id, page)| {
+                let source = page.document.source_location.as_ref().or_else(|| {
+                    let prepared = sources.prepared_pages().get(id)?;
+                    sources.paths().content[prepared.collection]
+                        .generator
+                        .as_ref()?;
+                    Some(&prepared.location)
+                });
+                (&page.document, source)
+            })
             .chain(
                 workspace
                     .packages
                     .values()
-                    .flat_map(|p| p.items.values().filter_map(|i| i.documentation.as_ref())),
+                    .flat_map(|p| p.items.values().filter_map(|i| i.documentation.as_ref()))
+                    .map(|document| (document, document.source_location.as_ref())),
             )
             .chain(
                 workspace
                     .concepts
                     .values()
-                    .filter_map(|c| c.documentation.as_ref()),
+                    .filter_map(|c| c.documentation.as_ref())
+                    .map(|document| (document, document.source_location.as_ref())),
             );
-        for document in documents {
-            let Some(source) = &document.source_location else {
+        for (document, source) in documents {
+            let Some(source) = source else {
                 continue;
             };
             let Some(root) = sources

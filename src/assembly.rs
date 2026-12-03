@@ -35,6 +35,7 @@ mod bundles;
 mod documenter;
 mod documenter_examples;
 mod doxygen_native;
+mod generated_pages;
 mod guide_examples;
 mod julia_environment;
 mod julia_runtime;
@@ -446,6 +447,9 @@ impl WorkspaceSources {
         }
         for (index, collection) in self.configuration.content.iter().enumerate() {
             let content = &paths.content[index];
+            if content.generator.is_some() {
+                continue;
+            }
             let observed = authored::discover(
                 &content.path,
                 collection.format,
@@ -777,23 +781,27 @@ struct NativeExtractions {
     r: BTreeMap<(String, String), r_native::RNativeExtraction>,
 }
 
+struct DiscoveryContext<'a, 'cancel> {
+    config_name: &'a DiagnosticPath,
+    reporting: &'a Reporting,
+    deadlines: ExecutionDeadlines,
+    cancellation: &'a mut ExecutionCancellation<'cancel>,
+}
+
 async fn assemble_with_native(
     path: &Path,
     text: Option<String>,
     mut configuration: WorkspaceConfiguration,
     mut native: NativeExtractions,
     bundle_export: bool,
-    reporting: &Reporting,
-    cancellation: &mut ExecutionCancellation<'_>,
+    context: DiscoveryContext<'_, '_>,
 ) -> Result<WorkspaceSources, AssemblyError> {
-    let config_name = DiagnosticPath::try_from(
-        path.file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("diplodocus.yaml"),
-    )
-    .map_err(|_| {
-        AssemblyError::inputs_changed("configuration path encoding", path.display().to_string())
-    })?;
+    let DiscoveryContext {
+        config_name,
+        reporting,
+        deadlines,
+        cancellation,
+    } = context;
     reject_errors(validate_configuration_with_source(
         &configuration,
         config_name.clone(),
@@ -928,8 +936,14 @@ async fn assemble_with_native(
         &mut selections,
         &mut observed,
         package_document_count,
-        reporting,
-    )?;
+        DiscoveryContext {
+            config_name,
+            reporting,
+            deadlines,
+            cancellation,
+        },
+    )
+    .await?;
 
     package_docs::assemble(
         &paths,
@@ -967,7 +981,7 @@ async fn assemble_with_native(
     )
     .await?;
     documenter::assemble(&mut workspace, &prepared_pages);
-    references::concepts_and_relationships(&configuration, &mut workspace, &config_name);
+    references::concepts_and_relationships(&configuration, &mut workspace, config_name);
     reject_errors(workspace.diagnostics.iter().cloned().collect())?;
     let result = WorkspaceSources {
         reporting: reporting.clone(),

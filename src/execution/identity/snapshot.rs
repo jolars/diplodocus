@@ -216,6 +216,7 @@ pub(crate) fn validate_prepared(
         owner: "project".into(),
         repository: request.page.source.repository.clone(),
         path: ".".into(),
+        generate: None,
         mount: String::new(),
         format: AuthoredFormat::Qmd,
         navigation: Default::default(),

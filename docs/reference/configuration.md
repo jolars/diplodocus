@@ -233,6 +233,7 @@ paths are relative to the package and mounts are relative to its site URL.
 | `navigation` | string | `all` | `all`, `index`, or `none` for automatic sidebar inclusion. |
 | `incremental` | mapping | Automatic reuse | Tracked dependencies and extra inputs; see [incremental preparation](#incremental-preparation). |
 | `execution` | mapping | Depends on format | Collection execution settings, described below. |
+| `generate` | mapping | Unset | [Run a producer](#generated-pages) to supply one Markdown page. |
 
 Existing top-level collections can still declare `owner` and `repository`.
 Their paths start at the selected checkout. A project collection's selected
@@ -247,6 +248,37 @@ its basename and case beneath the mount, so `CHANGELOG.md` with
 `navigation: none` omits all its automatic sidebar links. These settings do not
 change routes, content, search, or sitemap inclusion. Explicit sidebars can
 still link to those pages. See [navigation](../guide/navigation.md).
+
+### Generated pages {#generated-pages}
+
+Use `generate.command` to publish a CLI reference from a documentation
+generator. The command writes one complete UTF-8 GFM document to standard
+output. Give the page a `.md` path whose parent directory exists and whose
+filename is available. Diplodocus uses that path for relative links and assets
+and publishes the page under the collection's mount.
+
+```yaml
+content:
+  - id: cli-reference
+    path: docs/cli-reference.md
+    mount: reference
+    generate:
+      command: [cargo, run, --locked, --quiet, --example, generate_cli_docs]
+    incremental:
+      extra-inputs: [Cargo.toml, Cargo.lock, src/cli.rs, examples/generate_cli_docs.rs]
+```
+
+`check`, `extract`, `build`, and `serve` run producers from the selected
+repository root. Provide an executable name on `PATH` or a path relative to
+that root, followed by its arguments. The command runs directly with the
+caller's privileges, so use a trusted workspace configuration. Prepare its
+toolchain and dependencies before building.
+
+List the files and directories that affect the page under
+`incremental.extra-inputs` so preview rebuilds when they change. Producers
+run again on each full rebuild. Generated pages use `format: gfm` and
+`execution.mode: never`. Use standard Markdown links and fenced code in the
+produced document. Once extracted, the page renders from the snapshot alone.
 
 ### Collection execution {#collection-execution}
 

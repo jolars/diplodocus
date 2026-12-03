@@ -338,6 +338,13 @@ pub fn validate_configuration(configuration: &WorkspaceConfiguration) -> Vec<Dia
         let entity = DiagnosticEntity::Content {
             id: collection.id.clone(),
         };
+        if let Err(message) = collection.validate_generator() {
+            diagnostics.push(error(
+                DiagnosticCode::InvalidConfiguration,
+                format!("content[{index}].generate: {message}"),
+                entity.clone(),
+            ));
+        }
         content.declare(
             &collection.id,
             format!("content[{index}].id"),

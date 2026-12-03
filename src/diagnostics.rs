@@ -112,6 +112,9 @@ pub enum DiagnosticCode {
     /// A cell failed without permission to continue.
     #[serde(rename = "execution-cell-failed")]
     ExecutionCellFailed,
+    /// A configured Markdown producer failed to supply its page.
+    #[serde(rename = "content-generation-failed")]
+    ContentGenerationFailed,
     /// A bounded execution phase timed out.
     #[serde(rename = "execution-timeout")]
     ExecutionTimeout,
@@ -344,6 +347,7 @@ impl DiagnosticCode {
             Self::ExecutionProtocolFailed => "execution-protocol-failed",
             Self::ExecutionInputRequested => "execution-input-requested",
             Self::ExecutionCellFailed => "execution-cell-failed",
+            Self::ContentGenerationFailed => "content-generation-failed",
             Self::ExecutionTimeout => "execution-timeout",
             Self::ExecutionCancelled => "execution-cancelled",
             Self::ExecutionCleanupFailed => "execution-cleanup-failed",

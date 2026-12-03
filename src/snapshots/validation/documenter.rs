@@ -38,6 +38,7 @@ pub(super) fn validate(snapshot: &Snapshot) -> Result<(), SnapshotError> {
             owner: "project".into(),
             repository: collection.repository.clone(),
             path: ".".into(),
+            generate: None,
             mount: collection.mount.clone(),
             format: collection.format,
             navigation: collection.navigation,

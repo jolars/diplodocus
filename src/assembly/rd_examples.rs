@@ -357,7 +357,7 @@ pub(super) async fn terminate(
         process.child.wait(),
     )
     .await
-    .map_err(|_| std::io::Error::other("Rd helper did not exit after termination"))??;
+    .map_err(|_| std::io::Error::other("child process did not exit after termination"))??;
     Ok(())
 }
 

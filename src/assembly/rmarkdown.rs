@@ -48,6 +48,7 @@ pub(super) fn collections(
                     )
                 })?
                 .to_owned(),
+            generate: None,
             mount: "vignettes".into(),
             format: AuthoredFormat::Rmd,
             navigation: Default::default(),

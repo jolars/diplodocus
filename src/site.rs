@@ -321,6 +321,7 @@ impl<'a> Site<'a> {
                         owner: owner.clone().unwrap_or_else(|| "project".into()),
                         repository: collection.repository.clone(),
                         path: ".".into(),
+                        generate: None,
                         mount: collection.mount.clone(),
                         format: collection.format,
                         navigation: collection.navigation,

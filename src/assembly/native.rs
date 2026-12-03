@@ -211,7 +211,7 @@ async fn assemble(
     ))?;
     reject_errors(validate_configuration_with_source(
         &configuration,
-        config_name,
+        config_name.clone(),
     ))?;
     if bundle_export {
         bundles::prepare_export(&mut configuration)?;
@@ -362,8 +362,12 @@ async fn assemble(
             python: python?,
         },
         bundle_export,
-        reporting,
-        cancellation,
+        DiscoveryContext {
+            config_name: &config_name,
+            reporting,
+            deadlines,
+            cancellation,
+        },
     )
     .await?;
     if sources.paths.repositories != paths.repositories || sources.paths.packages != paths.packages

@@ -4,6 +4,7 @@
 //! The resulting absolute paths describe this machine's filesystem at the time
 //! of the call. They are runtime data, not serializable documentation IR.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -203,8 +204,10 @@ pub struct ResolvedContentPaths {
     pub id: String,
     /// Index of the containing repository in [`ResolvedWorkspacePaths::repositories`].
     pub repository_index: usize,
-    /// Canonical absolute source directory or file, contained in its repository.
+    /// Canonical source directory, source file, or logical generated page path.
     pub path: PathBuf,
+    /// Resolved executable path or bare program name for a generated page.
+    pub generator: Option<PathBuf>,
     /// Source directory, or the parent directory of a single-file collection.
     pub source_root: PathBuf,
     /// Canonical regular files relative to the repository, in declaration order.
@@ -367,6 +370,8 @@ impl fmt::Display for PathType {
 /// Repository and package roots must be directories, metadata and environment
 /// inputs regular files, and targets and content sources regular files or
 /// directories. Content files must match their declared format's extension.
+/// Generated content selects an unoccupied Markdown path with an existing
+/// parent and resolves any repository-relative executable.
 /// Errors retain the configuration path, indexed field and declaration ID, and
 /// underlying filesystem cause when present.
 pub fn resolve_workspace_paths(
@@ -502,6 +507,7 @@ pub fn resolve_workspace_paths(
     }
 
     let mut content = Vec::with_capacity(configuration.content.len());
+    let mut generated_paths = BTreeSet::new();
     for (index, collection) in configuration.content.iter().enumerate() {
         let field = format!("content[{index}] (`{}`)", collection.id);
         let repository_index = resolver.repository_index(
@@ -519,27 +525,62 @@ pub fn resolve_workspace_paths(
                 },
             ));
         }
-        let path = resolver.child(
-            &format!("{field}.path"),
-            &collection.path,
-            root,
-            PathType::FileOrDirectory,
-        )?;
-        let source_root = if path.is_file() {
-            if !collection.format.matches_path(&path) {
+        let generator = collection
+            .generate
+            .as_ref()
+            .map(|settings| {
+                let program = Path::new(settings.command.first().map_or("", String::as_str));
+                let field = format!("{field}.generate.command");
+                resolver.check_spelling(&field, program, true)?;
+                if program
+                    .as_os_str()
+                    .as_encoded_bytes()
+                    .iter()
+                    .any(|byte| is_separator(*byte))
+                {
+                    resolver.child(&field, program, root, PathType::File)
+                } else {
+                    Ok(program.to_owned())
+                }
+            })
+            .transpose()?;
+        let path_field = format!("{field}.path");
+        let (path, source_root) = if generator.is_some() {
+            let (path, parent) = resolver.generated_page(&path_field, &collection.path, root)?;
+            if !generated_paths.insert(path.clone()) {
                 return Err(resolver.error(
-                    &format!("{field}.path"),
+                    &path_field,
                     PathResolutionErrorKind::InvalidPath {
                         path,
-                        reason: "content file extension does not match the declared format",
+                        reason: "duplicate generated page path",
                     },
                 ));
             }
-            path.parent()
-                .expect("contained content file parent")
-                .to_owned()
+            (path, parent)
         } else {
-            path.clone()
+            let path = resolver.child(
+                &path_field,
+                &collection.path,
+                root,
+                PathType::FileOrDirectory,
+            )?;
+            let source_root = if path.is_file() {
+                if !collection.format.matches_path(&path) {
+                    return Err(resolver.error(
+                        &path_field,
+                        PathResolutionErrorKind::InvalidPath {
+                            path,
+                            reason: "content file extension does not match the declared format",
+                        },
+                    ));
+                }
+                path.parent()
+                    .expect("contained content file parent")
+                    .to_owned()
+            } else {
+                path.clone()
+            };
+            (path, source_root)
         };
         let mut declared_environment_inputs = Vec::new();
         for (index, input) in collection
@@ -595,6 +636,7 @@ pub fn resolve_workspace_paths(
             id: collection.id.clone(),
             repository_index,
             path,
+            generator,
             source_root,
             declared_environment_inputs,
             julia_project,
@@ -615,6 +657,61 @@ struct Resolver<'a> {
 }
 
 impl Resolver<'_> {
+    fn generated_page(
+        &self,
+        field: &str,
+        declared: &Path,
+        root: &Path,
+    ) -> Result<(PathBuf, PathBuf), PathResolutionError> {
+        let invalid = |reason| {
+            self.error(
+                field,
+                PathResolutionErrorKind::InvalidPath {
+                    path: declared.to_owned(),
+                    reason,
+                },
+            )
+        };
+        self.check_spelling(field, declared, true)?;
+        let (Some(name), Some(parent)) = (declared.file_name(), declared.parent()) else {
+            return Err(invalid("expected a logical Markdown filename"));
+        };
+        if declared.extension().is_none_or(|ext| ext != "md")
+            || declared
+                .as_os_str()
+                .as_encoded_bytes()
+                .rsplit(|byte| is_separator(*byte))
+                .next()
+                != Some(name.as_encoded_bytes())
+        {
+            return Err(invalid("expected a logical .md filename"));
+        }
+        let parent = self.child(
+            field,
+            if parent.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                parent
+            },
+            root,
+            PathType::Directory,
+        )?;
+        let path = parent.join(name);
+        portable_relative_path(
+            self.configuration_path,
+            field,
+            path.strip_prefix(root).expect("contained page"),
+        )?;
+        if crate::generated_storage::is_reserved(&path) {
+            return Err(invalid("generated page path uses reserved storage"));
+        }
+        match fs::symlink_metadata(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok((path, parent)),
+            Err(error) => Err(self.io_error(field, &path, error)),
+            Ok(_) => Err(invalid("generated page path must be unoccupied")),
+        }
+    }
+
     fn error(&self, field: &str, kind: PathResolutionErrorKind) -> PathResolutionError {
         PathResolutionError {
             configuration_path: self.configuration_path.to_owned(),

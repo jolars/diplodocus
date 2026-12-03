@@ -1145,8 +1145,11 @@ pub struct ContentConfiguration {
     pub owner: String,
     /// Repository containing the authored sources.
     pub repository: String,
-    /// Source directory or single authored file, relative to its repository.
+    /// Source directory, authored file, or logical generated filename.
     pub path: PathBuf,
+    /// Optional producer of a complete Markdown page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generate: Option<ContentGenerator>,
     /// URL mount beneath the owner's documentation root.
     pub mount: String,
     /// Explicit authored input profile.
@@ -1160,6 +1163,14 @@ pub struct ContentConfiguration {
     /// Execution defaults to native knitr for Rmd and `never` for other formats.
     #[serde(default)]
     pub execution: ExecutionConfiguration,
+}
+
+/// A local command that writes a complete Markdown document to stdout.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContentGenerator {
+    /// Executable followed by literal arguments, run from the repository root.
+    pub command: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -1180,6 +1191,7 @@ struct ContentDeclaration {
     owner: Option<String>,
     repository: Option<String>,
     path: PathBuf,
+    generate: Option<ContentGenerator>,
     mount: String,
     #[serde(default, deserialize_with = "deserialize_declared")]
     format: Option<AuthoredFormat>,
@@ -1256,6 +1268,7 @@ impl ContentDeclaration {
         let execution = self.execution.unwrap_or_default();
         // Existing native guide collections used GFM implicitly.
         let format = self.format.unwrap_or(match execution.engine {
+            _ if self.generate.is_some() => AuthoredFormat::Gfm,
             Some(ExecutionEngine::Native) => AuthoredFormat::Gfm,
             _ => AuthoredFormat::default(),
         });
@@ -1265,6 +1278,7 @@ impl ContentDeclaration {
             owner,
             repository: self.repository.unwrap_or_else(local_repository_id),
             path: self.path,
+            generate: self.generate,
             mount: self.mount,
             format,
             navigation: self.navigation,
@@ -1287,6 +1301,9 @@ impl ContentDeclaration {
         };
         collection
             .validate_execution()
+            .map_err(|error| format!("content `{}`: {error}", collection.id))?;
+        collection
+            .validate_generator()
             .map_err(|error| format!("content `{}`: {error}", collection.id))?;
         Ok(collection)
     }
@@ -1331,6 +1348,30 @@ fn deserialize_content<'de, D: Deserializer<'de>>(
 }
 
 impl ContentConfiguration {
+    pub(crate) fn validate_generator(&self) -> Result<(), &'static str> {
+        let Some(generator) = &self.generate else {
+            return Ok(());
+        };
+        if self.format != AuthoredFormat::Gfm || self.execution != ExecutionConfiguration::default()
+        {
+            return Err("generated content requires GFM with execution disabled");
+        }
+        if !self.format.matches_path(&self.path) {
+            return Err("generated content requires a .md path");
+        }
+        if generator
+            .command
+            .first()
+            .is_none_or(|program| program.trim().is_empty())
+            || generator.command.iter().any(|arg| arg.contains('\0'))
+        {
+            return Err(
+                "generate.command requires a nonempty executable and arguments without NUL bytes",
+            );
+        }
+        Ok(())
+    }
+
     /// Validate the profile, mode, engine, kernel, and environment declarations together.
     ///
     /// Deserialization calls this automatically. Call it again after modifying

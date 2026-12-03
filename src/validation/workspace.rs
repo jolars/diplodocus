@@ -471,6 +471,7 @@ fn resolve(
     let workspace = sources.workspace();
     let mut documents = Vec::new();
     let mut pages: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
+    let mut generated_pages = BTreeSet::new();
     let path_for = |source: &SourceLocation| {
         sources
             .paths()
@@ -480,7 +481,17 @@ fn resolve(
             .map(|r| r.path.join(source.path.as_str()))
     };
     for (id, page) in &workspace.pages {
-        let path = page.document.source_location.as_ref().and_then(path_for);
+        let prepared = sources.prepared_pages().get(id);
+        let path = if let Some(prepared) = prepared
+            && sources.paths().content[prepared.collection]
+                .generator
+                .is_some()
+        {
+            generated_pages.insert(prepared.path.clone());
+            Some(prepared.path.clone())
+        } else {
+            page.document.source_location.as_ref().and_then(path_for)
+        };
         if let Some(path) = &path {
             pages.entry(path.clone()).or_default().push(id.clone());
         }
@@ -506,7 +517,6 @@ fn resolve(
                 }
             }
         }
-        let prepared = sources.prepared_pages().get(id);
         let entity =
             if let (PageKind::Authored { collection }, Some(prepared)) = (&page.kind, prepared) {
                 DiagnosticEntity::Document {
@@ -580,6 +590,7 @@ fn resolve(
     let mut resolution = Resolver {
         sources,
         pages,
+        generated_pages,
         anchors,
         generated,
         result: ResolvedWorkspace {
@@ -816,12 +827,15 @@ fn resolve(
             crate::components::validate_blocks(&context.document.document.blocks, &component_names)
         {
             let mut diagnostic = (*error).with_entity(context.entity.clone());
-            diagnostic.source = context.document.source_location.as_ref().map(|source| {
-                DiagnosticSource::Repository {
+            diagnostic.source = context
+                .document
+                .source_location
+                .as_ref()
+                .map(|source| DiagnosticSource::Repository {
                     repository: source.repository.clone(),
                     path: source.path.clone(),
-                }
-            });
+                })
+                .or_else(|| resolution.generated_origin(&context));
             if let DocumentIdentity::Page { page } = &context.identity
                 && let Some(prepared) = sources.prepared_pages().get(page)
             {
@@ -886,12 +900,21 @@ fn resolve(
                                 _ => None,
                             })
                             .or(Some(span));
-                        diagnostic.source = context.document.source_location.as_ref().map(|s| {
-                            DiagnosticSource::Repository {
+                        diagnostic.source = context
+                            .document
+                            .source_location
+                            .as_ref()
+                            .map(|s| DiagnosticSource::Repository {
                                 repository: s.repository.clone(),
                                 path: s.path.clone(),
-                            }
-                        });
+                            })
+                            .or_else(|| resolution.generated_origin(&context));
+                        if matches!(
+                            diagnostic.source,
+                            Some(DiagnosticSource::Configuration { .. })
+                        ) {
+                            diagnostic.span = None;
+                        }
                         if !generated
                             && let DocumentIdentity::Page { page } = &context.identity
                             && let Some(prepared) = sources.prepared_pages().get(page)
@@ -975,12 +998,46 @@ fn resolve(
 struct Resolver<'a> {
     sources: &'a WorkspaceSources,
     pages: BTreeMap<PathBuf, Vec<String>>,
+    generated_pages: BTreeSet<PathBuf>,
     anchors: BTreeMap<DocumentIdentity, BTreeSet<String>>,
     generated: BTreeMap<DiagnosticPath, ContentAsset>,
     result: ResolvedWorkspace,
 }
 
 impl Resolver<'_> {
+    fn generated_origin(&self, context: &DocumentContext<'_>) -> Option<DiagnosticSource> {
+        context
+            .path
+            .as_ref()
+            .filter(|path| self.generated_pages.contains(*path))?;
+        context.document.provenance.first()?.source.clone()
+    }
+
+    fn generated_link(
+        &self,
+        candidate: &Path,
+        repository: Option<&crate::paths::ResolvedRepositoryPaths>,
+    ) -> Option<PathBuf> {
+        if self.generated_pages.is_empty()
+            || !fs::symlink_metadata(candidate)
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        {
+            return None;
+        }
+        let parent = candidate.parent()?;
+        let parent = if let Some(repository) = repository {
+            crate::paths::resolve_repository_target(
+                parent.strip_prefix(&repository.path).ok()?,
+                &repository.path,
+            )
+            .ok()?
+        } else {
+            fs::canonicalize(parent).ok()?
+        };
+        let path = parent.join(candidate.file_name()?);
+        self.generated_pages.contains(&path).then_some(path)
+    }
+
     fn reference(
         &mut self,
         context: &DocumentContext<'_>,
@@ -1140,14 +1197,17 @@ impl Resolver<'_> {
                     .map_err(|_| invalid)?,
                 &repository.path,
             )
-            .map_err(|_| invalid)?;
-            if crate::generated_storage::is_reserved(&path) {
-                return Err(invalid);
-            }
-            path
+            .ok();
+            path.filter(|path| !crate::generated_storage::is_reserved(path))
         } else {
-            fs::canonicalize(&candidate).map_err(|_| invalid)?
-        };
+            fs::canonicalize(&candidate).ok()
+        }
+        .or_else(|| {
+            (kind == ReferenceKind::Link)
+                .then(|| self.generated_link(&candidate, included_repository))
+                .flatten()
+        })
+        .ok_or(invalid)?;
         if kind != ReferenceKind::Image
             && let Some(ids) = self.pages.get(&canonical)
         {
