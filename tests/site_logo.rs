@@ -188,6 +188,7 @@ async fn execution_images_include_dimensions_without_overriding_html_sizes() {
     use diplodocus::validation::resolve_executed_workspace;
 
     let root = workspace(false);
+    root.remove("docs/index.md");
     root.write(
         "diplodocus.yaml",
         root.read("diplodocus.yaml").replace(

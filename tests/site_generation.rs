@@ -783,7 +783,8 @@ fn unsupported_rd_renders_compact_markers_and_authored_source_stays_visible() {
         std::str::from_utf8(&rendered.files()["packages/python/guide/fallbacks.html"].bytes)
             .unwrap();
     assert!(authored.contains("&lt;aside&gt;Authored block&lt;/aside&gt;"));
-    assert!(authored.contains("$x^2$"));
+    assert!(authored.contains("class=\"math math-rendered\""));
+    assert!(authored.contains("<annotation encoding=\"application/x-tex\">x^2</annotation>"));
     assert!(!authored.contains("[Unsupported Rd:"));
 }
 
