@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.19.0](https://github.com/jolars/diplodocus/compare/v0.18.0...v0.19.0) (2026-12-03)
+
+### Breaking changes
+
+- switch to quarto/pandoc markdown as default flavor ([`d9a1fd4`](https://github.com/jolars/diplodocus/commit/d9a1fd4da318554df753808b4ad6e7a5f343d100))
+
+### Features
+
+- default generated Markdown to Quarto and Pandoc ([`49b1de3`](https://github.com/jolars/diplodocus/commit/49b1de34bcb0a795e7720ed3c3d62ce1aacbd619))
+- generate Markdown pages from configured commands ([`f156a0f`](https://github.com/jolars/diplodocus/commit/f156a0f62462dbb993116aa8e5f18d1019c460d9))
+- switch to quarto/pandoc markdown as default flavor ([`d9a1fd4`](https://github.com/jolars/diplodocus/commit/d9a1fd4da318554df753808b4ad6e7a5f343d100))
+
 ## [0.18.0](https://github.com/jolars/diplodocus/compare/v0.17.0...v0.18.0) (2026-11-29)
 
 ### Breaking changes
