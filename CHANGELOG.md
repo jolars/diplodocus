@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.20.0](https://github.com/jolars/diplodocus/compare/v0.19.0...v0.20.0) (2026-12-03)
+
+### Features
+
+- run QMD cells against local Python and R packages ([`d41e793`](https://github.com/jolars/diplodocus/commit/d41e7933ae850e028703f6320bacdf1a5c39b33a))
+
+### Bug Fixes
+
+- update the Vite override to 6.4.5 ([`560e175`](https://github.com/jolars/diplodocus/commit/560e17559cfd78c7759e18087c5d7d9136c03f5b))
+- initialize the guide validation content configuration ([`c03b779`](https://github.com/jolars/diplodocus/commit/c03b7798f6f9a29c6ec85267f68fb4c7d3ef71e3))
+- stage the release manifest before artifact upload ([`3f05761`](https://github.com/jolars/diplodocus/commit/3f05761fd0965481f1181d67c200bbc3342770d9))
+
 ## [0.19.0](https://github.com/jolars/diplodocus/compare/v0.18.0...v0.19.0) (2026-12-03)
 
 ### Breaking changes
