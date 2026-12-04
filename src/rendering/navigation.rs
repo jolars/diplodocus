@@ -119,7 +119,8 @@ pub(super) fn sections(html: &mut String, site: &Site<'_>, route: &str, class: &
         "<nav class=\"global-nav {class}\" aria-label=\"Sections\"><ul>"
     )
     .unwrap();
-    let owner = site.pages[route].owner.as_deref();
+    let page = site.pages.get(route);
+    let owner = page.and_then(|page| page.owner.as_deref());
     let guide = if site.presentation.primary_package.is_none() || site.presentation.home.is_some() {
         Some(site.guide_route())
     } else {
@@ -140,7 +141,10 @@ pub(super) fn sections(html: &mut String, site: &Site<'_>, route: &str, class: &
             route,
             guide,
             "Guide",
-            owner.is_none() && site.project_section(route).is_none() && site.home(route).is_none(),
+            page.is_some()
+                && owner.is_none()
+                && site.project_section(route).is_none()
+                && site.home(route).is_none(),
         );
     }
     for section in &site.presentation.sections {
@@ -150,7 +154,7 @@ pub(super) fn sections(html: &mut String, site: &Site<'_>, route: &str, class: &
             route,
             section.path.as_str(),
             &section.label,
-            site.project_section(route) == Some(section),
+            page.is_some() && site.project_section(route) == Some(section),
         );
     }
     let mut packages: Vec<_> = site

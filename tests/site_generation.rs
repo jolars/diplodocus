@@ -975,8 +975,12 @@ fn all_rendered_local_links_and_images_resolve_beneath_a_hosting_prefix() {
         } else {
             path
         };
-        let base =
+        let mut base =
             url::Url::parse(&format!("https://example.test/diplodocus/{request_path}")).unwrap();
+        if path == "404.html" {
+            assert_eq!(links.first().map(String::as_str), Some("/diplodocus/"));
+            base = base.join(&links[0]).unwrap();
+        }
         for link in links {
             let target = base.join(link).unwrap();
             if target.host_str() != Some("example.test") {

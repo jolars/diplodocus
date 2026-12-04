@@ -1,32 +1,22 @@
-body {
-  display: grid;
-  place-items: center;
-  min-height: 100dvh;
-  margin: 0;
-  padding: 2rem 1rem;
-  color: var(--ink);
-  background: var(--background);
-  font: 400 1rem/1.75 system-ui, sans-serif;
-}
-
-main {
-  max-width: 32rem;
+.not-found > main {
+  margin: auto;
+  padding: 3rem 1rem;
   text-align: center;
 }
 
 .error-code {
   margin: 0 0 .5rem;
   color: var(--accent);
-  font: 600 .875rem/1.5 var(--font-code);
+  font: 600 2rem/1.2 var(--font-code);
 }
 
-h1 {
+.not-found h1 {
   margin: 0;
   font-size: clamp(2rem, 6vw, 3rem);
   line-height: 1.15;
 }
 
-h1 + p {
+.not-found h1 + p {
   margin: .875rem 0 1.5rem;
   color: var(--muted);
 }

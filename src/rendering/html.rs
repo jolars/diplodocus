@@ -153,6 +153,43 @@ fn brand(
     Ok(())
 }
 
+fn render_header(
+    html: &mut String,
+    site: &Site<'_>,
+    route: &str,
+    images: &super::images::Images<'_>,
+) -> Result<(), SiteError> {
+    html.push_str("<header>");
+    brand(html, site, route, images)?;
+    super::navigation::sections(html, site, route, "desktop-sections");
+    html.push_str("<div class=\"header-actions\">");
+    html.push_str(SEARCH_TRIGGER);
+    if ask_ai_endpoint(site).is_some() {
+        html.push_str(ASK_AI_TRIGGER);
+    }
+    super::navigation::theme_control(html);
+    super::navigation::repositories(html, site);
+    html.push_str("<details class=\"mobile-menu\"><summary aria-label=\"Navigation menu\"><svg aria-hidden=\"true\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M4 6h16M4 12h16M4 18h16\"></path></svg></summary><div class=\"mobile-menu-panel\">");
+    super::navigation::sections(html, site, route, "mobile-sections");
+    super::navigation::theme_control(html);
+    super::navigation::mobile_repositories(html, site);
+    html.push_str("</div></details></div>");
+    html.push_str("</header>");
+    Ok(())
+}
+
+fn render_header_dialogs(html: &mut String, site: &Site<'_>) {
+    html.push_str(SEARCH_DIALOG);
+    if let Some(endpoint) = ask_ai_endpoint(site) {
+        write!(
+            html,
+            "<dialog class=\"ask-ai-dialog\" aria-label=\"Ask AI\" data-endpoint=\"{}\">{ASK_AI_DIALOG}</dialog>",
+            escape(endpoint)
+        )
+        .unwrap();
+    }
+}
+
 fn image_dimensions(site: &Site<'_>, digest: &str) -> Result<String, SiteError> {
     let asset = site.assets.get(digest).ok_or(SiteError::Evidence)?;
     if !matches!(asset.media_type.as_str(), "image/png" | "image/jpeg") {
@@ -317,17 +354,6 @@ pub(crate) fn render_with_image_cache(
             files.insert((*path).into(), file(bytes.to_vec(), media_type));
         }
     }
-    let images = images.into_cache();
-    if let Some(cache) = image_cache {
-        files.extend(
-            images
-                .files()
-                .map(|(path, file)| (path.to_owned(), file.clone())),
-        );
-        *cache = images;
-    } else {
-        files.extend(images.into_files());
-    }
     for (digest, asset) in site.published_assets() {
         assets.item(digest);
         files.insert(
@@ -487,25 +513,32 @@ pub(crate) fn render_with_image_cache(
         {
             return Err(SiteError::Route(path.clone()));
         }
-        let home = site
-            .url_map
-            .as_ref()
-            .and_then(|map| map.documents.get("index.html"))
-            .map(String::as_str)
-            .unwrap_or_else(|| {
-                site.base_url.as_ref().map_or("/", |base| {
-                    if base.path().starts_with("//") {
-                        base.as_str()
-                    } else {
-                        base.path()
-                    }
-                })
-            });
-        files.insert(NOT_FOUND_PATH.into(), render_not_found(site.title(), home));
-        if site.preview && home != "/" {
+        let base = site.base_url.as_ref().map_or("/", |base| {
+            if base.path().starts_with("//") {
+                base.as_str()
+            } else {
+                base.path()
+            }
+        });
+        files.insert(
+            NOT_FOUND_PATH.into(),
+            render_not_found(site, &images, base)?,
+        );
+        if site.preview && base != "/" {
             // Preview serves from the local root even when publishing to a prefixed host.
-            local_not_found = Some(render_not_found(site.title(), "/"));
+            local_not_found = Some(render_not_found(site, &images, "/")?);
         }
+    }
+    let images = images.into_cache();
+    if let Some(cache) = image_cache {
+        files.extend(
+            images
+                .files()
+                .map(|(path, file)| (path.to_owned(), file.clone())),
+        );
+        *cache = images;
+    } else {
+        files.extend(images.into_files());
     }
     if let Some(map) = &site.url_map {
         map.validate_assets(&files)?;
@@ -524,35 +557,59 @@ pub(crate) fn render_with_image_cache(
     })
 }
 
-fn render_not_found(site_title: &str, home: &str) -> RenderedFile {
-    let title = escape(site_title);
+fn render_not_found(
+    site: &Site<'_>,
+    images: &super::images::Images<'_>,
+    base: &str,
+) -> Result<RenderedFile, SiteError> {
+    let title = escape(site.title());
+    let home = site
+        .url_map
+        .as_ref()
+        .and_then(|map| map.documents.get("index.html"))
+        .map_or(base, String::as_str);
     let home = escape(home);
-    let base_style = include_str!("assets/styles/base.css");
+    let base = escape(base);
     let page_style = include_str!("assets/styles/not-found.css");
-    // A host can serve this file at any URL depth, so the page embeds its styles.
-    let html = format!(
+    let stylesheet = escape(&site.url(NOT_FOUND_PATH, "assets/site.css"));
+    let search = escape(&site.url(NOT_FOUND_PATH, "assets/search.js"));
+    let nav = escape(&site.url(NOT_FOUND_PATH, "assets/nav.js"));
+    // The host can serve this file at any URL depth.
+    let mut html = format!(
         r#"<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
+  <base href="{base}">
   <title>Page not found | {title}</title>
   <script>{THEME_SCRIPT}</script>
-  <style>{base_style}{page_style}</style>
-</head>
-<body>
+  <link rel="stylesheet" href="{stylesheet}">
+  <script defer src="{search}"></script>
+  <script defer src="{nav}"></script>
+  <style>{page_style}</style>
+"#
+    );
+    render_public_links(&mut html, site, NOT_FOUND_PATH);
+    render_site_resources(&mut html, site, NOT_FOUND_PATH);
+    html.push_str("</head><body data-layout=\"full\" class=\"not-found\">");
+    render_header(&mut html, site, NOT_FOUND_PATH, images)?;
+    write!(
+        html,
+        r#"
   <main>
-    <p class="error-code">Error 404</p>
+    <p class="error-code">404</p>
     <h1>Page not found</h1>
     <p>The page may have moved or been removed.</p>
     <a class="home-link" href="{home}">Back to home</a>
   </main>
-</body>
-</html>
 "#
-    );
-    file(html.into_bytes(), "text/html; charset=utf-8")
+    )
+    .unwrap();
+    render_header_dialogs(&mut html, site);
+    html.push_str("</body></html>\n");
+    Ok(file(html.into_bytes(), "text/html; charset=utf-8"))
 }
 
 // Reserve space for the final SHA-256 fingerprint without shifting page bytes later.
@@ -707,22 +764,8 @@ impl PageRenderer<'_, '_> {
                 }
             )
             .unwrap();
-            html.push_str("<header>");
-            brand(&mut html, site, route, images)?;
-            super::navigation::sections(&mut html, site, route, "desktop-sections");
-            html.push_str("<div class=\"header-actions\">");
-            html.push_str(SEARCH_TRIGGER);
-            if ask_ai_endpoint(site).is_some() {
-                html.push_str(ASK_AI_TRIGGER);
-            }
-            super::navigation::theme_control(&mut html);
-            super::navigation::repositories(&mut html, site);
-            html.push_str("<details class=\"mobile-menu\"><summary aria-label=\"Navigation menu\"><svg aria-hidden=\"true\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M4 6h16M4 12h16M4 18h16\"></path></svg></summary><div class=\"mobile-menu-panel\">");
-            super::navigation::sections(&mut html, site, route, "mobile-sections");
-            super::navigation::theme_control(&mut html);
-            super::navigation::mobile_repositories(&mut html, site);
-            html.push_str("</div></details></div>");
-            html.push_str("</header><div class=\"layout\"><nav aria-label=\"Documentation\">");
+            render_header(&mut html, site, route, images)?;
+            html.push_str("<div class=\"layout\"><nav aria-label=\"Documentation\">");
             html.push_str(
                 "<details class=\"nav-disclosure\" open><summary><svg aria-hidden=\"true\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M4 6h16M4 12h10M4 18h16\"></path></svg>Menu</summary>",
             );
@@ -1170,15 +1213,7 @@ impl PageRenderer<'_, '_> {
                 html.push_str(&renderer.page_navigation());
             }
             html.push_str("</div></div>");
-            html.push_str(SEARCH_DIALOG);
-            if let Some(endpoint) = ask_ai_endpoint(site) {
-                write!(
-                    html,
-                    "<dialog class=\"ask-ai-dialog\" aria-label=\"Ask AI\" data-endpoint=\"{}\">{ASK_AI_DIALOG}</dialog>",
-                    escape(endpoint)
-                )
-                .unwrap();
-            }
+            render_header_dialogs(&mut html, site);
             super::footer::render(&mut html, site);
             html.push_str("</body></html>\n");
         } else {

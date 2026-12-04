@@ -66,7 +66,7 @@ async function searchFor(page: Page, query: string) {
   await input.fill(query);
 }
 
-test("the nested 404 page links home without JavaScript", async ({ browser, baseURL }, info) => {
+test("the nested 404 page has navigation without JavaScript", async ({ browser, baseURL }, info) => {
   const context = await browser.newContext({
     baseURL,
     javaScriptEnabled: false,
@@ -77,6 +77,20 @@ test("the nested 404 page links home without JavaScript", async ({ browser, base
     const response = await page.goto("/missing/deep/page/");
     expect(response?.status()).toBe(404);
     await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+    await expect(page.getByText("404", { exact: true })).toBeVisible();
+    const header = page.getByRole("banner");
+    await expect(header.getByRole("link").first()).toBeVisible();
+    if (info.project.name === "mobile") {
+      await header.locator("summary[aria-label='Navigation menu']").click();
+    }
+    const guide = header.getByRole("link", { name: "Guide", exact: true });
+    await expect(guide).toBeVisible();
+    const guideUrl = await guide.evaluate(link => (link as HTMLAnchorElement).href);
+    expect(new URL(guideUrl).pathname).not.toContain("/missing/");
+    expect((await page.request.get(guideUrl)).ok()).toBe(true);
+    if (info.project.name === "mobile") {
+      await header.locator("summary[aria-label='Navigation menu']").click();
+    }
     await fitsViewport(page);
     await capture(page, info, "not-found-light", false);
     await page.emulateMedia({ colorScheme: "dark" });
@@ -84,6 +98,23 @@ test("the nested 404 page links home without JavaScript", async ({ browser, base
     await page.getByRole("link", { name: "Back to home" }).click();
     await expect(page).toHaveURL(`${baseURL}/`);
     await expect(page.getByRole("heading", { name: homeHeading })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test("search works on the nested 404 page", async ({ browser, baseURL }, info) => {
+  const context = await browser.newContext({ baseURL, viewport: info.project.use.viewport });
+  try {
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto("/missing/deep/page/");
+    const index = page.waitForResponse(response => new URL(response.url()).pathname === "/assets/search.json");
+    await page.getByRole("button", { name: "Search documentation" }).click();
+    await expect(page.getByRole("dialog", { name: "Search documentation" })).toBeVisible();
+    expect((await index).ok()).toBe(true);
+    expect(errors).toEqual([]);
   } finally {
     await context.close();
   }

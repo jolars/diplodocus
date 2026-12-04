@@ -35,44 +35,46 @@
     toc.open = wide.matches;
     toc.dataset.ready = '';
   };
-  disclosure.open = !narrow.matches;
-  disclosure.dataset.ready = '';
-  const drawer = document.createElement('dialog');
-  drawer.className = 'documentation-drawer';
-  drawer.setAttribute('aria-label', 'Documentation menu');
-  drawer.innerHTML = '<div class="drawer-heading"><strong>Menu</strong><button type="button" aria-label="Close menu" autofocus>×</button></div>';
-  sidebar.append(drawer);
-  const drawerToggle = disclosure.querySelector(':scope > summary');
-  drawerToggle.setAttribute('aria-haspopup', 'dialog');
-  const closeDrawer = () => {
-    if (drawer.open) drawer.close();
-    if (narrow.matches) disclosure.open = false;
-  };
-  const placeNavigation = () => {
-    closeDrawer();
-    const contextual = document.querySelector('.contextual-nav');
-    (narrow.matches ? drawer : disclosure).append(contextual);
+  if (disclosure && sidebar) {
     disclosure.open = !narrow.matches;
-  };
-  placeNavigation();
-  drawerToggle.addEventListener('click', event => {
-    if (!narrow.matches) return;
-    event.preventDefault();
-    closeMenu();
-    disclosure.open = true;
-    drawer.showModal();
-  });
-  drawer.querySelector('button').addEventListener('click', closeDrawer);
-  drawer.addEventListener('close', () => {
-    if (narrow.matches && !drawer.open) disclosure.open = false;
-  });
-  drawer.addEventListener('click', event => {
-    const bounds = drawer.getBoundingClientRect();
-    if (event.target.closest('a[href]') || (event.target === drawer
-        && (event.clientX < bounds.left || event.clientX > bounds.right
-          || event.clientY < bounds.top || event.clientY > bounds.bottom))) closeDrawer();
-  });
-  narrow.addEventListener('change', placeNavigation);
+    disclosure.dataset.ready = '';
+    const drawer = document.createElement('dialog');
+    drawer.className = 'documentation-drawer';
+    drawer.setAttribute('aria-label', 'Documentation menu');
+    drawer.innerHTML = '<div class="drawer-heading"><strong>Menu</strong><button type="button" aria-label="Close menu" autofocus>×</button></div>';
+    sidebar.append(drawer);
+    const drawerToggle = disclosure.querySelector(':scope > summary');
+    drawerToggle.setAttribute('aria-haspopup', 'dialog');
+    const closeDrawer = () => {
+      if (drawer.open) drawer.close();
+      if (narrow.matches) disclosure.open = false;
+    };
+    const placeNavigation = () => {
+      closeDrawer();
+      const contextual = document.querySelector('.contextual-nav');
+      (narrow.matches ? drawer : disclosure).append(contextual);
+      disclosure.open = !narrow.matches;
+    };
+    placeNavigation();
+    drawerToggle.addEventListener('click', event => {
+      if (!narrow.matches) return;
+      event.preventDefault();
+      closeMenu();
+      disclosure.open = true;
+      drawer.showModal();
+    });
+    drawer.querySelector('button').addEventListener('click', closeDrawer);
+    drawer.addEventListener('close', () => {
+      if (narrow.matches && !drawer.open) disclosure.open = false;
+    });
+    drawer.addEventListener('click', event => {
+      const bounds = drawer.getBoundingClientRect();
+      if (event.target.closest('a[href]') || (event.target === drawer
+          && (event.clientX < bounds.left || event.clientX > bounds.right
+            || event.clientY < bounds.top || event.clientY > bounds.bottom))) closeDrawer();
+    });
+    narrow.addEventListener('change', placeNavigation);
+  }
   wide.addEventListener('change', initializeToc);
   document.addEventListener('diplodocus:page-change', initializeToc);
   initializeToc();
