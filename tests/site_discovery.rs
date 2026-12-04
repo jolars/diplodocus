@@ -297,7 +297,7 @@ fn page_links_and_search_resolve_directly_to_public_urls() {
         for (route, file) in rendered
             .files()
             .iter()
-            .filter(|(p, _)| p.ends_with(".html"))
+            .filter(|(p, _)| *p != "404.html" && p.ends_with(".html"))
         {
             let html = std::str::from_utf8(&file.bytes).unwrap();
             let dom = html5ever::parse_document(RcDom::default(), Default::default()).one(html);

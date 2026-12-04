@@ -47,7 +47,11 @@ impl Site<'_> {
                 "assets" | "__diplodocus" | ".diplodocus-site"
             ) || matches!(
                 path,
-                "_redirects" | "sitemap.xml" | "robots.txt" | "documents.json"
+                "_redirects"
+                    | "sitemap.xml"
+                    | "robots.txt"
+                    | "documents.json"
+                    | crate::rendering::NOT_FOUND_PATH
             ) || occupied.contains(path)
             {
                 return Err(invalid(format!(

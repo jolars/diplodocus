@@ -725,8 +725,9 @@ fn internal_r_topics_survive_snapshots_without_public_navigation_or_search() {
         let mut found = false;
         for file in rendered
             .files()
-            .values()
-            .filter(|file| file.media_type.starts_with("text/html"))
+            .iter()
+            .filter(|(path, file)| *path != "404.html" && file.media_type.starts_with("text/html"))
+            .map(|(_, file)| file)
         {
             let html = std::str::from_utf8(&file.bytes).unwrap();
             let nav = html
@@ -942,7 +943,15 @@ fn all_rendered_local_links_and_images_resolve_beneath_a_hosting_prefix() {
         }
     }
     let root = support::prepared_acceptance_workspace();
-    let sources = assemble_workspace(root.path().join("core/diplodocus.yaml")).unwrap();
+    let config = "core/diplodocus.yaml";
+    root.write(
+        config,
+        format!(
+            "{}\npresentation:\n  site-url: https://example.test/diplodocus/\n",
+            root.read(config)
+        ),
+    );
+    let sources = assemble_workspace(root.path().join(config)).unwrap();
     let snapshot = Snapshot::from_sources(&sources, &resolve_workspace(&sources).unwrap()).unwrap();
     let rendered =
         diplodocus::rendering::render_site(&diplodocus::site::Site::new(&snapshot).unwrap())
@@ -961,7 +970,13 @@ fn all_rendered_local_links_and_images_resolve_beneath_a_hosting_prefix() {
         records.insert(path.clone(), (urls, ids));
     }
     for (path, (links, _)) in &records {
-        let base = url::Url::parse(&format!("https://example.test/diplodocus/{path}")).unwrap();
+        let request_path = if path == "404.html" {
+            "missing/deep/page/"
+        } else {
+            path
+        };
+        let base =
+            url::Url::parse(&format!("https://example.test/diplodocus/{request_path}")).unwrap();
         for link in links {
             let target = base.join(link).unwrap();
             if target.host_str() != Some("example.test") {
@@ -972,16 +987,18 @@ fn all_rendered_local_links_and_images_resolve_beneath_a_hosting_prefix() {
             )
             .decode_utf8()
             .unwrap();
-            assert!(
-                rendered.files().contains_key(route.as_ref()),
-                "{path} -> {link}"
-            );
+            let route = if route.is_empty() {
+                "index.html"
+            } else {
+                route.as_ref()
+            };
+            assert!(rendered.files().contains_key(route), "{path} -> {link}");
             if let Some(fragment) = target.fragment() {
                 let fragment = percent_encoding::percent_decode_str(fragment)
                     .decode_utf8()
                     .unwrap();
                 assert!(
-                    records[route.as_ref()].1.contains(fragment.as_ref()),
+                    records[route].1.contains(fragment.as_ref()),
                     "{path} -> {link}"
                 );
             }
@@ -1253,6 +1270,9 @@ fn standalone_pages_include_the_same_markdown_as_fragments() {
     let fragments = diplodocus::rendering::render_fragments(&site).unwrap();
     let mut count = 0;
     for (path, file) in standalone.files() {
+        if path == "404.html" {
+            continue;
+        }
         if let Some(stem) = path.strip_suffix(".html") {
             let markdown = &standalone.files()[&format!("{stem}.md")];
             assert_eq!(markdown.media_type, "text/markdown; charset=utf-8");
@@ -1298,7 +1318,7 @@ fn standalone_navigation_preserves_static_links_and_shares_a_shell_across_sectio
     assert!(home.contains("href=\"packages/python/index.html\""));
 
     for (path, file) in standalone.files() {
-        if !path.ends_with(".html") {
+        if path == "404.html" || !path.ends_with(".html") {
             continue;
         }
         let html = std::str::from_utf8(&file.bytes).unwrap();
@@ -1387,7 +1407,7 @@ fn standalone_navigation_supports_mapped_document_and_runtime_urls() {
         documents: original
             .files()
             .keys()
-            .filter(|path| path.ends_with(".html"))
+            .filter(|path| *path != "404.html" && path.ends_with(".html"))
             .enumerate()
             .map(|(index, path)| (path.clone(), format!("/manual/v1/documents/{index}/")))
             .collect(),
@@ -1412,10 +1432,12 @@ fn standalone_navigation_supports_mapped_document_and_runtime_urls() {
         .unwrap();
     let mapped = diplodocus::rendering::render_site(&site).unwrap();
     let home = std::str::from_utf8(&mapped.files()["index.html"].bytes).unwrap();
+    let not_found = std::str::from_utf8(&mapped.files()["404.html"].bytes).unwrap();
+    assert!(not_found.contains(&format!("href=\"{}\"", urls.documents["index.html"])));
     assert!(home.contains("src=\"/manual/v1/static/nav.js\""));
     assert!(home.contains("href=\"/manual/v1/static/site.css\""));
     for (path, file) in mapped.files() {
-        if !path.ends_with(".html") {
+        if path == "404.html" || !path.ends_with(".html") {
             continue;
         }
         let html = std::str::from_utf8(&file.bytes).unwrap();

@@ -66,6 +66,29 @@ async function searchFor(page: Page, query: string) {
   await input.fill(query);
 }
 
+test("the nested 404 page links home without JavaScript", async ({ browser, baseURL }, info) => {
+  const context = await browser.newContext({
+    baseURL,
+    javaScriptEnabled: false,
+    viewport: info.project.use.viewport,
+  });
+  try {
+    const page = await context.newPage();
+    const response = await page.goto("/missing/deep/page/");
+    expect(response?.status()).toBe(404);
+    await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+    await fitsViewport(page);
+    await capture(page, info, "not-found-light", false);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await capture(page, info, "not-found-dark", false);
+    await page.getByRole("link", { name: "Back to home" }).click();
+    await expect(page).toHaveURL(`${baseURL}/`);
+    await expect(page.getByRole("heading", { name: homeHeading })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
 test("wrapped Markdown preserves continuation spacing and nested structure", async ({ page }, info) => {
   await page.goto("/continuations.html");
   const main = page.getByRole("main");

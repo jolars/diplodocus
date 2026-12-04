@@ -1,0 +1,46 @@
+body {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  margin: 0;
+  padding: 2rem 1rem;
+  color: var(--ink);
+  background: var(--background);
+  font: 400 1rem/1.75 system-ui, sans-serif;
+}
+
+main {
+  max-width: 32rem;
+  text-align: center;
+}
+
+.error-code {
+  margin: 0 0 .5rem;
+  color: var(--accent);
+  font: 600 .875rem/1.5 var(--font-code);
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(2rem, 6vw, 3rem);
+  line-height: 1.15;
+}
+
+h1 + p {
+  margin: .875rem 0 1.5rem;
+  color: var(--muted);
+}
+
+.home-link {
+  display: inline-block;
+  padding: .5rem 1rem;
+  border-radius: .5rem;
+  color: var(--on-accent);
+  background: var(--accent-background);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.home-link:hover {
+  background: var(--accent-hover-background);
+}

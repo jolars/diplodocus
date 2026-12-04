@@ -364,6 +364,43 @@ async fn wait_for(port: u16, path: &str, body: &[u8]) -> Vec<u8> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn custom_404_asset_is_published_and_served_for_missing_urls() {
+    let root = workspace("  assets: [{ path: static/error.html, publish: 404.html }]");
+    let custom = b"<!doctype html><h1>Custom error page</h1>";
+    root.write("static/error.html", custom);
+    let port = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let output = root.path().join("site");
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(commands::serve_with(
+        ServeOptions {
+            config: root.path().join("diplodocus.yaml"),
+            output: output.clone(),
+            host: std::net::Ipv4Addr::LOCALHOST.into(),
+            port,
+            live_reload: false,
+            open: false,
+        },
+        ExecutionDeadlines::default(),
+        Box::pin(async {
+            let _ = stopped.await;
+        }),
+    ));
+    wait_for(port, "/404.html", custom).await;
+    assert_eq!(std::fs::read(output.join("404.html")).unwrap(), custom);
+    let missing = String::from_utf8(response(port, "/deep/missing").await.unwrap()).unwrap();
+    let (headers, body) = missing.split_once("\r\n\r\n").unwrap();
+    assert!(headers.starts_with("HTTP/1.1 404 Not Found"));
+    assert!(headers.contains("Content-Type: text/html; charset=utf-8"));
+    assert_eq!(body.as_bytes(), custom);
+    stop.send(()).unwrap();
+    task.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn native_preview_serves_identical_assets_and_rebuilds_after_edits_and_recreation() {
     let root = eunoia();
     let expected = public_bytes(&snapshot(&root));

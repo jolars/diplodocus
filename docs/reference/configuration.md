@@ -521,7 +521,8 @@ Paths cannot contain empty or dot segments, backslashes, percent escapes,
 colons, query parameters, or fragments. Files cannot collide with one another,
 generated pages and their Markdown companions, clean URLs, redirects, or
 reserved outputs: `assets/`, `__diplodocus/`, `.diplodocus-site`, `_redirects`,
-`sitemap.xml`, `robots.txt`, and `documents.json`.
+`sitemap.xml`, `robots.txt`, and `documents.json`. Publishing an HTML file
+at `404.html` replaces the built-in error page.
 
 Fields in each `presentation.asset-directories` entry:
 
@@ -596,9 +597,9 @@ routes. Keys start with `/` and omit any hosting prefix. Values include
 slashes, needs its own entry.
 
 Sources cannot replace current pages, Markdown exports, or reserved output
-paths. Wildcards, external destinations, query-specific rules, fragments,
-chains, and loops are unsupported. Paths must not contain encoded separators,
-control characters, or dot segments. Destinations follow
+paths such as `/404.html`. Wildcards, external destinations, query-specific
+rules, fragments, chains, and loops are unsupported. Paths must not contain
+encoded separators, control characters, or dot segments. Destinations follow
 `canonical-url-style`. The standalone site writes `_redirects`, with at most
 2,000 rules and 1,000 characters per rule. `serve` applies the same HTTP 301
 redirects locally. Other hosts may need equivalent server configuration. See

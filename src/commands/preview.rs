@@ -421,6 +421,11 @@ struct ServedGeneration {
 
 impl ServedGeneration {
     fn file(&self, path: &str) -> Option<&RenderedFile> {
+        if path == crate::rendering::NOT_FOUND_PATH
+            && let Some(file) = &self.site.local_not_found
+        {
+            return Some(file);
+        }
         self.changes
             .get(path)
             .map(Arc::as_ref)
@@ -582,13 +587,17 @@ async fn response(
                 Cow::Owned(generation.revision.to_string().into_bytes()),
             )
         }
-    } else if let Some(file) = file {
+    } else if let Some((status, file)) = file.map(|file| ("200 OK", file)).or_else(|| {
+        generation
+            .file(crate::rendering::NOT_FOUND_PATH)
+            .map(|file| ("404 Not Found", file))
+    }) {
         let content = if live_reload && file.media_type.starts_with("text/html") {
             Cow::Owned(with_live_reload(&file.bytes, generation.revision))
         } else {
             Cow::Borrowed(file.bytes.as_slice())
         };
-        ("200 OK", file.media_type.as_str(), content)
+        (status, file.media_type.as_str(), content)
     } else {
         (
             "404 Not Found",
@@ -813,10 +822,26 @@ mod tests {
             &resolve_workspace(&sources).unwrap(),
         )
         .unwrap();
-        let (_, generations) = watch::channel(Arc::new(ServedGeneration {
-            site: crate::rendering::render_site(&crate::site::Site::new(&snapshot).unwrap())
+        let site = crate::site::Site::preview(&snapshot).unwrap();
+        let rendered = crate::rendering::render_site(&site).unwrap();
+        let published_error =
+            std::str::from_utf8(&rendered.files()[crate::rendering::NOT_FOUND_PATH].bytes).unwrap();
+        assert!(published_error.contains("href=\"/docs/\""));
+        assert!(published_error.contains("content=\"noindex\""));
+        assert!(!rendered.files().contains_key("404.md"));
+        assert!(
+            !std::str::from_utf8(&rendered.files()["sitemap.xml"].bytes)
                 .unwrap()
-                .into(),
+                .contains("404")
+        );
+        assert!(
+            !crate::rendering::render_fragments(&site)
+                .unwrap()
+                .files()
+                .contains_key(crate::rendering::NOT_FOUND_PATH)
+        );
+        let (_, generations) = watch::channel(Arc::new(ServedGeneration {
+            site: rendered.into(),
             changes: BTreeMap::new(),
             changed_route: None,
             revision: 1,
@@ -837,7 +862,8 @@ mod tests {
             ("GET", "/old-path", "404", None),
             ("GET", "/old/", "404", None),
             ("GET", "/guide/start", "200", None),
-            ("GET", "/missing", "404", None),
+            ("GET", "/missing/deep/page?from=old", "404", None),
+            ("HEAD", "/missing/deep/page", "404", None),
             ("POST", "/old", "405", None),
         ] {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -867,6 +893,17 @@ mod tests {
                 assert!(body.is_empty());
             } else {
                 assert!(!headers.contains("Location:"));
+            }
+            if expected_status == "404" {
+                assert!(headers.contains("Content-Type: text/html; charset=utf-8"));
+                assert!(!headers.contains("Vary: Accept"));
+                if method == "HEAD" {
+                    assert!(body.is_empty());
+                } else {
+                    assert!(body.contains("<h1>Page not found</h1>"));
+                    assert!(body.contains("href=\"/\""));
+                    assert!(body.contains("/__diplodocus/revision"));
+                }
             }
         }
     }

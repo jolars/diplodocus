@@ -3,7 +3,8 @@ use std::fmt::Write;
 
 use super::images::ImageRole;
 use super::{
-    RenderedFile, RenderedSite, present_cell, present_prepared_cell, render_preformatted_text,
+    NOT_FOUND_PATH, RenderedFile, RenderedSite, present_cell, present_prepared_cell,
+    render_preformatted_text,
 };
 use crate::configuration::ConceptKind;
 use crate::documents::PageLayout;
@@ -479,6 +480,33 @@ pub(crate) fn render_with_image_cache(
             file(asset.bytes.clone(), crate::site_assets::media_type(path)),
         );
     }
+    let mut local_not_found = None;
+    if standalone && !files.contains_key(NOT_FOUND_PATH) {
+        if let Some((path, _)) = files.range("404.html/".to_owned()..).next()
+            && path.starts_with("404.html/")
+        {
+            return Err(SiteError::Route(path.clone()));
+        }
+        let home = site
+            .url_map
+            .as_ref()
+            .and_then(|map| map.documents.get("index.html"))
+            .map(String::as_str)
+            .unwrap_or_else(|| {
+                site.base_url.as_ref().map_or("/", |base| {
+                    if base.path().starts_with("//") {
+                        base.as_str()
+                    } else {
+                        base.path()
+                    }
+                })
+            });
+        files.insert(NOT_FOUND_PATH.into(), render_not_found(site.title(), home));
+        if site.preview && home != "/" {
+            // Preview serves from the local root even when publishing to a prefixed host.
+            local_not_found = Some(render_not_found(site.title(), "/"));
+        }
+    }
     if let Some(map) = &site.url_map {
         map.validate_assets(&files)?;
     }
@@ -487,12 +515,44 @@ pub(crate) fn render_with_image_cache(
         page_count: site.pages.len(),
         preview_icons,
         files,
+        local_not_found,
         redirects: if standalone {
             site.redirects.clone()
         } else {
             BTreeMap::new()
         },
     })
+}
+
+fn render_not_found(site_title: &str, home: &str) -> RenderedFile {
+    let title = escape(site_title);
+    let home = escape(home);
+    let base_style = include_str!("assets/styles/base.css");
+    let page_style = include_str!("assets/styles/not-found.css");
+    // A host can serve this file at any URL depth, so the page embeds its styles.
+    let html = format!(
+        r#"<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Page not found | {title}</title>
+  <script>{THEME_SCRIPT}</script>
+  <style>{base_style}{page_style}</style>
+</head>
+<body>
+  <main>
+    <p class="error-code">Error 404</p>
+    <h1>Page not found</h1>
+    <p>The page may have moved or been removed.</p>
+    <a class="home-link" href="{home}">Back to home</a>
+  </main>
+</body>
+</html>
+"#
+    );
+    file(html.into_bytes(), "text/html; charset=utf-8")
 }
 
 // Reserve space for the final SHA-256 fingerprint without shifting page bytes later.

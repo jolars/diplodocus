@@ -104,9 +104,9 @@ its authored guides. It also demonstrates building from a completed snapshot.
 
 ## Markdown for agents
 
-Every full site build includes a `.md` sibling for each HTML page, rendered
-from the same validated content without the navigation or page chrome. HTML
-pages advertise this representation with a `rel="alternate"` link.
+Every full site build includes a `.md` sibling for each documentation page.
+Diplodocus renders it from the same validated content without the navigation or
+page chrome. HTML pages advertise this representation with a `rel="alternate"` link.
 `diplodocus serve` returns it at the HTML URL when a client requests
 `Accept: text/markdown`. HTML remains the default, and both representations
 include `Vary: Accept`. Explicit quality values are honored: Markdown must have
@@ -125,6 +125,7 @@ compatibility_date = "2026-10-06"
 directory = "./site"
 binding = "ASSETS"
 run_worker_first = true
+not_found_handling = "404-page"
 ```
 
 Other hosts can map HTML requests to the corresponding `.md` file when the

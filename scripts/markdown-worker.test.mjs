@@ -64,9 +64,10 @@ test('Workers static assets negotiate real files and canonical redirects', async
     await writeFile(join(directory, 'assets', `${path}.html`), '<!doctype html><h1>Guide</h1>');
     await writeFile(join(directory, 'assets', `${path}.md`), '# Guide\n');
   }
+  await writeFile(join(directory, 'assets', '404.html'), '<!doctype html><h1>Page not found</h1>');
   await writeFile(join(directory, 'wrangler.json'), JSON.stringify({
     name: 'markdown-test', compatibility_date: '2026-10-06',
-    assets: { directory: './assets', binding: 'ASSETS', run_worker_first: true },
+    assets: { directory: './assets', binding: 'ASSETS', run_worker_first: true, not_found_handling: '404-page' },
   }));
   const server = await unstable_dev(fileURLToPath(new URL('../src/rendering/markdown_worker.js', import.meta.url)), {
     config: join(directory, 'wrangler.json'), local: true, logLevel: 'error',
@@ -83,6 +84,10 @@ test('Workers static assets negotiate real files and canonical redirects', async
   const html = await server.fetch('/');
   assert.match(html.headers.get('Content-Type'), /text\/html/);
   assert.match(html.headers.get('Vary'), /Accept/i);
+  const missing = await server.fetch('/guide/deep/missing', { headers: { Accept: 'text/markdown' } });
+  assert.equal(missing.status, 404);
+  assert.match(missing.headers.get('Content-Type'), /^text\/html/);
+  assert.match(await missing.text(), /<h1>Page not found<\/h1>/);
 });
 
 test('generated redirects preserve migrated guides and CLI pages in Workers', { timeout: 600_000 }, async (t) => {

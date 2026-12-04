@@ -7,6 +7,9 @@ use crate::configuration::{PresentationDefaults, SiteIconRel};
 use crate::site::{Site, SiteError};
 
 pub(crate) fn media_type(path: &str) -> &'static str {
+    if path == crate::rendering::NOT_FOUND_PATH {
+        return "text/html; charset=utf-8";
+    }
     match Path::new(path).extension().and_then(|value| value.to_str()) {
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",

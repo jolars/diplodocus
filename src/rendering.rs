@@ -34,6 +34,8 @@ pub use html::{render_fragments, render_site};
 pub(crate) use images::ImageCache;
 pub use publish::{RenderedFile, RenderedSite};
 
+pub(crate) const NOT_FOUND_PATH: &str = "404.html";
+
 use crate::configuration::ExecutionMode;
 use crate::execution::{
     CellExecutionResult, EffectiveCellOptions, ExecutionFailure, ExecutionOutput, ExecutionPage,

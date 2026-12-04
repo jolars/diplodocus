@@ -418,6 +418,17 @@ paths, and the local preview serves both clean URLs and generated file paths.
 Clean URLs require matching support from your host. Ambiguous routes, such as
 `foo.html` alongside `foo/index.html`, fail generation before site publication.
 
+## Missing pages
+
+Diplodocus includes a themed `404.html` in standalone builds. Configure your
+host to serve it with HTTP 404 when a URL is missing. `diplodocus serve`
+does this automatically. If you publish under a subdirectory, include that
+prefix in `presentation.site-url` so the error page links back to your site.
+
+To supply your own error page, publish an HTML file at `404.html` using
+`presentation.assets`. Use absolute URLs or start links and asset paths
+with `/` and include your hosting prefix so they work at nested URLs.
+
 ## Redirects after moving pages {#redirects-after-moving-pages}
 
 Declare old URLs in `presentation.redirects` when moving documentation:

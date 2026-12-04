@@ -18,9 +18,10 @@ pub struct RenderedSite {
     pub(super) preview_icons: BTreeMap<String, std::collections::BTreeSet<String>>,
     pub(super) files: BTreeMap<String, RenderedFile>,
     pub(super) redirects: BTreeMap<String, String>,
+    pub(crate) local_not_found: Option<RenderedFile>,
 }
 impl RenderedSite {
-    /// Number of rendered documentation pages, excluding assets and redirects.
+    /// Number of rendered documentation pages, excluding assets, redirects, and the built-in error page.
     pub fn page_count(&self) -> usize {
         self.page_count
     }
