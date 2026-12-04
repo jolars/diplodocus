@@ -34,6 +34,10 @@
   cache-enabled build, Doxygen's package cache inventory sees two files the
   build itself changes. R discovery updates `qualpalr/DESCRIPTION` through
   roxygen2, and a Python API example writes `qualpal-py/palette.png`.
+- [ ] Preserve conditional Markdown requests in the generated Cloudflare Worker.
+  Metewand found that the Worker drops `If-None-Match` from both the HTML probe
+  and the Markdown asset request. Check that a matching Markdown ETag returns
+  `304 Not Modified` and that an HTML ETag still returns the Markdown body.
 
 ## Preview performance
 
