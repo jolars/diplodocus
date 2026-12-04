@@ -9,7 +9,7 @@ tasks:
         --stop-signal SIGTERM --stop-timeout 30s --debounce 500ms
         --watch src
         --watch Cargo.toml --watch Cargo.lock --watch build.rs
-        --watch rust-toolchain.toml --watch docs/cli-intro.md
+        --watch rust-toolchain.toml
         --
         cargo run --locked -- serve
         --config diplodocus.yaml
@@ -27,7 +27,7 @@ tasks:
         --stop-signal SIGTERM --stop-timeout 30s --debounce 500ms
         --watch src
         --watch Cargo.toml --watch Cargo.lock --watch build.rs
-        --watch rust-toolchain.toml --watch docs/cli-intro.md
+        --watch rust-toolchain.toml
         --
         cargo run --locked -- serve
         --config "${DIPLODOCUS_EXAMPLE_CONFIG:-examples/monorepo/diplodocus.yaml}"
