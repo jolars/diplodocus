@@ -78,7 +78,8 @@ A source build writes section 1 man pages to `target/man/`. Run
 `man -l target/man/diplodocus.1` to open the main page or
 `man -l target/man/diplodocus-bundle-export.1` for the `bundle export` command.
 Completion scripts for Bash, Fish, Zsh, PowerShell, and Elvish are available
-in `target/completions/`.
+in `target/completions/`. Prebuilt release archives include the same files in
+their `man/` and `completions/` directories.
 
 The Nix package installs the man pages and the Bash, Fish, and Zsh completion
 scripts. With the package on your profile, use `man diplodocus` or
