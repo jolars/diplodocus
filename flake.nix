@@ -46,16 +46,26 @@
               ./Cargo.lock
               ./Cargo.toml
               ./build.rs
-              ./docs/cli-intro.md
               ./src
             ];
           };
           cargoLock.lockFile = ./Cargo.lock;
 
-          nativeBuildInputs = [ pkgs.pkg-config ];
+          nativeBuildInputs = [
+            pkgs.pkg-config
+            pkgs.installShellFiles
+          ];
           buildInputs = [ pkgs.sqlite ];
           # Use nixpkgs SQLite even though Cargo enables the bundled feature.
           env.LIBSQLITE3_SYS_USE_PKG_CONFIG = "1";
+
+          postInstall = ''
+            installManPage target/man/*.1
+            installShellCompletion --cmd diplodocus \
+              --bash target/completions/diplodocus.bash \
+              --fish target/completions/diplodocus.fish \
+              --zsh target/completions/_diplodocus
+          '';
 
           # Execution tests need the prepared language environments supplied by devenv.
           doCheck = false;
@@ -64,6 +74,13 @@
             runHook preInstallCheck
             "$out/bin/diplodocus" --version
             "$out/bin/diplodocus" --help > /dev/null
+            for page in diplodocus diplodocus-bundle-export; do
+              manpage="$out/share/man/man1/$page.1"
+              test -s "$manpage" || test -s "$manpage.gz"
+            done
+            test -s "$out/share/bash-completion/completions/diplodocus.bash"
+            test -s "$out/share/fish/vendor_completions.d/diplodocus.fish"
+            test -s "$out/share/zsh/site-functions/_diplodocus"
             runHook postInstallCheck
           '';
 

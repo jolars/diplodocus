@@ -72,6 +72,18 @@ After the crate is published, `cargo install diplodocus --locked` will install
 the CLI from crates.io. Until then, run it with `cargo run --locked --` from
 this checkout, or invoke the compiled binary at `target/debug/diplodocus`.
 
+## Man pages and shell completions
+
+A source build writes section 1 man pages to `target/man/`. Run
+`man -l target/man/diplodocus.1` to open the main page or
+`man -l target/man/diplodocus-bundle-export.1` for the `bundle export` command.
+Completion scripts for Bash, Fish, Zsh, PowerShell, and Elvish are available
+in `target/completions/`.
+
+The Nix package installs the man pages and the Bash, Fish, and Zsh completion
+scripts. With the package on your profile, use `man diplodocus` or
+`man diplodocus-bundle-export`.
+
 ## GitHub Actions
 
 Use [setup-diplodocus](https://github.com/jolars/setup-diplodocus) to install

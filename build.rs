@@ -2,6 +2,8 @@
 mod build_metadata;
 
 use clap::CommandFactory;
+use clap_complete::Shell;
+use std::path::Path;
 
 // The build script reads the command metadata without dispatching commands.
 #[allow(dead_code)]
@@ -52,13 +54,33 @@ fn main() {
     std::fs::write(destination.join("execution_build.rs"), generated)
         .expect("write execution build metadata");
 
-    generate_cli_markdown().expect("write CLI reference");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    generate_cli_assets(&root.join("target")).expect("write man pages and shell completions");
+    generate_cli_markdown(root).expect("write CLI reference");
 }
 
-fn generate_cli_markdown() -> std::io::Result<()> {
-    let root = std::path::PathBuf::from(
-        std::env::var_os("CARGO_MANIFEST_DIR").expect("Cargo manifest directory"),
-    );
+fn generate_cli_assets(target: &Path) -> std::io::Result<()> {
+    let man = target.join("man");
+    std::fs::create_dir_all(&man)?;
+    clap_mangen::generate_to(cli::Cli::command(), man)?;
+
+    let completions = target.join("completions");
+    std::fs::create_dir_all(&completions)?;
+    let mut command = cli::Cli::command();
+    let name = command.get_name().to_owned();
+    for shell in [
+        Shell::Bash,
+        Shell::Fish,
+        Shell::Zsh,
+        Shell::PowerShell,
+        Shell::Elvish,
+    ] {
+        clap_complete::generate_to(shell, &mut command, &name, &completions)?;
+    }
+    Ok(())
+}
+
+fn generate_cli_markdown(root: &Path) -> std::io::Result<()> {
     let reference = root.join("docs/reference");
     // Published crates can omit the documentation sources.
     if !reference.is_dir() {
