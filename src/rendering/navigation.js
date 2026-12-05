@@ -35,20 +35,20 @@
     toc.open = wide.matches;
     toc.dataset.ready = '';
   };
-  if (disclosure && sidebar) {
+  const drawer = disclosure && sidebar ? document.createElement('dialog') : null;
+  const closeDrawer = () => {
+    if (drawer.open) drawer.close();
+    if (narrow.matches) disclosure.open = false;
+  };
+  if (drawer) {
     disclosure.open = !narrow.matches;
     disclosure.dataset.ready = '';
-    const drawer = document.createElement('dialog');
     drawer.className = 'documentation-drawer';
     drawer.setAttribute('aria-label', 'Documentation menu');
     drawer.innerHTML = '<div class="drawer-heading"><strong>Menu</strong><button type="button" aria-label="Close menu" autofocus>×</button></div>';
     sidebar.append(drawer);
     const drawerToggle = disclosure.querySelector(':scope > summary');
     drawerToggle.setAttribute('aria-haspopup', 'dialog');
-    const closeDrawer = () => {
-      if (drawer.open) drawer.close();
-      if (narrow.matches) disclosure.open = false;
-    };
     const placeNavigation = () => {
       closeDrawer();
       const contextual = document.querySelector('.contextual-nav');
@@ -108,7 +108,7 @@
   if (!['http:', 'https:'].includes(location.protocol) || !window.fetch || !window.AbortController) return;
   const protocol = document.body.dataset.diplodocusNavigation;
   const shell = document.body.dataset.diplodocusShell;
-  if (protocol !== '1' || !shell) return;
+  if (protocol !== '1' || !shell || !drawer) return;
   document.documentElement.dataset.diplodocusRouter = 'true';
 
   const normalizeSrcset = (srcset, base) => {
