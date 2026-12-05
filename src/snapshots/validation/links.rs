@@ -28,6 +28,7 @@ pub(super) fn validate(workspace: &Workspace) -> Result {
                 PackageMetadata::Python(_) => "python",
                 PackageMetadata::Julia(_) => "julia",
                 PackageMetadata::Rust(_) => "rust",
+                PackageMetadata::JavaScript(_) => "javascript",
             };
             require(
                 package.ecosystem == ecosystem
@@ -167,6 +168,21 @@ pub(super) fn validate(workspace: &Workspace) -> Result {
                     "Julia native extraction evidence",
                 )?;
             }
+            if target.extractor == "javascript" {
+                require(
+                    package.ecosystem == "javascript",
+                    "JavaScript extraction ecosystem",
+                )?;
+                require(
+                    workspace.provenance.iter().any(|record| {
+                        matches!(&record.activity,
+                            ProvenanceActivity::Extraction { target, mode: ExtractionMode::Static, parsers, .. }
+                            if target.package == *package_id && target.target == *target_id
+                                && parsers.contains_key("tree-sitter"))
+                    }),
+                    "JavaScript extraction evidence",
+                )?;
+            }
             if target.extractor == "doxygen" {
                 require(package.ecosystem == "cpp", "Doxygen extraction ecosystem")?;
                 require(workspace.provenance.iter().any(|record| matches!(&record.activity,
@@ -199,6 +215,13 @@ pub(super) fn validate(workspace: &Workspace) -> Result {
             }
         }
         for (item_id, item) in &package.items {
+            if let Some(ItemLanguageData::JavaScript(data)) = &item.language_data {
+                require(
+                    package.ecosystem == "javascript"
+                        && (!data.type_only || item.kind == ItemKind::Type),
+                    "JavaScript export classification",
+                )?;
+            }
             if let Some(ItemLanguageData::Cpp(data)) = &item.language_data {
                 require(package.ecosystem == "cpp", "C++ item ecosystem")?;
                 let reference = ItemReference {
@@ -915,6 +938,7 @@ impl Links<'_> {
 
     fn language(&self, data: &ItemLanguageData) -> Result {
         match data {
+            ItemLanguageData::JavaScript(_) => Ok(()),
             ItemLanguageData::Cpp(data) => {
                 if let Some(owner) = &data.owner {
                     self.item(owner)?;

@@ -28,6 +28,16 @@ fn main() {
         ("DIPLODOCUS_FATOU_VERSION", "fatou-parser"),
         ("DIPLODOCUS_ARITY_VERSION", "arity-parser"),
         ("DIPLODOCUS_TOML_VERSION", "toml"),
+        ("DIPLODOCUS_TREE_SITTER_VERSION", "tree-sitter"),
+        (
+            "DIPLODOCUS_JAVASCRIPT_GRAMMAR_VERSION",
+            "tree-sitter-javascript",
+        ),
+        (
+            "DIPLODOCUS_TYPESCRIPT_GRAMMAR_VERSION",
+            "tree-sitter-typescript",
+        ),
+        ("DIPLODOCUS_SERDE_JSON_VERSION", "serde_json"),
     ] {
         let selected = build_metadata::selected_version(&lock, &version, name)
             .expect("unambiguous locked parser version");

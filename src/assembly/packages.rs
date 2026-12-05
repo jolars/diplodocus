@@ -63,6 +63,9 @@ pub(super) fn assemble(
             let mut support_items = BTreeSet::new();
             let mut target_doctests = DoctestPlans::new();
             let fragment: AdapterOutput = match target.extractor.as_str() {
+                "javascript" => {
+                    crate::extractors::javascript::extract(repository, resolved, selected)
+                }
                 "doxygen" => {
                     let result = native
                         .doxygen

@@ -37,6 +37,12 @@ pub enum DiagnosticCode {
     /// No built-in adapter implements an explicitly selected extractor.
     #[serde(rename = "unsupported-extractor")]
     UnsupportedExtractor,
+    /// JavaScript or TypeScript source or package metadata could not be read.
+    #[serde(rename = "javascript-input")]
+    JavaScriptInput,
+    /// A JavaScript or TypeScript export could not be documented statically.
+    #[serde(rename = "javascript-export")]
+    JavaScriptExport,
     /// Native Doxygen invocation, configuration, or XML extraction failed.
     #[serde(rename = "doxygen-extraction")]
     DoxygenExtraction,
@@ -358,6 +364,8 @@ impl DiagnosticCode {
             Self::IncompatiblePackageRelationship => "incompatible-package-relationship",
             Self::IndeterminatePackageRelationship => "indeterminate-package-relationship",
             Self::UnsupportedExtractor => "unsupported-extractor",
+            Self::JavaScriptInput => "javascript-input",
+            Self::JavaScriptExport => "javascript-export",
             Self::DoxygenExtraction => "doxygen-extraction",
             Self::DoxygenUnsupported => "doxygen-unsupported",
             Self::RustMetadata => "rust-metadata",

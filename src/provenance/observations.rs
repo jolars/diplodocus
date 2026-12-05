@@ -161,6 +161,8 @@ pub enum BuiltinExtractor {
     Julia,
     /// The static Python producer, implemented in Milestone 4.
     Python,
+    /// The static JavaScript and TypeScript producer.
+    JavaScript,
     /// The static R producer, implemented in Milestone 5.
     R,
 }
@@ -172,6 +174,7 @@ impl BuiltinExtractor {
             Self::Rust => "rust",
             Self::Julia => "julia",
             Self::Python => "python",
+            Self::JavaScript => "javascript",
             Self::R => "r",
         }
     }
@@ -187,7 +190,7 @@ impl BuiltinExtractor {
 pub struct ExtractionObservation {
     /// Configured target that produced the facts.
     pub target: TargetReference,
-    /// Built-in extractor identity, `python` or `r`.
+    /// Built-in extractor identity.
     pub extractor: BuiltinExtractor,
     /// Complete capabilities actually implemented by this producer.
     pub capabilities: BTreeSet<String>,

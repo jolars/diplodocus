@@ -81,6 +81,26 @@ pub enum PackageMetadata {
     Julia(JuliaMetadata),
     /// Cargo-resolved package metadata, including workspace inheritance.
     Rust(RustMetadata),
+    /// Static npm package metadata.
+    JavaScript(JavaScriptMetadata),
+}
+
+/// Project identity from the npm package manifest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JavaScriptMetadata {
+    /// npm package name, including its scope when declared.
+    pub name: String,
+    /// Declared package version.
+    pub version: Option<String>,
+    /// Short package introduction.
+    pub description: Option<String>,
+    /// Declared SPDX expression or license text.
+    pub license: Option<String>,
+    /// Declared package website.
+    pub homepage: Option<String>,
+    /// Portable location of the package manifest.
+    pub source: SourceLocation,
 }
 
 /// Project identity from the package's explicit metadata Doxyfile.
@@ -257,6 +277,7 @@ impl PackageMetadata {
             Self::Python(metadata) => &metadata.name,
             Self::Julia(metadata) => &metadata.name,
             Self::Rust(metadata) => &metadata.name,
+            Self::JavaScript(metadata) => &metadata.name,
         }
     }
 
@@ -268,6 +289,7 @@ impl PackageMetadata {
             Self::Python(metadata) => Some(&metadata.version),
             Self::Julia(metadata) => metadata.version.as_deref(),
             Self::Rust(metadata) => Some(&metadata.version),
+            Self::JavaScript(metadata) => metadata.version.as_deref(),
         }
     }
 
@@ -286,6 +308,7 @@ impl PackageMetadata {
                 .get("description")
                 .and_then(|field| field.value.as_str()),
             Self::Rust(metadata) => metadata.description.as_deref(),
+            Self::JavaScript(metadata) => metadata.description.as_deref(),
         }
     }
 
@@ -300,6 +323,7 @@ impl PackageMetadata {
                 .get("license")
                 .and_then(|field| field.value.as_str()),
             Self::Rust(metadata) => metadata.license.as_deref(),
+            Self::JavaScript(metadata) => metadata.license.as_deref(),
         }
     }
 
@@ -311,6 +335,7 @@ impl PackageMetadata {
             Self::Python(metadata) => &metadata.source,
             Self::Julia(metadata) => &metadata.source,
             Self::Rust(metadata) => &metadata.source,
+            Self::JavaScript(metadata) => &metadata.source,
         }
     }
 }

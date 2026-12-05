@@ -263,6 +263,7 @@ fn package_label<'a>(site: &Site<'_>, package: &'a Package) -> &'a str {
             "python" => "Python",
             "r" => "R",
             "julia" => "Julia",
+            "javascript" => "JavaScript",
             "rust" => "Rust",
             "cpp" => "C++",
             _ => &package.name,

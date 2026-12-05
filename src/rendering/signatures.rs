@@ -1,5 +1,16 @@
 use crate::ir::{ParameterKind, Signature, SignatureExpression};
 
+pub(super) fn type_only_export(item: &crate::ir::Item) -> bool {
+    matches!(&item.language_data, Some(crate::ir::ItemLanguageData::JavaScript(data)) if data.type_only)
+}
+
+pub(super) fn signature_language<'a>(signature: &'a Signature, ecosystem: &'a str) -> &'a str {
+    match signature {
+        Signature::LanguageSpecific { language, .. } if ecosystem == "javascript" => language,
+        _ => ecosystem,
+    }
+}
+
 pub(super) fn signature_for_site(
     site: &crate::site::Site<'_>,
     name: &str,

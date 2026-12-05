@@ -102,6 +102,7 @@ pub fn parse_authored_document(source: &str, format: AuthoredFormat) -> Document
 pub(crate) enum ParseMode {
     Authored,
     Fragment,
+    JsDoc,
     Collection,
     Evaluated,
 }
@@ -119,7 +120,7 @@ pub(crate) fn parse_document_with_resources(
     if format == AuthoredFormat::Documenter {
         return crate::extractors::julia::docstrings::parse_documenter(source);
     }
-    let fragment = mode == ParseMode::Fragment;
+    let fragment = matches!(mode, ParseMode::Fragment | ParseMode::JsDoc);
     let flavor = match format {
         AuthoredFormat::Gfm => Flavor::Gfm,
         AuthoredFormat::Qmd => Flavor::Quarto,
@@ -144,6 +145,9 @@ pub(crate) fn parse_document_with_resources(
         options.extensions.auto_identifiers = false;
         options.extensions.gfm_auto_identifiers = false;
         options.extensions.implicit_header_references = false;
+    }
+    if mode == ParseMode::JsDoc {
+        options.extensions.header_attributes = true;
     }
     let parsed = panache_parser::parse_document(source, Some(options.clone()));
     let fragment_sources = if fragment || mode == ParseMode::Evaluated {
@@ -179,6 +183,7 @@ pub(crate) fn parse_document_with_resources(
         resource_target,
         fragment,
         fragment_sources,
+        jsdoc: mode == ParseMode::JsDoc,
         references,
         evaluated: mode == ParseMode::Evaluated,
         footnotes: Vec::new(),
@@ -239,12 +244,16 @@ pub(crate) fn parse_document_with_resources(
     }
     context.diagnostics.sort();
 
+    let mut document = Document {
+        span: span(parsed.document().syntax().text_range()),
+        frontmatter: if fragment { None } else { frontmatter },
+        blocks,
+    };
+    if mode == ParseMode::JsDoc {
+        assign_heading_identifiers(&mut document);
+    }
     DocumentParse {
-        document: Document {
-            span: span(parsed.document().syntax().text_range()),
-            frontmatter: if fragment { None } else { frontmatter },
-            blocks,
-        },
+        document,
         diagnostics: context.diagnostics,
     }
 }
@@ -273,6 +282,7 @@ struct AdapterContext<'a> {
     resource_target: &'a dyn Fn(&str, SourceSpan) -> String,
     format: AuthoredFormat,
     fragment: bool,
+    jsdoc: bool,
     fragment_sources: HashMap<TextRange, Vec<SourceSegment>>,
     references: HashMap<String, (String, Option<String>)>,
     diagnostics: Vec<Diagnostic>,
@@ -801,6 +811,12 @@ impl AdapterContext<'_> {
                 if children.len() == 1
                     && let InlineNode::Code(code) = children.remove(0)
                 {
+                    if self.jsdoc {
+                        return Inline::Code {
+                            value: code.content(),
+                            span: span(reference.syntax().text_range()),
+                        };
+                    }
                     return Inline::SemanticReference {
                         target: code.content(),
                         span: span(reference.syntax().text_range()),
@@ -1198,6 +1214,62 @@ pub(crate) fn document_title(document: &Document) -> Option<String> {
         Block::Heading { inlines, .. } => Some(inline_text(inlines)),
         _ => None,
     })
+}
+
+pub(crate) fn assign_heading_identifiers(document: &mut Document) {
+    let mut identifiers = crate::validation::document_anchors(&document.blocks);
+    identifiers.extend(["main", "search", "search-results"].map(str::to_owned));
+    heading_identifiers(&mut document.blocks, &mut identifiers);
+}
+
+fn heading_identifiers(blocks: &mut [Block], identifiers: &mut std::collections::BTreeSet<String>) {
+    for block in blocks {
+        match block {
+            Block::Heading {
+                inlines,
+                attributes,
+                span,
+                ..
+            } if attributes.identifier.is_none() => {
+                let label = inline_text(inlines);
+                let slug = label
+                    .to_lowercase()
+                    .split(|character: char| !character.is_alphanumeric())
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("-");
+                let base = if slug.is_empty() { "section" } else { &slug };
+                let mut identifier = base.to_owned();
+                let mut suffix = 2;
+                while !identifiers.insert(identifier.clone()) {
+                    identifier = format!("{base}-{suffix}");
+                    suffix += 1;
+                }
+                attributes.identifier = Some(SpannedString {
+                    value: identifier,
+                    span: *span,
+                });
+            }
+            Block::BlockQuote { blocks, .. }
+            | Block::Container { blocks, .. }
+            | Block::Component { blocks, .. }
+            | Block::Tabset { blocks, .. }
+            | Block::Callout { blocks, .. } => heading_identifiers(blocks, identifiers),
+            Block::List { items, .. } => {
+                for item in items {
+                    heading_identifiers(&mut item.blocks, identifiers);
+                }
+            }
+            Block::Table { rows, .. } => {
+                for row in rows {
+                    for cell in &mut row.cells {
+                        heading_identifiers(&mut cell.blocks, identifiers);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 pub(crate) fn inline_text(inlines: &[Inline]) -> String {

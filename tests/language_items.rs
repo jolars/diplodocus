@@ -261,6 +261,7 @@ fn golden_families_have_addressable_members_and_canonical_aliases() {
         for (id, item) in members {
             let targets = match item.language_data.as_ref().unwrap() {
                 ItemLanguageData::Cpp(_)
+                | ItemLanguageData::JavaScript(_)
                 | ItemLanguageData::Julia(_)
                 | ItemLanguageData::Rust(_) => {
                     unreachable!("This fixture contains Python and R families.")

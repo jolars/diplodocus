@@ -793,7 +793,18 @@ impl Observer {
                     }
                 }
             }
+            if package
+                .targets
+                .iter()
+                .any(|target| target.extractor == "javascript")
+            {
+                discover_javascript(&root, &self.output, &mut observed);
+            }
             for target in &package.targets {
+                if target.extractor == "javascript" {
+                    observe(&root.join(&target.path), &mut observed);
+                    continue;
+                }
                 if target.extractor == "doxygen" {
                     discover_doxygen(&root, &self.output, &mut observed);
                     observe(&root.join(&target.path), &mut observed);
@@ -1392,6 +1403,37 @@ fn discover_doxygen(root: &Path, output: &Path, observed: &mut Observation) {
 
 fn generated_site(path: &Path) -> bool {
     fs::read(path.join(".diplodocus-site")).is_ok_and(|bytes| bytes == b"diplodocus-site-v1\n")
+}
+
+fn discover_javascript(root: &Path, output: &Path, observed: &mut Observation) {
+    if root.starts_with(output) || crate::generated_storage::is_reserved(root) {
+        return;
+    }
+    let Ok(metadata) = fs::symlink_metadata(root) else {
+        return;
+    };
+    if metadata.is_dir() {
+        if let Ok(entries) = fs::read_dir(root) {
+            for entry in entries.flatten() {
+                if !matches!(
+                    entry.file_name().to_str(),
+                    Some(".git" | ".devenv" | ".direnv" | "node_modules")
+                ) {
+                    discover_javascript(&entry.path(), output, observed);
+                }
+            }
+        }
+    } else if metadata.is_symlink() {
+        let target = fs::read_link(root);
+        let fingerprint = if crate::extractors::javascript::is_source(root) && root.is_file() {
+            crate::incremental::file_digest(root).ok()
+        } else {
+            None
+        };
+        observed.insert(root.into(), format!("symlink:{target:?}:{fingerprint:?}"));
+    } else if crate::extractors::javascript::is_source(root) {
+        observe(root, observed);
+    }
 }
 
 fn discover_rust(root: &Path, output: &Path, observed: &mut Observation) {

@@ -940,6 +940,9 @@ impl PageRenderer<'_, '_> {
             rd_body_start = Some(introduction_end);
         }
         if let Some(item) = page.item {
+            if super::signatures::type_only_export(item) {
+                html.push_str("<p>Type-only export.</p>");
+            }
             let ecosystem = page
                 .owner
                 .as_ref()
@@ -985,7 +988,10 @@ impl PageRenderer<'_, '_> {
                             &signature.signature,
                             ecosystem,
                         ),
-                        Some(ecosystem),
+                        Some(super::signatures::signature_language(
+                            &signature.signature,
+                            ecosystem,
+                        )),
                     ));
                     if anchor.is_some() {
                         html.push_str("</div>");

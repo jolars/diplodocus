@@ -5,9 +5,10 @@
 [![npm](https://img.shields.io/npm/v/diplodocus)](https://www.npmjs.com/package/diplodocus)
 [![PyPI](https://img.shields.io/pypi/v/diplodocus?label=PyPI)](https://pypi.org/project/diplodocus/)
 
-Diplodocus builds a shared documentation site for Python, R, Julia, Rust, and
-C++ packages. It brings package API references and Markdown and Quarto guides
-together with shared navigation, cross-references, and search.
+Diplodocus builds a shared documentation site for Python, R, Julia, Rust, C++,
+JavaScript, and TypeScript packages. It brings package API references and
+Markdown and Quarto guides together with shared navigation, cross-references,
+and search.
 
 ## Installation
 

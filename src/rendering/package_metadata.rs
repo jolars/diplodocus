@@ -66,6 +66,7 @@ fn summary(site: &Site<'_>, route: &str, id: &str) -> Summary {
             "julia" => "Julia",
             "rust" => "Rust",
             "cpp" => "C++",
+            "javascript" => "JavaScript",
             other => other,
         }),
     );
@@ -147,6 +148,11 @@ fn summary(site: &Site<'_>, route: &str, id: &str) -> Summary {
             summary.people("Authors", &metadata.authors);
             for (label, url) in &metadata.urls {
                 summary.external(label, url);
+            }
+        }
+        Some(PackageMetadata::JavaScript(metadata)) => {
+            if let Some(homepage) = &metadata.homepage {
+                summary.external("Website", homepage);
             }
         }
         Some(PackageMetadata::Cpp(_)) | None => {}

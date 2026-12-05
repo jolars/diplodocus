@@ -95,6 +95,8 @@ presentation:
               link: "docs/guide/extraction/rust.md"
             - text: "C++"
               link: "docs/guide/extraction/cpp.md"
+            - text: "JavaScript and TypeScript"
+              link: "docs/guide/extraction/javascript.md"
     - text: "Reference"
       items:
         - text: "Overview"

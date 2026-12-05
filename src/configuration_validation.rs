@@ -239,6 +239,16 @@ pub fn validate_configuration(configuration: &WorkspaceConfiguration) -> Vec<Dia
                     },
                 ));
             }
+            if target.extractor == "javascript" && package.ecosystem != "javascript" {
+                diagnostics.push(error(
+                    DiagnosticCode::InvalidConfiguration,
+                    "JavaScript targets require ecosystem `javascript`.".into(),
+                    DiagnosticEntity::Target {
+                        package: package.id.clone(),
+                        id: target.id.clone(),
+                    },
+                ));
+            }
             targets.declare(
                 &target.id,
                 format!("packages[{index}].targets[{target_index}].id"),

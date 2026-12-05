@@ -139,6 +139,9 @@ pub(super) fn page(
     }
     if let Some(item) = page.item {
         output.push_str(&sources(site, item));
+        if super::signatures::type_only_export(item) {
+            output.push_str("Type-only export.\n\n");
+        }
         let ecosystem = page
             .owner
             .as_ref()
@@ -174,7 +177,7 @@ pub(super) fn page(
             }
             output.push_str(&fence(
                 &super::signatures::signature_for_site(site, name, &signature.signature, ecosystem),
-                ecosystem,
+                super::signatures::signature_language(&signature.signature, ecosystem),
             ));
         }
     }

@@ -7,3 +7,4 @@ pub mod r;
 pub mod rust;
 
 pub(crate) mod adapter;
+pub(crate) mod javascript;

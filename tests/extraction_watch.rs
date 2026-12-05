@@ -115,3 +115,68 @@ async fn initial_failure_returns_without_publishing() {
     .await;
     assert!(result.is_err());
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refreshes_javascript_reexports_after_a_directory_symlink_changes() {
+    let root = support::TestWorkspace::new();
+    root.write(
+        "diplodocus.yaml",
+        "
+project: {name: Watch}
+repositories: [{id: repo, path: .}]
+packages:
+  - id: example
+    slug: javascript
+    name: Example
+    ecosystem: javascript
+    repository: repo
+    path: .
+    metadata-path: package.json
+    targets:
+      - {id: main, extractor: javascript, path: main.ts, role: public-api}
+",
+    );
+    root.write("package.json", r#"{"name":"example"}"#);
+    root.write("main.ts", "export * from './linked/index.js';");
+    root.write("first/index.ts", "export function before() {}");
+    root.write("second/index.ts", "export function after() {}");
+    let symlink = root.path().join("linked");
+    std::os::unix::fs::symlink("first", &symlink).unwrap();
+
+    let (published, mut publications) = mpsc::unbounded_channel();
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(watch_extract_with(
+        ExtractOptions {
+            config: root.path().join("diplodocus.yaml"),
+            output: None,
+        },
+        ExecutionDeadlines::default(),
+        Box::pin(async {
+            let _ = stopped.await;
+        }),
+        move |path| {
+            published
+                .send(Snapshot::load(path).unwrap().canonical_export().unwrap())
+                .unwrap();
+            Ok(())
+        },
+    ));
+    assert!(
+        publication(&mut publications)
+            .await
+            .contains("javascript:main:before")
+    );
+    let replacement = root.path().join("replacement");
+    std::os::unix::fs::symlink("second", &replacement).unwrap();
+    std::fs::rename(replacement, symlink).unwrap();
+    let updated = publication(&mut publications).await;
+    assert!(updated.contains("javascript:main:after"));
+    assert!(!updated.contains("javascript:main:before"));
+    stop.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+}

@@ -23,6 +23,16 @@ pub enum ItemLanguageData {
     Python(PythonItemData),
     /// R declaration semantics after namespace/source/Rd reconciliation.
     R(RItemData),
+    /// JavaScript and TypeScript export semantics at the selected entry point.
+    JavaScript(JavaScriptItemData),
+}
+
+/// Availability of a JavaScript or TypeScript export.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JavaScriptItemData {
+    /// Whether this name is available only in TypeScript type positions.
+    pub type_only: bool,
 }
 
 /// An additional lookup name for its owning canonical item, never another item.

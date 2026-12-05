@@ -4,8 +4,8 @@ use crate::documents::{
     AuthoredFormat, document_title, prepare_collection_document_with_resources,
 };
 use crate::ir::{
-    Block, ContentCollection, ContentOwner, Document, DocumentFormat, Page, PageKind, Provenance,
-    ProvenanceActivity, SourcedDocument, SpannedString,
+    ContentCollection, ContentOwner, DocumentFormat, Page, PageKind, Provenance,
+    ProvenanceActivity, SourcedDocument,
 };
 use crate::provenance::builtin_tools;
 
@@ -447,59 +447,5 @@ pub(super) fn discover(
     Ok(files)
 }
 
+use crate::documents::assign_heading_identifiers;
 pub(super) use crate::documents::inline_text;
-pub(super) fn assign_heading_identifiers(document: &mut Document) {
-    let mut identifiers = crate::validation::document_anchors(&document.blocks);
-    identifiers.extend(["main", "search", "search-results"].map(str::to_owned));
-    heading_identifiers(&mut document.blocks, &mut identifiers);
-}
-
-fn heading_identifiers(blocks: &mut [Block], identifiers: &mut std::collections::BTreeSet<String>) {
-    for block in blocks {
-        match block {
-            Block::Heading {
-                inlines,
-                attributes,
-                span,
-                ..
-            } if attributes.identifier.is_none() => {
-                let label = inline_text(inlines);
-                let slug = label
-                    .to_lowercase()
-                    .split(|character: char| !character.is_alphanumeric())
-                    .filter(|part| !part.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("-");
-                let base = if slug.is_empty() { "section" } else { &slug };
-                let mut identifier = base.to_owned();
-                let mut suffix = 2;
-                while !identifiers.insert(identifier.clone()) {
-                    identifier = format!("{base}-{suffix}");
-                    suffix += 1;
-                }
-                attributes.identifier = Some(SpannedString {
-                    value: identifier,
-                    span: *span,
-                });
-            }
-            Block::BlockQuote { blocks, .. }
-            | Block::Container { blocks, .. }
-            | Block::Component { blocks, .. }
-            | Block::Tabset { blocks, .. }
-            | Block::Callout { blocks, .. } => heading_identifiers(blocks, identifiers),
-            Block::List { items, .. } => {
-                for item in items {
-                    heading_identifiers(&mut item.blocks, identifiers);
-                }
-            }
-            Block::Table { rows, .. } => {
-                for row in rows {
-                    for cell in &mut row.cells {
-                        heading_identifiers(&mut cell.blocks, identifiers);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-}

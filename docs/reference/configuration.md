@@ -169,7 +169,7 @@ IDs must be unique within their package.
 | Option | Type | Default | Purpose |
 | --- | --- | --- | --- |
 | `id` | string | Required | Target identifier within the package. |
-| `extractor` | string | Required | `python`, `r`, `julia`, `rust`, or `doxygen`. |
+| `extractor` | string | Required | `python`, `r`, `julia`, `rust`, `doxygen`, or `javascript`. |
 | `path` | path | Required | Source path relative to the package root. |
 | `role` | string | Required | Target role, such as `public-api` or `internal-api`. |
 | `rust` | mapping | Default Cargo features | Optional Rust feature selection; valid only for a Rust target in a Rust package. |
@@ -186,6 +186,11 @@ C++ packages use `ecosystem: cpp` and `extractor: doxygen`. Both
 `metadata-path` and the extraction target `path` identify Doxyfiles, with paths
 inside each Doxyfile resolved from the package root. See
 [C++ extraction](../guide/extraction/cpp.md) for setup.
+
+JavaScript and TypeScript packages use `ecosystem: javascript` and
+`extractor: javascript`. Set `metadata-path` to the npm package manifest and
+select an ECMAScript module source or declaration file for each target. See
+[JavaScript and TypeScript extraction](../guide/extraction/javascript.md).
 
 ### Julia target settings
 

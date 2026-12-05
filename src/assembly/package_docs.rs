@@ -528,7 +528,7 @@ fn markdown(
     );
     workspace.diagnostics.extend(parsed.diagnostics);
     let mut document = parsed.document;
-    super::authored::assign_heading_identifiers(&mut document);
+    crate::documents::assign_heading_identifiers(&mut document);
     let title_heading = overview
         && matches!(
             document.blocks.first(),
