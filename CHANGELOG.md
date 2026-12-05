@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.21.0](https://github.com/jolars/diplodocus/compare/v0.20.0...v0.21.0) (2026-12-05)
+
+### Features
+
+- extract JavaScript and TypeScript API documentation ([`197a3cf`](https://github.com/jolars/diplodocus/commit/197a3cf309db95e73bc7d34dba0714b22d4c57bc))
+- bundle man pages and completions in release archives ([`7e2d5af`](https://github.com/jolars/diplodocus/commit/7e2d5af3e8f068ad61d16fabc3d3e81785fc0764))
+- generate man pages and shell completions ([`54bc3e1`](https://github.com/jolars/diplodocus/commit/54bc3e17bd24b7547793c2f061453154a214199b))
+- add a built-in 404 page ([`9c54acd`](https://github.com/jolars/diplodocus/commit/9c54acd8fa8ae115d232d155ec46f15601785ad4))
+
+### Bug Fixes
+
+- restore client navigation after rendering the 404 page ([`d19ff25`](https://github.com/jolars/diplodocus/commit/d19ff25180cf54345999688b499bdd54765ea838))
+- keep site navigation on the 404 page ([`e768588`](https://github.com/jolars/diplodocus/commit/e7685880a24c2a46a2fe9e08ddde202ae6a34b22))
+- remove stale CLI watch path from preview tasks ([`ff1ea06`](https://github.com/jolars/diplodocus/commit/ff1ea0606e19ea291a0a5b37071ca7036679067a))
+
 ## [0.20.0](https://github.com/jolars/diplodocus/compare/v0.19.0...v0.20.0) (2026-12-03)
 
 ### Features
