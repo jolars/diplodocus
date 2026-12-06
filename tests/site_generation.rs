@@ -1119,7 +1119,8 @@ content:
         global_sections(page)
     );
     assert!(global_sections(page).contains("href=\"../index.html\" aria-current=\"true\">R"));
-    assert!(page.contains("aria-label=\"R\""));
+    assert!(page.contains("aria-label=\"Overview\""));
+    assert!(page.contains("href=\"../index.html\">Stats for R</a>"));
     assert!(page.contains("aria-label=\"R workflows\""));
     assert!(page.contains("href=\"evaluating.html\" aria-current=\"page\">Evaluating a model"));
     assert!(!page.contains("aria-label=\"API reference\""));

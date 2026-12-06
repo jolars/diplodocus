@@ -528,34 +528,21 @@ impl SiteIconRel {
     }
 }
 
-/// An explicit sidebar for every page, or sidebars selected by URL directory.
+/// An explicit Guide sidebar, or sidebars selected by URL directory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum SidebarConfiguration {
-    /// The same authored navigation on every page.
+    /// Authored navigation for the Guide section.
     Single(Vec<SidebarItem>),
     /// The longest matching site-root directory prefix selects the sidebar.
     Multiple(BTreeMap<String, Vec<SidebarItem>>),
-}
-
-impl SidebarConfiguration {
-    pub(crate) fn for_route(&self, route: &str) -> Option<(&str, &[SidebarItem])> {
-        match self {
-            Self::Single(items) => Some(("/", items)),
-            Self::Multiple(sidebars) => sidebars
-                .iter()
-                .filter(|(prefix, _)| route.starts_with(prefix.trim_start_matches('/')))
-                .max_by_key(|(prefix, _)| prefix.len())
-                .map(|(prefix, items)| (prefix.as_str(), items.as_slice())),
-        }
-    }
 }
 
 /// A sidebar link or a group containing further links and groups.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct SidebarItem {
-    /// Visible label as plain text. Defaults to the linked page title.
+    /// Visible label as plain text. Defaults to the linked page title or the generated group title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
     /// Repository-relative Markdown source path or generated site-relative HTML route.
@@ -564,8 +551,11 @@ pub struct SidebarItem {
     /// Children in display order; groups may also link to a landing page.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<SidebarItem>,
+    /// Package ID whose landing page and API tree supply the children instead of `items`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_package: Option<String>,
     /// Enable collapse controls, initially closed when true and open when false.
-    /// Omission renders a permanently expanded group.
+    /// Generated API groups default to closed. Other groups default to always expanded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collapsed: Option<bool>,
 }

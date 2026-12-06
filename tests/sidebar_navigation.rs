@@ -243,27 +243,58 @@ fn invalid_sidebar_items_and_prefixes_report_presentation_errors() {
     );
 }
 
+fn python_workspace(tree: &str, style: &str, visibility: &str) -> support::TestWorkspace {
+    let root = workspace(tree, style);
+    root.write(
+        "diplodocus.yaml",
+        format!(
+            "{}\npackages:\n  - id: tiny\n    name: Tiny\n    slug: python\n    ecosystem: python\n    repository: docs\n    path: .\n    metadata-path: pyproject.toml\n    visibility: {visibility}\n    targets:\n      - id: api\n        extractor: python\n        path: tiny\n        role: public-api\n",
+            root.read("diplodocus.yaml")
+        ),
+    );
+    root.write(
+        "pyproject.toml",
+        "[project]\nname = 'tiny'\nversion = '0.1.0'\n",
+    );
+    root.write(
+        "tiny/__init__.py",
+        "def mean(values):\n    return sum(values) / len(values)\n",
+    );
+    root
+}
+
+#[test]
+fn sidebar_lists_apply_only_to_the_guide() {
+    let root = python_workspace("[{text: Guide start, link: index.html}]", "clean", "public");
+    root.write(
+        "diplodocus.yaml",
+        root.read("diplodocus.yaml").replace(
+            "presentation:\n",
+            "presentation:\n  sections:\n    - label: Reference\n      path: reference/index.html\n",
+        ),
+    );
+    let loaded = snapshot(&root);
+    let rendered = render_site(&Site::new(&loaded).unwrap()).unwrap();
+    assert!(sidebar(&rendered, "index.html").contains("Guide start"));
+    let reference = sidebar(&rendered, "reference/index.html");
+    assert!(reference.contains("aria-label=\"Reference\""));
+    assert!(!reference.contains("Guide start"));
+    let package = sidebar(&rendered, "packages/python/index.html");
+    assert!(package.contains("data-section=\"tiny\""));
+    assert!(package.contains("aria-label=\"Overview\""));
+    assert!(package.contains("aria-current=\"page\">Tiny</a>"));
+    assert!(package.contains("aria-label=\"API reference\""));
+    assert!(package.contains("<code>mean</code>"));
+    assert!(!package.contains("Guide start"));
+}
+
 #[test]
 fn explicit_sidebar_preserves_package_api_trees_and_rejects_hidden_targets() {
     for visibility in ["public", "hidden"] {
-        let root = workspace(
+        let root = python_workspace(
             "\n    /packages/python/:\n      - text: Package guide\n        link: packages/python/index.html\n",
             "file",
-        );
-        root.write(
-            "diplodocus.yaml",
-            format!(
-                "{}\npackages:\n  - id: tiny\n    name: Tiny\n    slug: python\n    ecosystem: python\n    repository: docs\n    path: .\n    metadata-path: pyproject.toml\n    visibility: {visibility}\n    targets:\n      - id: api\n        extractor: python\n        path: tiny\n        role: public-api\n",
-                root.read("diplodocus.yaml")
-            ),
-        );
-        root.write(
-            "pyproject.toml",
-            "[project]\nname = 'tiny'\nversion = '0.1.0'\n",
-        );
-        root.write(
-            "tiny/__init__.py",
-            "def mean(values):\n    return sum(values) / len(values)\n",
+            visibility,
         );
         let loaded = snapshot(&root);
         if visibility == "hidden" {
@@ -277,6 +308,69 @@ fn explicit_sidebar_preserves_package_api_trees_and_rejects_hidden_targets() {
             assert!(nav.contains("aria-label=\"API reference\""));
             assert!(nav.contains("<code>mean</code>"));
         }
+    }
+}
+
+#[test]
+fn generated_api_groups_can_share_a_sidebar_and_open_on_api_pages() {
+    let root = python_workspace(
+        r#"
+    /:
+      - text: Guide start
+        link: index.html
+      - text: Libraries
+        collapsed: true
+        items:
+          - api-package: tiny
+"#,
+        "clean",
+        "public",
+    );
+    let portable = support::TestWorkspace::new();
+    let path = portable.path().join("snapshot.sqlite");
+    snapshot(&root).publish(&path).unwrap();
+    drop(root);
+    let loaded = Snapshot::load(path).unwrap();
+    let rendered = render_site(&Site::new(&loaded).unwrap()).unwrap();
+    let guide = sidebar(&rendered, "index.html");
+    assert!(guide.contains("data-sidebar-key=\"1\"><summary>"));
+    assert!(guide.contains("data-sidebar-key=\"1.0\"><summary>"));
+    assert!(guide.contains("href=\"packages/python/\">Tiny</a>"));
+    assert!(guide.contains("<code>mean</code>"));
+
+    let api_route = rendered
+        .files()
+        .keys()
+        .find(|route| {
+            route.starts_with("packages/python/reference/")
+                && route.ends_with(".html")
+                && sidebar(&rendered, route).contains("aria-current=\"page\"><code>mean</code>")
+        })
+        .unwrap();
+    for route in ["packages/python/index.html", api_route.as_str()] {
+        let package = sidebar(&rendered, route);
+        assert!(package.contains("Guide start"));
+        assert!(package.contains("data-sidebar-key=\"1\" open><summary>"));
+        assert!(package.contains("data-sidebar-key=\"1.0\" open><summary>"));
+        assert_eq!(package.matches("<code>mean</code>").count(), 1);
+    }
+}
+
+#[test]
+fn generated_api_groups_require_visible_api_pages_and_own_their_children() {
+    for (tree, visibility, diagnostic) in [
+        ("[{api-package: missing}]", "public", "visible API pages"),
+        ("[{api-package: tiny}]", "hidden", "visible API pages"),
+        (
+            "[{api-package: tiny, items: [{link: index.html}]}]",
+            "public",
+            "cannot combine api-package with items",
+        ),
+    ] {
+        let root = python_workspace(tree, "file", visibility);
+        assert!(
+            matches!(Site::new(&snapshot(&root)), Err(SiteError::Presentation(error)) if error.contains(diagnostic))
+        );
     }
 }
 

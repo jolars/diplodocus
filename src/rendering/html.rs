@@ -773,9 +773,7 @@ impl PageRenderer<'_, '_> {
                 html,
                 "<div class=\"contextual-nav\" data-section=\"{}\">",
                 escape(
-                    site.sidebar
-                        .as_ref()
-                        .and_then(|sidebar| sidebar.for_route(route))
+                    site.sidebar_for_route(route)
                         .map(|(prefix, _)| prefix)
                         .unwrap_or_else(|| site.project_section(route).map_or_else(
                             || page.owner.as_deref().unwrap_or(""),

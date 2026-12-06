@@ -93,6 +93,11 @@ One visible package keeps a direct navbar link. With no visible packages, the
 API menu is omitted. Omit `header.api` or set it to `dropdown` to use the default
 grouping. The setting is retained in snapshots for detached generation.
 
+Package sidebars start with an **Overview** group that links to the package
+landing page. Package guides, tutorials, and vignettes are grouped by their
+published directories. An **API reference** group lists the package's public API
+when it has reference pages.
+
 ## Sidebar groups and nesting
 
 Without an explicit sidebar, Diplodocus groups authored pages by their generated
@@ -127,9 +132,9 @@ presentation:
               link: guide/navigation.html
 ```
 
-Every item needs a `link`, nonempty `items`, or both. If you omit `text`, the
-label uses the linked page title. For Markdown pages, Diplodocus uses the
-front matter `title` or falls back to the first heading. Set `text` for groups
+For an authored item, supply a `link`, nonempty `items`, or both. If you omit
+`text`, the label uses the linked page title. For Markdown pages, Diplodocus uses
+the front matter `title` or falls back to the first heading. Set `text` for groups
 without a link and links to pages without a title. A group with a link has a
 clickable heading. Links must identify visible pages by repository-relative
 Markdown source path or site-relative HTML route. Diplodocus uses your
@@ -147,8 +152,8 @@ groups within each sidebar until the page is reloaded.
 
 ## Different sidebars by directory
 
-A sidebar list applies to every page. To configure only particular directories,
-use a map instead:
+A sidebar list applies to Guide pages. Other navbar sections and packages keep
+their automatic sidebars. To configure sidebars by URL directory, use a map:
 
 ```yaml
 presentation:
@@ -174,13 +179,36 @@ provides a site-wide fallback; pages without a matching key keep automatic
 navigation. An empty list explicitly removes authored navigation for that
 sidebar. Package directories such as `/packages/python/` also work.
 
+To share an existing sidebar list across the site, put the list under the `/`
+key.
+
 An explicit sidebar replaces automatic authored groups and the automatic shared
-concepts group for matching pages. Package API trees still appear below it.
+concepts group for matching pages. Package API trees still appear below it
+unless the sidebar already places them with `api-package`.
 Explicit links may include pages omitted by a collection's `navigation` setting;
 that setting controls automatic inclusion. Pages left out of the sidebar still
 render and remain searchable. Sidebar settings are stored in the snapshot, so
 `generate` can reproduce them without source checkouts.
 
+## Place a generated API tree
+
+Use `api-package` with a package ID to include its landing page and generated API
+tree at a specific position. A Guide sidebar can include an API group, or you
+can share one sidebar across the site:
+
+```yaml
+presentation:
+  sidebar:
+    /:
+      - text: Getting started
+        link: guide/index.html
+      - api-package: python-client
+        text: Python API
+```
+
+An API group starts collapsed and opens on pages it links to. Set
+`collapsed: false` to start it open. It can sit inside another group. Use
+`text` to distinguish API groups when you include multiple packages.
 
 See [site appearance](presentation.md) for the homepage and branding, or the
 [configuration reference](../reference/configuration.md#sidebar) for every

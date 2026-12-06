@@ -7,6 +7,25 @@ use crate::documents::document_title;
 use super::{Site, SiteError};
 
 impl Site<'_> {
+    pub(crate) fn sidebar_for_route(&self, route: &str) -> Option<(&str, &[SidebarItem])> {
+        match self.sidebar.as_ref()? {
+            SidebarConfiguration::Single(items) => (self.pages[route].owner.is_none()
+                && self.project_section(route).is_none())
+            .then_some(("/", items.as_slice())),
+            SidebarConfiguration::Multiple(sidebars) => sidebars
+                .iter()
+                .filter(|(prefix, _)| route.starts_with(prefix.trim_start_matches('/')))
+                .max_by_key(|(prefix, _)| prefix.len())
+                .map(|(prefix, items)| (prefix.as_str(), items.as_slice())),
+        }
+    }
+
+    pub(crate) fn has_package_api(&self, id: &str) -> bool {
+        self.pages
+            .values()
+            .any(|page| page.owner.as_deref() == Some(id) && page.item.is_some() && page.visible)
+    }
+
     pub(super) fn resolve_sidebar(&self) -> Result<Option<SidebarConfiguration>, SiteError> {
         let Some(mut sidebar) = self.presentation.sidebar.clone() else {
             return Ok(None);
@@ -50,12 +69,29 @@ impl Site<'_> {
         }
         for (index, item) in items.iter_mut().enumerate() {
             let field = format!("{field}[{index}]");
+            if let Some(id) = &item.api_package {
+                if !item.items.is_empty() {
+                    return Err(SiteError::Presentation(format!(
+                        "sidebar items cannot combine api-package with items: {field}"
+                    )));
+                }
+                if !self.has_package_api(id) {
+                    return Err(SiteError::Presentation(format!(
+                        "sidebar api-package must name a package with visible API pages: {field}.api-package: {id}"
+                    )));
+                }
+                item.collapsed.get_or_insert(true);
+                if item.text.is_none() && item.link.is_none() {
+                    item.text = Some("API reference".into());
+                }
+            }
             if item
                 .text
                 .as_deref()
                 .is_some_and(|text| text.trim().is_empty())
-                || (item.link.is_none() && item.items.is_empty())
-                || (item.collapsed.is_some() && item.items.is_empty())
+                || (item.api_package.is_none()
+                    && item.items.is_empty()
+                    && (item.link.is_none() || item.collapsed.is_some()))
             {
                 return Err(SiteError::Presentation(format!(
                     "sidebar items need text and a link or children; collapsed requires children: {field}"

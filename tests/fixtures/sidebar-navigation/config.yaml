@@ -26,3 +26,5 @@
         items:
           - text: Extra topic
             link: sidebar/extra.html
+      - text: Python API
+        api-package: pystats

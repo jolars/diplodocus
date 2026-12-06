@@ -488,28 +488,31 @@ appear in declaration order, before API navigation.
 
 ### Sidebar {#sidebar}
 
-`presentation.sidebar` accepts a list used for every page or a mapping from
-site-root directory prefixes to lists. Prefixes begin and end with `/`; the
-longest matching prefix wins. `/` provides a fallback. An empty list removes
-authored navigation, and unmatched pages retain automatic navigation. Prefixes
-do not include a hosting prefix from `site-url`.
+`presentation.sidebar` accepts a list for Guide pages or a mapping from site-root
+directory prefixes to lists. Prefixes begin and end with `/`. The longest
+matching prefix wins, and `/` provides a site-wide fallback. An empty list
+removes authored navigation, and unmatched pages retain automatic navigation.
+Prefixes exclude the hosting prefix from `site-url`.
 
 Each sidebar item, including nested `items`, accepts:
 
 | Option | Type | Default | Purpose |
 | --- | --- | --- | --- |
-| `text` | string | Required | Visible label. |
+| `text` | string | Linked page title or `API reference` for generated groups | Visible label. Required for authored groups without links. |
 | `link` | path | Unset | Repository-relative `.md` or `.qmd` source path, or a generated HTML route. |
 | `items` | list | `[]` | Child links or groups, in display order. |
-| `collapsed` | boolean | Unset | `true` starts closed; `false` adds a toggle that starts open. Omission keeps the group expanded without a toggle. |
+| `api-package` | package ID | Unset | Package landing page and generated API tree. The package must have visible API pages. |
+| `collapsed` | boolean | `true` for generated API groups, otherwise unset | `true` starts closed. `false` adds a toggle that starts open. An unset value keeps the group expanded without a toggle. |
 
-An item needs a `link`, nonempty `items`, or both. A group can link to its own
-landing page. Nesting is limited to six levels, including the top level. Links
-must point to a visible page. Source paths resolve to the page's published route,
-including its mount. If multiple visible pages share a source path, use the
-generated HTML route. Write paths without a leading slash. The current page's ancestors open
-automatically. Explicit sidebars replace automatic authored and shared-concept
-groups; package API trees still appear. See
+An item needs a `link`, nonempty `items`, or `api-package`. A group can link to
+its own landing page. Use either `items` or `api-package` for its children.
+Configured items can nest up to six levels, including the top level. Links must
+point to a visible page. Source paths resolve to the page's published route,
+including its mount. If several visible pages share a source path, use the
+generated HTML route. Write paths without a leading slash. The current page's
+ancestors open automatically. Explicit sidebars replace automatic authored and
+shared-concept groups. A package's API tree appears at the end of its sidebar
+unless `api-package` places it elsewhere in that sidebar. See
 [navigation](../guide/navigation.md) for examples.
 
 ### Public assets and icons

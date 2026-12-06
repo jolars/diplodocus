@@ -274,13 +274,11 @@ fn package_label<'a>(site: &Site<'_>, package: &'a Package) -> &'a str {
 }
 
 pub(super) fn contextual(html: &mut String, site: &Site<'_>, route: &str) {
-    if let Some((_, items)) = site
-        .sidebar
-        .as_ref()
-        .and_then(|sidebar| sidebar.for_route(route))
-    {
+    if let Some((_, items)) = site.sidebar_for_route(route) {
         sidebar_items(html, site, route, items, "", true);
-        if let Some(owner) = site.pages[route].owner.as_deref() {
+        if let Some(owner) = site.pages[route].owner.as_deref()
+            && !sidebar_includes_api(items, owner)
+        {
             package_api_pages(html, site, route, owner);
         }
         return;
@@ -330,7 +328,7 @@ fn sidebar_items(
         } else {
             html.push_str("<li>");
         }
-        if item.items.is_empty() {
+        if item.items.is_empty() && item.api_package.is_none() {
             if top {
                 html.push_str("<ul><li>");
             }
@@ -340,7 +338,7 @@ fn sidebar_items(
             }
         } else {
             if let Some(collapsed) = item.collapsed {
-                let open = !collapsed || sidebar_contains(item, route);
+                let open = !collapsed || sidebar_contains(site, item, route);
                 write!(
                     html,
                     "<details class=\"sidebar-disclosure\" data-sidebar-key=\"{key}\"{}><summary>",
@@ -365,7 +363,18 @@ fn sidebar_items(
                 }
             )
             .unwrap();
-            sidebar_items(html, site, route, &item.items, &format!("{key}."), false);
+            if let Some(id) = &item.api_package {
+                link(
+                    html,
+                    site,
+                    route,
+                    &site.package_overview(id),
+                    &site.workspace.packages[id].name,
+                );
+                package_api_items(html, site, route, id);
+            } else {
+                sidebar_items(html, site, route, &item.items, &format!("{key}."), false);
+            }
             html.push_str("</ul>");
             if item.collapsed.is_some() {
                 html.push_str("</details>");
@@ -375,14 +384,27 @@ fn sidebar_items(
     }
 }
 
-fn sidebar_contains(item: &SidebarItem, route: &str) -> bool {
+fn sidebar_includes_api(items: &[SidebarItem], id: &str) -> bool {
+    items.iter().any(|item| {
+        item.api_package.as_deref() == Some(id) || sidebar_includes_api(&item.items, id)
+    })
+}
+
+fn sidebar_contains(site: &Site<'_>, item: &SidebarItem, route: &str) -> bool {
     item.link
         .as_ref()
         .is_some_and(|link| link.as_str() == route)
+        || item.api_package.as_deref().is_some_and(|id| {
+            let page = &site.pages[route];
+            page.owner.as_deref() == Some(id)
+                && (page.item.is_some()
+                    || route == site.package_overview(id)
+                    || r_reference_overview(site, id).is_some_and(|overview| overview == route))
+        })
         || item
             .items
             .iter()
-            .any(|child| sidebar_contains(child, route))
+            .any(|child| sidebar_contains(site, child, route))
 }
 
 fn sidebar_label(html: &mut String, site: &Site<'_>, route: &str, item: &SidebarItem, label: &str) {
@@ -421,7 +443,11 @@ fn document_groups(
     };
     let mut root = Vec::new();
     if site.pages.get(&overview).is_none_or(|page| page.navigation) {
-        root.push((overview.clone(), "Overview".to_owned()));
+        let title = owner.map_or_else(
+            || "Overview".to_owned(),
+            |id| site.workspace.packages[id].name.clone(),
+        );
+        root.push((overview.clone(), title));
     }
     let mut groups: BTreeMap<&str, Vec<(String, String)>> = BTreeMap::new();
     for (destination, page) in &site.pages {
@@ -516,38 +542,31 @@ fn package_pages(html: &mut String, site: &Site<'_>, route: &str, id: &str) {
         site,
         route,
         Some(id),
-        if site.presentation.primary_package.as_deref() == Some(id) {
-            &package.name
-        } else {
-            package_label(site, package)
-        },
+        "Overview",
         &format!("{}/", site.package_root(id)),
     );
     package_api_pages(html, site, route, id);
 }
 
 fn package_api_pages(html: &mut String, site: &Site<'_>, route: &str, id: &str) {
-    let package = &site.workspace.packages[id];
-    if package.visibility == crate::configuration::PackageVisibility::Hidden {
-        return;
-    }
-    if !site
-        .pages
-        .values()
-        .any(|page| page.owner.as_deref() == Some(id) && page.item.is_some() && page.visible)
-    {
+    if !site.has_package_api(id) {
         return;
     }
     html.push_str("<section class=\"nav-group\" role=\"group\" aria-label=\"API reference\"><h2>API reference</h2><ul>");
-    if package.ecosystem == "r" {
-        link(
-            html,
-            site,
-            route,
-            &format!("{}/reference/index.html", site.package_root(id)),
-            "Reference overview",
-        );
+    package_api_items(html, site, route, id);
+    html.push_str("</ul></section>");
+}
+
+fn r_reference_overview(site: &Site<'_>, id: &str) -> Option<String> {
+    (site.workspace.packages[id].ecosystem == "r")
+        .then(|| format!("{}/reference/index.html", site.package_root(id)))
+}
+
+fn package_api_items(html: &mut String, site: &Site<'_>, route: &str, id: &str) {
+    if let Some(overview) = r_reference_overview(site, id) {
+        link(html, site, route, &overview, "Reference overview");
     }
+    let package = &site.workspace.packages[id];
     let children: BTreeSet<_> = package
         .items
         .values()
@@ -561,7 +580,6 @@ fn package_api_pages(html: &mut String, site: &Site<'_>, route: &str, id: &str) 
     for item_id in package.items.keys() {
         html.push_str(&item_tree(site, route, id, package, item_id, &mut visited).0);
     }
-    html.push_str("</ul></section>");
 }
 
 fn item_tree(

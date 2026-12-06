@@ -213,6 +213,8 @@ fn inferred_r_site_keeps_reference_routes_and_uses_package_navigation() {
     assert!(home.contains("A custom R homepage."));
     assert!(home.contains(">Reference</a>"));
     assert!(home.contains(">Articles</a>"));
+    assert!(home.contains("aria-label=\"Vignettes\""));
+    assert!(home.contains("aria-label=\"Overview\""));
     assert!(home.contains("aria-label=\"API reference\""));
     assert!(
         root.read(format!("{base}/index.html"))

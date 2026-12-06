@@ -16,13 +16,13 @@ async function openMenu(page: Page, info: TestInfo) {
   }
 }
 
-async function capture(page: Page, info: TestInfo) {
+async function capture(page: Page, info: TestInfo, name = "nested-sidebar") {
   if (!process.env.DIPLODOCUS_BROWSER_CAPTURE) return;
   const directory = join(process.env.DIPLODOCUS_BROWSER_ARTIFACTS!, "screenshots", info.project.name);
   await mkdir(directory, { recursive: true });
-  const path = join(directory, "nested-sidebar.png");
+  const path = join(directory, `${name}.png`);
   await page.screenshot({ path, fullPage: true, animations: "disabled" });
-  await info.attach("nested-sidebar", { path, contentType: "image/png" });
+  await info.attach(name, { path, contentType: "image/png" });
 }
 
 test("nested sidebar toggles, links, and state survive client navigation", async ({ page }, info) => {
@@ -81,6 +81,28 @@ test("direct visits reveal collapsed ancestors", async ({ page }, info) => {
   await expect(page.locator('.sidebar-disclosure[data-sidebar-key="1.0.1"]')).toHaveAttribute("open", "");
   await expect(page.locator('.contextual-nav [aria-current="page"]')).toBeVisible();
   await expect(page.locator('.contextual-nav [aria-current="page"]')).toHaveText("Sidebar");
+});
+
+test("a Guide sidebar can include a collapsible API tree", async ({ page }, info) => {
+  await page.goto("/sidebar/index.html");
+  await openMenu(page, info);
+  const nav = page.locator(".contextual-nav");
+  const api = nav.getByRole("group", { name: "Python API", exact: true });
+  const tree = api.locator(":scope > details");
+  const landing = api.getByRole("link", { name: "Tiny Stats for Python", exact: true });
+  await expect(tree).not.toHaveAttribute("open");
+  await expect(landing).not.toBeVisible();
+  await tree.locator(":scope > summary").click();
+  await expect(landing).toBeVisible();
+  await api.getByText("tinystats", { exact: true }).click();
+  await capture(page, info, "generated-api-sidebar");
+  await api.getByRole("link", { name: "mean_squared_error", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("tinystats.mean_squared_error");
+  await openMenu(page, info);
+  const overview = nav.getByRole("group", { name: "Overview", exact: true });
+  await expect(api).toHaveCount(0);
+  await overview.getByRole("link", { name: "Tiny Stats for Python", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tiny Stats for Python");
 });
 
 test.describe("without JavaScript", () => {
