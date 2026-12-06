@@ -253,6 +253,12 @@ a.home-feature:hover {
     margin: 0 auto;
   }
 
+  .home-name,
+  .home-hero h1,
+  .home-description {
+    text-align: center;
+  }
+
   .home-name {
     font-size: 1.6rem;
   }
@@ -263,6 +269,7 @@ a.home-feature:hover {
 
   .home-description {
     margin-top: 1rem;
+    margin-inline: auto;
     font-size: 1.05rem;
   }
 
