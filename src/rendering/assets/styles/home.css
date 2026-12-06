@@ -274,6 +274,7 @@ a.home-feature:hover {
   }
 
   .home-actions {
+    justify-content: center;
     margin-top: 1.5rem;
   }
 }
