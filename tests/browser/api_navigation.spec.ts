@@ -113,6 +113,14 @@ for (const style of ["file", "clean"]) {
     await page.goBack();
     await expect(page.locator('.desktop-sections a[aria-current="true"]')).toHaveText("R");
     await expect(menu).not.toHaveAttribute("open", "");
+    await summary.click();
+    const current = links.and(page.locator('[aria-current="true"]'));
+    const adjacent = links.filter({ hasText: /^Julia$/ });
+    if (!mobile) await adjacent.hover();
+    const currentBounds = (await current.boundingBox())!;
+    const adjacentBounds = (await adjacent.boundingBox())!;
+    expect(adjacentBounds.y).toBeGreaterThan(currentBounds.y + currentBounds.height);
+    await capture(page, info, `api-dropdown-${style}-selected`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(errors).toEqual([]);
   });

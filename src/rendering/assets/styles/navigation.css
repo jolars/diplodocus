@@ -125,6 +125,11 @@ nav [aria-current=page] {
   white-space: normal;
 }
 
+.api-menu-panel > li + li,
+.mobile-api > ul > li + li {
+  margin-block-start: .25rem;
+}
+
 .mobile-sections {
   display: none;
 }
