@@ -31,15 +31,10 @@
       "groupName": "Cargo dependencies"
     },
     {
-      "matchUpdateTypes": ["minor", "patch"],
-      "matchIsBreaking": false,
+      "matchUpdateTypes": ["major", "minor", "patch"],
       "automerge": true,
       "assignees": ["jolars"],
       "assignAutomerge": false
-    },
-    {
-      "matchIsBreaking": true,
-      "dependencyDashboardApproval": true
     },
     {
       "description": "RcDom 0.39 requires this html5ever release line.",
