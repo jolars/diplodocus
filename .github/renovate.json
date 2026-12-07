@@ -1,0 +1,51 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "schedule:weekly"],
+  "enabledManagers": ["cargo", "github-actions"],
+  "includePaths": [".github/**", "Cargo.toml"],
+  "platformAutomerge": false,
+  "automergeType": "pr",
+  "automergeStrategy": "squash",
+  "rebaseWhen": "automerging",
+  "prConcurrentLimit": 3,
+  "semanticCommits": "enabled",
+  "semanticCommitType": "chore",
+  "vulnerabilityAlerts": {
+    "enabled": false
+  },
+  "packageRules": [
+    {
+      "matchManagers": ["github-actions"],
+      "semanticCommitType": "ci"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchIsBreaking": false,
+      "groupName": "GitHub Actions dependencies"
+    },
+    {
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchIsBreaking": false,
+      "groupName": "Cargo dependencies"
+    },
+    {
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchIsBreaking": false,
+      "automerge": true,
+      "assignees": ["jolars"],
+      "assignAutomerge": false
+    },
+    {
+      "matchIsBreaking": true,
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "RcDom 0.39 requires this html5ever release line.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["html5ever"],
+      "allowedVersions": "<0.40.0"
+    }
+  ]
+}
