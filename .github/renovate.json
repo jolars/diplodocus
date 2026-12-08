@@ -3,10 +3,8 @@
   "extends": ["config:recommended"],
   "enabledManagers": ["cargo", "github-actions"],
   "includePaths": [".github/**", "Cargo.toml"],
-  "platformAutomerge": true,
   "automergeType": "pr",
   "automergeStrategy": "squash",
-  "rebaseWhen": "conflicted",
   "semanticCommits": "enabled",
   "vulnerabilityAlerts": {
     "enabled": true
