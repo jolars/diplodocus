@@ -1726,9 +1726,9 @@ dependencies = [
 
 [[package]]
 name = "katex-rs"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2258545b8307484c0eb4dbe70d476a2bbe1febfcfc9defd5e92a580e8afe20c7"
+checksum = "db78713eb8ac17c98cc5c9b1ad051bce869bbf45d2c6f15ab7a32f9990ddade9"
 dependencies = [
  "bon",
  "phf",
