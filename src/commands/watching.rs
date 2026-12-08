@@ -271,6 +271,7 @@ pub(super) enum PreviewChange {
 
 pub(super) struct FileEvents {
     _watcher: notify::RecommendedWatcher,
+    roots: BTreeSet<PathBuf>,
     events: tokio::sync::mpsc::Receiver<notify::Result<notify::Event>>,
     overflow: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
@@ -302,10 +303,11 @@ impl Watcher {
             tokio::select! {
                 biased;
                 batch = native.batch() => {
-                    if batch.is_none() {
+                    let paths = self.changed_paths(batch, &native.roots);
+                    if paths.is_none() {
                         *events = self.file_events(None);
                     }
-                    match self.changed_paths(batch) {
+                    match paths {
                         Some(paths) if paths.is_empty() => continue,
                         Some(paths) if paths.len() == 1 => {
                             let path = paths.into_iter().next().expect("one changed path");
@@ -339,13 +341,18 @@ impl Watcher {
         path: &Path,
         source: &[u8],
     ) -> bool {
-        self.changed_paths(events.drain(Vec::new()))
+        self.changed_paths(events.drain(Vec::new()), &events.roots)
             .is_some_and(|paths| paths.iter().all(|changed| changed == path))
             && fs::canonicalize(path).is_ok_and(|canonical| canonical == path)
             && fs::read(path).is_ok_and(|bytes| bytes == source)
     }
 
-    fn changed_paths(&self, events: Option<Vec<notify::Event>>) -> Option<BTreeSet<PathBuf>> {
+    // Parent watches can report unrelated siblings of the inputs they cover.
+    fn changed_paths(
+        &self,
+        events: Option<Vec<notify::Event>>,
+        roots: &BTreeSet<PathBuf>,
+    ) -> Option<BTreeSet<PathBuf>> {
         let mut changed = BTreeSet::new();
         for event in events? {
             for path in event.paths {
@@ -374,10 +381,11 @@ impl Watcher {
                         changed.insert(path);
                     }
                 } else if (path.exists()
-                    && (path.is_dir()
-                        || path.extension().is_some_and(|ext| {
-                            matches!(ext.to_str(), Some("md" | "qmd" | "Rmd" | "rmd"))
-                        })
+                    && ((roots.iter().any(|root| path.starts_with(root))
+                        && (path.is_dir()
+                            || path.extension().is_some_and(|ext| {
+                                matches!(ext.to_str(), Some("md" | "qmd" | "Rmd" | "rmd"))
+                            })))
                         || path.ancestors().skip(1).any(|parent| {
                             self.attempted
                                 .get(parent)
@@ -437,6 +445,7 @@ impl FileEvents {
         }
         Some(Self {
             _watcher: watcher,
+            roots: roots.clone(),
             events,
             overflow,
         })

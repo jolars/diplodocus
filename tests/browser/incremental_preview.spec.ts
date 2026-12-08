@@ -43,6 +43,7 @@ test("plain serve updates Markdown in place and reloads after a title change", a
     await search.fill("previewquartz");
     await expect(page.locator(".search-dialog [role=status]")).toContainText(/no results/i);
     const before = await page.evaluate(() => ({ y: scrollY, history: history.length }));
+    await mkdir(join(workspace, "unrelated"));
     await writeFile(source, body.replace("original marker text", "previewquartz").replace("original cell", "updated cell"));
     await expect(page.getByText("The previewquartz.", { exact: true })).toBeVisible();
     await expect(page.locator("pre code").first()).toContainText("updated cell");
