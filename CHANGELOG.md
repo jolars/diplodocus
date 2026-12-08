@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.22.0](https://github.com/jolars/diplodocus/compare/v0.21.0...v0.22.0) (2026-12-08)
+
+### Breaking changes
+
+- scope sidebars to documentation sections ([`6353c8e`](https://github.com/jolars/diplodocus/commit/6353c8ecc59dc2bcc49a77b936e59fdfc46b07f1))
+
+### Features
+
+- scope sidebars to documentation sections ([`6353c8e`](https://github.com/jolars/diplodocus/commit/6353c8ecc59dc2bcc49a77b936e59fdfc46b07f1))
+
+### Bug Fixes
+
+- separate adjacent API menu highlights ([`c6b56cb`](https://github.com/jolars/diplodocus/commit/c6b56cbec331b2241d2cce4f90efbd3ebedb8bd0))
+- center landing page actions on small screens ([`d1f5acf`](https://github.com/jolars/diplodocus/commit/d1f5acfc0d55e0cfedfd8a8fe97725eb69d89736))
+- center landing page hero text on small screens ([`b5bdad7`](https://github.com/jolars/diplodocus/commit/b5bdad75a1d5e4cbf96f35eacc61a37124ddb249))
+
 ## [0.21.0](https://github.com/jolars/diplodocus/compare/v0.20.0...v0.21.0) (2026-12-05)
 
 ### Features
