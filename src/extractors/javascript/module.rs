@@ -55,7 +55,7 @@ pub(super) struct Binding {
     signatures: Vec<SourcedSignature>,
     pub(super) documentation: documentation::Documentation,
     overloads: bool,
-    declaration: &'static str,
+    declaration: String,
 }
 
 impl Binding {
@@ -66,7 +66,7 @@ impl Binding {
     pub(super) fn item(&self, name: &str, qualified_name: String, type_only: bool) -> Item {
         let type_only = type_only
             || matches!(
-                self.declaration,
+                self.declaration.as_str(),
                 "interface_declaration" | "type_alias_declaration"
             );
         Item {
@@ -366,7 +366,7 @@ impl Module {
                     signatures: public_signature.into_iter().collect(),
                     documentation,
                     overloads: overload,
-                    declaration: node.kind(),
+                    declaration: node.kind().into(),
                 },
             );
         }
@@ -707,5 +707,5 @@ fn child<'tree>(node: Node<'tree>, kind: &str) -> Option<Node<'tree>> {
 }
 
 fn named_children(node: Node<'_>) -> impl Iterator<Item = Node<'_>> {
-    (0..node.named_child_count()).filter_map(move |index| node.named_child(index))
+    (0..node.named_child_count() as u32).filter_map(move |index| node.named_child(index))
 }
