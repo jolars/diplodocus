@@ -73,7 +73,7 @@ rustdoc-types = "=0.61.0"
 serde = { version = "1.0", features = ["derive"] }
 semver = "=1.0.28"
 serde_json = "1.0"
-serde-saphyr = { version = "=2.2.0", default-features = false, features = [
+serde-saphyr = { version = "=3.0.0", default-features = false, features = [
   "deserialize",
   "serialize",
 ] }
