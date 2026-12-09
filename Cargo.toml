@@ -45,7 +45,7 @@ jupyter-protocol = "=2.0.4"
 jupyter-zmq-client = { version = "=3.0.1", features = ["tokio-runtime"] }
 katex = { package = "katex-rs", version = "=0.4.0", default-features = false }
 markup5ever_rcdom = "=0.40.1"
-panache-parser = "=0.36.0"
+panache-parser = "=0.37.1"
 pep440_rs = "=0.7.3"
 notify = "=9.0.0"
 percent-encoding = "=2.3.2"
