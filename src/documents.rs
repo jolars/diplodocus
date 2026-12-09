@@ -1166,11 +1166,11 @@ fn declaration_index(
 
 fn alert_kind(kind: PanacheAlertKind) -> CalloutKind {
     match kind {
-        PanacheAlertKind::Note => CalloutKind::Note,
+        PanacheAlertKind::Note | PanacheAlertKind::Info => CalloutKind::Note,
         PanacheAlertKind::Tip => CalloutKind::Tip,
         PanacheAlertKind::Important => CalloutKind::Important,
         PanacheAlertKind::Warning => CalloutKind::Warning,
-        PanacheAlertKind::Caution => CalloutKind::Caution,
+        PanacheAlertKind::Caution | PanacheAlertKind::Danger => CalloutKind::Caution,
     }
 }
 
