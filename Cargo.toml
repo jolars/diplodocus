@@ -31,7 +31,7 @@ arity-parser = "=0.9.0"
 base64 = "=0.23.1"
 clap = { version = "4.5", features = ["derive"] }
 console = "0.16"
-fatou-parser = "=0.10.1"
+fatou-parser = "=1.0.0"
 getrandom = "0.4"
 # RcDom implements TreeSink only for this html5ever release line.
 html5ever = "=0.40.1"
