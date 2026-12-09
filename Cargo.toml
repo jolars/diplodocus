@@ -106,7 +106,7 @@ zune-core = "=0.5.4"
 zune-jpeg = "=0.5.15"
 tree-sitter = "=0.24.7"
 tree-sitter-typescript = "=0.23.2"
-tree-sitter-javascript = "=0.23.1"
+tree-sitter-javascript = "=0.25.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1.1", features = ["fs", "process"] }
