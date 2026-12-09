@@ -234,7 +234,7 @@ fn display_source_retains_hashpipes_and_line_endings_without_container_prefixes(
             "> ```{r}\n>#| eval: true\n> stop('inert')\n> ```",
             "#| eval: true\nstop('inert')\n",
         ),
-        ("  ```{python}\n  #| eval: true\n  ```", "  #| eval: true\n"),
+        ("  ```{python}\n  #| eval: true\n  ```", "#| eval: true\n"),
         (
             "> ```{python #caf\u{e9}, echo=true}\n> #| label: caf\u{e9}\n> print('inert')\n> ```",
             "#| label: caf\u{e9}\nprint('inert')\n",
@@ -284,7 +284,7 @@ fn multiple_fragments_keep_the_original_code_languages_and_ranges() {
     let indented =
         parse_authored_document("  ```text\n  #| eval: true\n  ```", AuthoredFormat::Gfm);
     assert!(
-        matches!(&indented.document.blocks[0], Block::CodeBlock { source, .. } if source == "  #| eval: true\n")
+        matches!(&indented.document.blocks[0], Block::CodeBlock { source, .. } if source == "#| eval: true\n")
     );
 }
 
