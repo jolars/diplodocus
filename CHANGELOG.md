@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.22.1](https://github.com/jolars/diplodocus/compare/v0.22.0...v0.22.1) (2026-12-10)
+
+### Bug Fixes
+
+- **deps:** upgrade `fatou-parser` to 1.0.0 ([`e9bd0f7`](https://github.com/jolars/diplodocus/commit/e9bd0f7faa8a4697e934039095a25e11eba00b49))
+- **deps:** upgrade Tree-sitter runtime and JavaScript grammar ([`8d54734`](https://github.com/jolars/diplodocus/commit/8d54734f98483a61fe442b63d4fe016573e7b1ea)), refs [#60](https://github.com/jolars/diplodocus/issues/60) and [#61](https://github.com/jolars/diplodocus/issues/61)
+- **deps:** update rust crate serde-saphyr to v3 (#66) ([`98cc8ee`](https://github.com/jolars/diplodocus/commit/98cc8eef52147149d95d722e3d8710f83e7ca44e))
+- **deps:** update `panache-parser` to 0.37.1 ([`e548117`](https://github.com/jolars/diplodocus/commit/e548117ee3c52d8de9da668d326779abede5b50a)), refs [#57](https://github.com/jolars/diplodocus/issues/57)
+- **deps:** update rust crate katex to v0.4.0 (#56) ([`447c635`](https://github.com/jolars/diplodocus/commit/447c635fe2dd1440aefe1ebcf20c22875985e94c))
+- **deps:** update cargo dependencies (#54) ([`469ff64`](https://github.com/jolars/diplodocus/commit/469ff644ded0d585abe4c0e556e18c6d2e72bea4))
+- **deps:** update `reqwest` to 0.13.5 ([`700a537`](https://github.com/jolars/diplodocus/commit/700a5378b4828f7d4fcb0cd31ca15a2eda96005f)), refs [#59](https://github.com/jolars/diplodocus/issues/59)
+- **preview:** ignore unrelated files in parent watches ([`6449f70`](https://github.com/jolars/diplodocus/commit/6449f705e8f9551a0e1dee9d0330bdde8af1c3c1))
+
 ## [0.22.0](https://github.com/jolars/diplodocus/compare/v0.21.0...v0.22.0) (2026-12-08)
 
 ### Breaking changes
