@@ -566,6 +566,7 @@ impl Context<'_> {
             md::Inline::Math(node) => self.unsupported_inline(node.syntax()),
             md::Inline::FootnoteReference(node) => self.unsupported_inline(node.syntax()),
             md::Inline::Interpolation(node) => self.unsupported_inline(node.syntax()),
+            _ => unreachable!("unhandled Fatou Markdown inline"),
         }
     }
 
@@ -668,6 +669,8 @@ fn inline_range(inline: &md::Inline) -> TextRange {
         md::Inline::FootnoteReference(node) => node.syntax().text_range(),
         md::Inline::Interpolation(node) => node.syntax().text_range(),
         md::Inline::HardBreak(node) => node.syntax().text_range(),
+        // Fatou 1.0 is pinned and exposes no common range accessor for Inline.
+        _ => unreachable!("unhandled Fatou Markdown inline"),
     }
 }
 

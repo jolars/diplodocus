@@ -922,9 +922,9 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "fatou-parser"
-version = "0.10.1"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2307041bf01e86cb58c68c6db5724dd59b1acfcdc7f882d0210000afadd6bf1"
+checksum = "c46017166751fb19424806fe061fe773aee2c6561fbd22607cc48a266a12d9e5"
 dependencies = [
  "rowan",
  "serde",
