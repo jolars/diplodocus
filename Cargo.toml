@@ -66,7 +66,7 @@ rowan = "=0.17.0"
 rusqlite = { version = "=0.43.0", default-features = false, features = [
   "bundled",
 ] }
-ruff_python_ast = "=0.0.23"
+ruff_python_ast = "=0.0.24"
 ruff_python_parser = "=0.0.23"
 ruff_text_size = "=0.0.23"
 rustdoc-types = "=0.61.0"
