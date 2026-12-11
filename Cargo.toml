@@ -67,7 +67,7 @@ rusqlite = { version = "=0.43.0", default-features = false, features = [
   "bundled",
 ] }
 ruff_python_ast = "=0.0.23"
-ruff_python_parser = "=0.0.23"
+ruff_python_parser = "=0.0.24"
 ruff_text_size = "=0.0.23"
 rustdoc-types = "=0.61.0"
 serde = { version = "1.0", features = ["derive"] }
