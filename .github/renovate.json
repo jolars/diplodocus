@@ -11,6 +11,13 @@
       "groupName": "Cargo dependencies"
     },
     {
+      "description": "The Ruff parser, AST, and source range types must use the same release.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["ruff_python_ast", "ruff_python_parser", "ruff_text_size"],
+      "groupName": "Ruff Python crates",
+      "minimumGroupSize": 3
+    },
+    {
       "description": "RcDom 0.39 requires this html5ever release line.",
       "matchManagers": ["cargo"],
       "matchPackageNames": ["html5ever"],
