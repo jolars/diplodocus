@@ -24,7 +24,13 @@ fn main() {
     let version = std::env::var("CARGO_PKG_VERSION").expect("Cargo package version");
     for (variable, name) in [
         ("DIPLODOCUS_PANACHE_VERSION", "panache-parser"),
-        ("DIPLODOCUS_RUFF_VERSION", "ruff_python_parser"),
+        ("DIPLODOCUS_PYPROJECT_TOML_VERSION", "pyproject-toml"),
+        (
+            "DIPLODOCUS_RUFF_PYTHON_PARSER_VERSION",
+            "ruff_python_parser",
+        ),
+        ("DIPLODOCUS_RUFF_PYTHON_AST_VERSION", "ruff_python_ast"),
+        ("DIPLODOCUS_RUFF_TEXT_SIZE_VERSION", "ruff_text_size"),
         ("DIPLODOCUS_FATOU_VERSION", "fatou-parser"),
         ("DIPLODOCUS_ARITY_VERSION", "arity-parser"),
         ("DIPLODOCUS_TOML_VERSION", "toml"),

@@ -31,7 +31,7 @@ mod surface;
 pub use extraction::PythonExtraction;
 pub use model::*;
 
-const RUFF_VERSION: &str = env!("DIPLODOCUS_RUFF_VERSION");
+const RUFF_PYTHON_PARSER_VERSION: &str = env!("DIPLODOCUS_RUFF_PYTHON_PARSER_VERSION");
 
 pub(crate) fn import_roots(package: &ResolvedPackagePaths) -> Vec<PathBuf> {
     let mut roots = Vec::new();
@@ -442,10 +442,26 @@ fn provenance(
             .insert("python.metadata.pep621".into());
     }
     for (name, version, role) in [
-        ("pyproject-toml", "0.13.7", "python-metadata"),
-        ("ruff_python_parser", RUFF_VERSION, "python-syntax"),
-        ("ruff_python_ast", RUFF_VERSION, "python-ast"),
-        ("ruff_text_size", RUFF_VERSION, "source-ranges"),
+        (
+            "pyproject-toml",
+            env!("DIPLODOCUS_PYPROJECT_TOML_VERSION"),
+            "python-metadata",
+        ),
+        (
+            "ruff_python_parser",
+            RUFF_PYTHON_PARSER_VERSION,
+            "python-syntax",
+        ),
+        (
+            "ruff_python_ast",
+            env!("DIPLODOCUS_RUFF_PYTHON_AST_VERSION"),
+            "python-ast",
+        ),
+        (
+            "ruff_text_size",
+            env!("DIPLODOCUS_RUFF_TEXT_SIZE_VERSION"),
+            "source-ranges",
+        ),
     ] {
         if (name == "pyproject-toml" && !metadata_used)
             || (name != "pyproject-toml" && !syntax_used)
