@@ -43,7 +43,7 @@ image = { version = "=0.25.10", default-features = false, features = [
 indicatif = "0.18"
 jupyter-protocol = "=2.0.4"
 jupyter-zmq-client = { version = "=3.0.1", features = ["tokio-runtime"] }
-katex = { package = "katex-rs", version = "=0.4.0", default-features = false }
+katex = { package = "katex-rs", version = "=0.4.1", default-features = false }
 markup5ever_rcdom = "=0.40.1"
 panache-parser = "=0.37.1"
 pep440_rs = "=0.7.3"
