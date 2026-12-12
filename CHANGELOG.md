@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.22.2](https://github.com/jolars/diplodocus/compare/v0.22.1...v0.22.2) (2026-12-12)
+
+### Bug Fixes
+
+- **deps:** update cargo dependencies (#74) ([`ad1b3c7`](https://github.com/jolars/diplodocus/commit/ad1b3c71fa36e5b403ded68be9143da4e3c21c73))
+- **deps:** update rust crate rusqlite to v0.44.0 (#72) ([`340e2b3`](https://github.com/jolars/diplodocus/commit/340e2b360ab8cfb8a8d8d6e6a9c430b1b6e3e9fb))
+- **deps:** update rust crate pyproject-toml to v0.14.0 (#71) ([`d7e2319`](https://github.com/jolars/diplodocus/commit/d7e23198aa9a785e57b866247b6a1439ad163029))
+- derive Python parser versions from `Cargo.lock` ([`57ea385`](https://github.com/jolars/diplodocus/commit/57ea385627e87125c6c910859d8015188772cb7e)), refs [#71](https://github.com/jolars/diplodocus/issues/71)
+- **deps:** update Ruff Python crates to 0.0.24 ([`bc15b13`](https://github.com/jolars/diplodocus/commit/bc15b13690e42476cbf5adcb97e34b72f8c6758d))
+
 ## [0.22.1](https://github.com/jolars/diplodocus/compare/v0.22.0...v0.22.1) (2026-12-10)
 
 ### Bug Fixes
