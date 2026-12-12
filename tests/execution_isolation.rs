@@ -27,9 +27,9 @@ impl Monitor {
     }
 
     fn watch(&mut self, path: &Path, flags: WatchFlags) {
-        // Setup directory handles can close after a watch is installed. Opens and
-        // reads detect discovery without counting those delayed closes as execution.
-        let flags = flags & !WatchFlags::CLOSE_NOWRITE;
+        // Handles opened before watching can close later, including writable
+        // handles that never write. Watch opens, reads, and mutations instead.
+        let flags = flags & !(WatchFlags::CLOSE_NOWRITE | WatchFlags::CLOSE_WRITE);
         let wd = inotify::add_watch(&self.fd, path, flags | WatchFlags::MASK_ADD).unwrap();
         self.paths.insert(wd, path.to_owned());
     }
@@ -72,7 +72,6 @@ impl Monitor {
 fn writes() -> WatchFlags {
     WatchFlags::MODIFY
         | WatchFlags::ATTRIB
-        | WatchFlags::CLOSE_WRITE
         | WatchFlags::CREATE
         | WatchFlags::DELETE
         | WatchFlags::DELETE_SELF
@@ -82,12 +81,14 @@ fn writes() -> WatchFlags {
 }
 
 #[test]
-fn monitors_ignore_closing_directories_opened_before_watching() {
+fn monitors_ignore_closing_handles_opened_before_watching() {
     let root = support::TestWorkspace::new();
     let directory = std::fs::read_dir(root.path()).unwrap();
+    let file = std::fs::File::create(root.path().join("keep")).unwrap();
     let mut monitor = Monitor::new();
     monitor.watch(root.path(), WatchFlags::ALL_EVENTS);
     drop(directory);
+    drop(file);
     monitor.assert_quiet();
 
     drop(std::fs::read_dir(root.path()).unwrap());
