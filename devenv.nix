@@ -32,8 +32,26 @@ let
       <alias><family>monospace</family><prefer><family>DejaVu Sans Mono</family></prefer></alias>
     </fontconfig>
   '';
+  # ipykernel 7.3.0 can miss a shell request while sending a reply.
+  # https://github.com/ipython/ipykernel/pull/1529
+  ipykernel =
+    let
+      package = pkgs.python3Packages.ipykernel;
+      version = "7.4.0";
+    in
+    if lib.versionOlder package.version version then
+      package.overridePythonAttrs {
+        inherit version;
+        src = pkgs.fetchPypi {
+          pname = "ipykernel";
+          inherit version;
+          hash = "sha256-QzARTSK5szV1ssfGh1P8j6q7vPvGCwzf+fFN1M5jdC8=";
+        };
+      }
+    else
+      package;
   python = pkgs.python3.withPackages (pythonPackages: [
-    pythonPackages.ipykernel
+    ipykernel
     pythonPackages.sphinx
   ]);
   r = pkgs.rWrapper.override {
