@@ -433,6 +433,7 @@ impl WorkspaceSources {
             ));
         }
         self.bundles.revalidate()?;
+        crate::releases::expand(&mut configuration);
         if self.bundle_export {
             bundles::prepare_export(&mut configuration)?;
         } else {
@@ -824,6 +825,7 @@ async fn assemble_with_native(
     let paths = resolve_workspace_paths(path, &configuration)?;
     let mut workspace = Workspace {
         name: configuration.project.name.clone(),
+        release_capture: crate::releases::capturing(),
         ..Workspace::default()
     };
     let mut selections = DeclaredSourceInputs::default();
@@ -986,7 +988,7 @@ async fn assemble_with_native(
         cancellation,
     )
     .await?;
-    documenter::assemble(&mut workspace, &prepared_pages);
+    documenter::assemble(&mut workspace, &prepared_pages, &bundles.documents);
     references::concepts_and_relationships(&configuration, &mut workspace, config_name);
     reject_errors(workspace.diagnostics.iter().cloned().collect())?;
     let result = WorkspaceSources {

@@ -11,7 +11,11 @@ use crate::provenance::fingerprint_bytes;
 #[cfg(test)]
 mod tests;
 
-pub(super) fn publish(snapshot: &Snapshot, path: &Path) -> Result<Snapshot, SnapshotError> {
+pub(super) fn publish<T>(
+    snapshot: &Snapshot,
+    path: &Path,
+    before_replace: impl FnOnce() -> std::io::Result<T>,
+) -> Result<Snapshot, SnapshotError> {
     ensure_no_sidecars(path)?;
     let parent = path
         .parent()
@@ -77,7 +81,9 @@ pub(super) fn publish(snapshot: &Snapshot, path: &Path) -> Result<Snapshot, Snap
     ensure_no_sidecars(temporary.path())?;
     let verified = load_kind(temporary.path(), snapshot.bundle)?;
     ensure_no_sidecars(path)?;
+    let guard = before_replace()?;
     temporary.persist(path).map_err(|error| error.error)?;
+    drop(guard);
     Ok(verified)
 }
 
@@ -231,6 +237,7 @@ fn decode(
     producer: String,
 ) -> Result<Snapshot, SnapshotError> {
     let mut workspace = None;
+    let mut capture_paths = None;
     let mut presentation = None;
     let mut public_assets = BTreeMap::new();
     let mut logos = [None, None, None, None];
@@ -244,6 +251,12 @@ fn decode(
     for record in records {
         let Key { kind, owner, id } = &record.key;
         let field = match kind.as_str() {
+            "release-capture-paths"
+                if owner.is_empty() && id.is_empty() && capture_paths.is_none() =>
+            {
+                capture_paths = Some(serde_json::from_value(record.content.clone())?);
+                continue;
+            }
             "presentation" if owner.is_empty() && id.is_empty() && presentation.is_none() => {
                 let mut content = record.content.clone();
                 let object = content
@@ -374,6 +387,7 @@ fn decode(
     let [logo, logo_dark, header_logo, header_logo_dark] = logos;
     Ok(Snapshot {
         bundle: false,
+        capture_paths,
         workspace: serde_json::from_value(workspace)?,
         presentation: presentation.ok_or(SnapshotError::Invalid("missing presentation"))?,
         public_assets,

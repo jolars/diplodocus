@@ -15,7 +15,7 @@ use crate::ir::{Block, CodeCell, PageKind};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct StoredPage {
+pub(crate) struct StoredPage {
     record: PageExecutionRecord,
     diagnostics: Vec<ExecutionDiagnostic>,
     diagnostic_offset: usize,
@@ -112,8 +112,17 @@ impl Snapshot {
         resolved.revalidate()?;
         let mut workspace = executed.workspace().clone();
         workspace.diagnostics = resolved.diagnostics().clone();
+        let capture_paths = crate::releases::CapturePaths::observe(executed.sources(), resolved)?;
+        if let Some(paths) = &capture_paths {
+            paths.set_source_prefixes(&mut workspace)?;
+        }
+        let mut executions = executed.sources().bundles.executions.clone();
+        for (id, page) in executed.executed_pages() {
+            executions.insert(id.clone(), StoredPage::capture(page.validated())?);
+        }
         let mut snapshot = Self {
             bundle: false,
+            capture_paths,
             workspace,
             presentation: resolved.presentation.clone(),
             package_mounts: executed.sources().bundles.mounts.clone(),
@@ -127,11 +136,7 @@ impl Snapshot {
             documents: resolved.records().to_vec(),
             assets: resolved.assets().clone(),
             producer: env!("CARGO_PKG_VERSION").into(),
-            executions: executed
-                .executed_pages()
-                .iter()
-                .map(|(id, page)| Ok((id.clone(), StoredPage::capture(page.validated())?)))
-                .collect::<Result<_, SnapshotError>>()?,
+            executions,
             validated_outputs: BTreeMap::new(),
         };
         snapshot.validated_outputs = snapshot.validate()?;

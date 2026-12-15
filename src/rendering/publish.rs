@@ -3,6 +3,12 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
+pub(crate) fn is_generated_site(path: &Path) -> bool {
+    let marker = path.join(".diplodocus-site");
+    fs::symlink_metadata(&marker).is_ok_and(|metadata| metadata.is_file())
+        && fs::read(marker).is_ok_and(|bytes| bytes == b"diplodocus-site-v1\n")
+}
+
 /// A generated response, with a content type independent of the source filename.
 #[derive(Debug, Clone)]
 pub struct RenderedFile {
@@ -56,6 +62,16 @@ impl RenderedSite {
         reporting: &crate::reporting::Reporting,
         overrides: &BTreeMap<String, Arc<RenderedFile>>,
     ) -> Result<(), crate::site::SiteError> {
+        self.publish_checked(output, reporting, overrides, || Ok(()))
+    }
+
+    pub(crate) fn publish_checked<T>(
+        &self,
+        output: &Path,
+        reporting: &crate::reporting::Reporting,
+        overrides: &BTreeMap<String, Arc<RenderedFile>>,
+        before_replace: impl FnOnce() -> std::io::Result<T>,
+    ) -> Result<(), crate::site::SiteError> {
         use crate::site::SiteError;
         let mut progress = reporting.stage("Publishing site", Some(self.files.len()));
         let parent = output
@@ -89,6 +105,7 @@ impl RenderedSite {
             stage.path().join(".diplodocus-site"),
             b"diplodocus-site-v1\n",
         )?;
+        let guard = before_replace()?;
         if output.exists() {
             #[cfg(target_os = "linux")]
             rustix::fs::renameat_with(
@@ -114,6 +131,7 @@ impl RenderedSite {
         } else {
             fs::rename(stage.path(), output)?;
         }
+        drop(guard);
         progress.finish();
         Ok(())
     }

@@ -3,6 +3,7 @@
 import contextlib
 import importlib
 import json
+import os
 import pathlib
 import platform
 import sys
@@ -12,9 +13,40 @@ from python_environment import verify_module
 
 staging = pathlib.Path(sys.argv[1])
 request = json.loads((staging / "request.json").read_text(encoding="utf-8"))
-root = pathlib.Path(request["root"])
-sys.path[:0] = request["import_roots"]
-modules = request["modules"]
+if "working_directory" in request:
+    os.chdir(request["working_directory"])
+root = pathlib.Path(request["root"]).resolve(strict=True)
+if "targets" in request:
+    # The runner can generate extraction targets before it starts this helper.
+    modules = []
+    import_roots = []
+    for declared in request["targets"]:
+        target = pathlib.Path(declared).resolve(strict=True)
+        if not target.is_relative_to(root):
+            raise ValueError(f"Python target is outside the release package: {target}")
+        if target.is_dir():
+            names = [target.name]
+            parent = target.parent
+        else:
+            parent = target.parent
+            names = [] if target.stem == "__init__" else [target.stem]
+            while parent != root and any(
+                (parent / init).is_file() for init in ("__init__.py", "__init__.pyi")
+            ):
+                names.insert(0, parent.name)
+                parent = parent.parent
+            if not names:
+                names = [target.parent.name]
+                parent = target.parent.parent
+        modules.append(".".join(names))
+        if str(parent) not in import_roots:
+            import_roots.append(str(parent))
+    if str(root) not in import_roots:
+        import_roots.append(str(root))
+else:
+    import_roots = request["import_roots"]
+    modules = request["modules"]
+sys.path[:0] = import_roots
 
 
 def verify_checkout():

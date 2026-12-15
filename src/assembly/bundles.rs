@@ -9,7 +9,9 @@ pub(crate) struct ImportedBundles {
     observations: Vec<(PathBuf, PathBuf, Fingerprint)>,
     pub(crate) documents: BTreeMap<DocumentIdentity, ResolvedDocument>,
     pub(crate) mounts: BTreeMap<String, String>,
+    pub(super) deferred_guides: BTreeMap<String, super::guide_examples::GuidePage>,
     pub(crate) assets: Vec<ContentAsset>,
+    pub(crate) executions: BTreeMap<String, crate::snapshots::StoredPage>,
 }
 
 fn digest_hex(digest: Sha256) -> String {
@@ -98,6 +100,12 @@ impl ImportedBundles {
                 imports
                     .mounts
                     .insert(declaration.package.clone(), mount.clone());
+            }
+            if let Some(result) = crate::releases::with_import(&declaration.package, |entry| {
+                imports.load_release(&declaration.package, entry, workspace)
+            }) {
+                result?;
+                continue;
             }
             if declaration.local_override {
                 continue;
@@ -194,6 +202,12 @@ impl ImportedBundles {
         }
         if let Some(selected) = &configuration.presentation.header.repositories {
             for repository in selected {
+                if !workspace.repositories.contains_key(repository)
+                    && let Some(imported) =
+                        crate::releases::header_repository(repository, &workspace.repositories)
+                {
+                    workspace.repositories.insert(repository.clone(), imported);
+                }
                 if !workspace.repositories.contains_key(repository) {
                     return Err(AssemblyError::Diagnostics(vec![diagnostic(
                         DiagnosticCode::InvalidConfiguration,
@@ -204,6 +218,80 @@ impl ImportedBundles {
         }
         imports.revalidate()?;
         Ok(imports)
+    }
+
+    fn load_release(
+        &mut self,
+        id: &str,
+        entry: &crate::releases::ReleaseImport,
+        workspace: &mut Workspace,
+    ) -> Result<(), AssemblyError> {
+        let label = &entry.path;
+        let path = fs::canonicalize(label)?;
+        let digest = bundle_digest(&path)?;
+        let artifact = Snapshot::load_release(&path).map_err(|error| failure(label, error))?;
+        let incoming = artifact.workspace();
+        let package = incoming
+            .packages
+            .get(id)
+            .cloned()
+            .ok_or_else(|| failure(label, format!("expected release package `{id}`")))?;
+        if incoming.repositories[&package.repository]
+            .revision
+            .as_deref()
+            != Some(&entry.release.revision)
+        {
+            return Err(failure(
+                label,
+                "release capture has a different source revision",
+            ));
+        }
+        if workspace.packages.contains_key(id)
+            || workspace
+                .packages
+                .values()
+                .any(|existing| existing.slug == package.slug)
+            || workspace.repositories.contains_key(&package.repository)
+            || incoming
+                .pages
+                .keys()
+                .any(|id| workspace.pages.contains_key(id))
+            || incoming
+                .content_collections
+                .keys()
+                .any(|id| workspace.content_collections.contains_key(id))
+        {
+            return Err(failure(
+                label,
+                format!("release `{id}` conflicts with an existing workspace identity"),
+            ));
+        }
+        self.deferred_guides.extend(
+            super::guide_examples::deferred_pages(incoming, artifact.documents())
+                .map_err(|error| failure(label, error))?,
+        );
+        workspace.packages.insert(id.into(), package);
+        workspace
+            .package_releases
+            .insert(id.into(), entry.release.clone());
+        workspace.repositories.extend(incoming.repositories.clone());
+        workspace
+            .content_collections
+            .extend(incoming.content_collections.clone());
+        workspace.pages.extend(incoming.pages.clone());
+        workspace.provenance.extend(incoming.provenance.clone());
+        workspace.diagnostics.extend(incoming.diagnostics.clone());
+        self.documents.extend(
+            artifact
+                .documents()
+                .iter()
+                .cloned()
+                .map(|record| (record.document.clone(), record)),
+        );
+        self.assets.extend(artifact.assets().values().cloned());
+        self.executions.extend(artifact.stored_executions().clone());
+        self.observations.push((label.clone(), path, digest));
+        Ok(())
     }
 
     pub(super) fn input_paths(&self) -> impl Iterator<Item = PathBuf> + '_ {

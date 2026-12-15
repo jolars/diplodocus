@@ -44,6 +44,11 @@ pub(super) enum Command {
         #[command(subcommand)]
         command: BundleCommand,
     },
+    /// Record package releases for a release-aware build.
+    Release {
+        #[command(subcommand)]
+        command: ReleaseCommand,
+    },
     /// Generate a site using only a completed snapshot.
     Generate(GenerateArgs),
     /// Build and serve a site, rebuilding when declared inputs change.
@@ -66,8 +71,40 @@ pub(super) enum BundleCommand {
     },
 }
 
+#[derive(Debug, Subcommand)]
+pub(super) enum ReleaseCommand {
+    /// Confirm a published package tag and its exact source commit.
+    Record {
+        #[arg(long)]
+        config: Option<PathBuf>,
+        #[arg(long)]
+        release_index: Option<PathBuf>,
+        #[arg(long)]
+        package: String,
+        #[arg(long)]
+        tag: String,
+        #[arg(long)]
+        revision: Option<String>,
+    },
+    #[command(hide = true)]
+    Capture {
+        #[arg(long)]
+        config: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        no_cache: bool,
+    },
+}
+
 #[derive(Debug, Args)]
 pub(super) struct BuildArgs {
+    /// Build documentation for confirmed package releases.
+    #[arg(long)]
+    pub(super) releases: bool,
+    /// Confirmed release index, defaulting to diplodocus.releases.json beside the configuration.
+    #[arg(long, requires = "releases")]
+    pub(super) release_index: Option<PathBuf>,
     /// Recompute results without reading or writing incremental caches.
     #[arg(long)]
     pub(super) no_cache: bool,
@@ -91,13 +128,19 @@ pub(super) struct CheckArgs {
 
 #[derive(Debug, Args)]
 pub(super) struct ExtractArgs {
+    /// Extract documentation for confirmed package releases.
+    #[arg(long, conflicts_with = "watch")]
+    pub(super) releases: bool,
+    /// Confirmed release index, defaulting to diplodocus.releases.json beside the configuration.
+    #[arg(long, requires = "releases")]
+    pub(super) release_index: Option<PathBuf>,
     /// Recompute results without reading or writing incremental caches.
     #[arg(long)]
     pub(super) no_cache: bool,
     /// Path to the workspace configuration file. Omit to use diplodocus.yaml or discover a root R package.
     #[arg(long, value_name = "PATH")]
     pub(super) config: Option<PathBuf>,
-    /// Snapshot destination (defaults to .diplodocus/documentation.sqlite beside the configuration).
+    /// Snapshot destination beside the configuration. Defaults to .diplodocus/documentation.sqlite or .diplodocus/released-documentation.sqlite with --releases.
     #[arg(long, value_name = "PATH")]
     pub(super) output: Option<PathBuf>,
     /// Re-extract changed inputs and emit a JSON line after each published snapshot.
@@ -247,7 +290,9 @@ mod tests {
                 Command::Extract(args) => assert!(args.no_cache),
                 Command::Build(args) => assert!(args.no_cache),
                 Command::Serve(args) => assert!(args.no_cache),
-                Command::Generate(_) | Command::Bundle { .. } => unreachable!(),
+                Command::Generate(_) | Command::Bundle { .. } | Command::Release { .. } => {
+                    unreachable!()
+                }
             }
         }
     }

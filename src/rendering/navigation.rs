@@ -161,6 +161,7 @@ pub(super) fn sections(html: &mut String, site: &Site<'_>, route: &str, class: &
         .workspace
         .packages
         .iter()
+        .filter(|(id, _)| site.current_package(id))
         .filter(|(_, package)| match site.presentation.primary_package {
             Some(_) => package.visibility == crate::configuration::PackageVisibility::Public,
             None => package.visibility != crate::configuration::PackageVisibility::Hidden,
@@ -183,7 +184,7 @@ pub(super) fn sections(html: &mut String, site: &Site<'_>, route: &str, class: &
         for (label, suffix) in [("Reference", "reference"), ("Articles", "vignettes")] {
             let path = format!("{}/{suffix}/index.html", site.package_root(id));
             if site.pages.contains_key(&path)
-                && (suffix != "vignettes" || !site.articles.is_empty())
+                && (suffix != "vignettes" || !site.articles_for(id).is_empty())
             {
                 section_link(
                     html,
@@ -214,7 +215,9 @@ pub(super) fn sections(html: &mut String, site: &Site<'_>, route: &str, class: &
             route,
             &site.package_overview(id),
             package_label(site, package),
-            owner == Some(id.as_str()),
+            owner.is_some_and(|owner| {
+                site.workspace.logical_package(owner) == site.workspace.logical_package(id)
+            }),
         );
     }
     if grouped {
@@ -226,6 +229,24 @@ pub(super) fn sections(html: &mut String, site: &Site<'_>, route: &str, class: &
         return;
     }
     html.push_str("</ul></nav>");
+}
+
+pub(super) fn release_switcher(html: &mut String, site: &Site<'_>, route: &str, owner: &str) {
+    let Some(release) = site.workspace.package_releases.get(owner) else {
+        return;
+    };
+    write!(html, "<details class=\"package-releases\"><summary>Version {}</summary><nav aria-label=\"Package versions\"><ul>", escape(&release.version)).unwrap();
+    for (version, path, active) in site.release_choices(route, owner) {
+        let current = if active { " aria-current=\"page\"" } else { "" };
+        write!(
+            html,
+            "<li><a href=\"{}\"{current}>{}</a></li>",
+            escape(&site.url(route, &path)),
+            escape(version)
+        )
+        .unwrap();
+    }
+    html.push_str("</ul></nav></details>");
 }
 
 fn section_link(
@@ -251,9 +272,10 @@ fn package_label<'a>(site: &Site<'_>, package: &'a Package) -> &'a str {
     let unique_ecosystem = site
         .workspace
         .packages
-        .values()
-        .filter(|other| {
-            other.visibility != crate::configuration::PackageVisibility::Hidden
+        .iter()
+        .filter(|(id, other)| {
+            site.current_package(id)
+                && other.visibility != crate::configuration::PackageVisibility::Hidden
                 && other.ecosystem == package.ecosystem
         })
         .count()

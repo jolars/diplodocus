@@ -32,6 +32,7 @@ pub use fragments::{
 pub(crate) use html::{PreviewPage, render_preview_page, render_reported, render_with_image_cache};
 pub use html::{render_fragments, render_site};
 pub(crate) use images::ImageCache;
+pub(crate) use publish::is_generated_site;
 pub use publish::{RenderedFile, RenderedSite};
 
 pub(crate) const NOT_FOUND_PATH: &str = "404.html";

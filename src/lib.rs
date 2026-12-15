@@ -18,6 +18,7 @@ pub mod incremental;
 pub mod ir;
 pub mod paths;
 pub mod provenance;
+mod releases;
 pub mod rendering;
 pub mod reporting;
 pub mod site;

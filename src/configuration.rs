@@ -973,9 +973,26 @@ pub struct PackageConfiguration {
     /// An empty list disables API extraction for this package. Targets are never
     /// inferred from the ecosystem or files.
     pub targets: Vec<ExtractionTargetConfiguration>,
+    /// Sources and environment for confirmed releases of this package.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub releases: Option<ReleaseConfiguration>,
     // The workspace resolves these relative to the package into its collection list.
     #[serde(default, skip_serializing)]
     content: Vec<ContentDeclaration>,
+}
+
+/// Release tag selection and preparation for a package.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct ReleaseConfiguration {
+    /// A Git tag template with one `{version}` placeholder.
+    pub tag: String,
+    /// Command prefix for the extraction worker, relative to the project for explicit paths.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runner: Vec<String>,
+    /// Additional project files that define the runner's behavior.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runner_inputs: Vec<PathBuf>,
 }
 
 /// Documentation preparation for an R package, shared by its targets.
@@ -1898,6 +1915,7 @@ pub(crate) fn resolve_configuration(
                     kind: Default::default(),
                     visibility: Default::default(),
                     content: Vec::new(),
+                    releases: None,
                     targets: vec![ExtractionTargetConfiguration {
                         id: "api".into(),
                         extractor: "r".into(),

@@ -1,8 +1,7 @@
 //! Verify that native guide results reproduce the published document.
 
 use super::*;
-use crate::configuration::{ContentConfiguration, ExecutionConfiguration};
-use crate::documents::{guide_examples, includes, prepare_collection_document_with_resources};
+use crate::documents::guide_examples;
 
 pub(super) fn validate(
     snapshot: &Snapshot,
@@ -46,37 +45,14 @@ pub(super) fn validate(
         let resolved = documents
             .get(&DocumentIdentity::Page { page: id.clone() })
             .ok_or(SnapshotError::Invalid("missing resolved guide"))?;
-        let configuration = ContentConfiguration {
-            id: collection_id.clone(),
-            owner: match &collection.owner {
-                ContentOwner::Project => "project".into(),
-                ContentOwner::Package { package } => package.clone(),
-            },
-            repository: collection.repository.clone(),
-            path: ".".into(),
-            generate: None,
-            mount: collection.mount.clone(),
-            format: collection.format,
-            navigation: collection.navigation,
-            incremental: Default::default(),
-            execution: ExecutionConfiguration {
-                mode: collection.execution.mode,
-                engine: collection.execution.engine,
-                kernel: collection.execution.kernel.clone(),
-                julia_project: collection
-                    .execution
-                    .julia_project
-                    .as_ref()
-                    .map(|path| path.as_str().into()),
-                declared_environment_inputs: Vec::new(),
-            },
-        };
-        let prepared =
-            prepare_collection_document_with_resources(raw, &configuration, &|target, span| {
-                includes::resource_target(target, span, source, &resolved.source_ranges)
-                    .unwrap_or_else(|| target.to_owned())
-            })
-            .map_err(|_| SnapshotError::Invalid("guide execution configuration"))?;
+        let prepared = guide_examples::prepare_retained(
+            raw,
+            collection_id,
+            collection,
+            source,
+            &resolved.source_ranges,
+        )
+        .map_err(|_| SnapshotError::Invalid("guide execution configuration"))?;
         require(
             !prepared
                 .parsed
@@ -93,6 +69,17 @@ pub(super) fn validate(
                 .is_none_or(|(_, results)| results.iter().any(|result| result.package == id))
         })
         .map_err(|_| SnapshotError::Invalid("invalid guide execution selection"))?;
+        if guide_examples::needs_composition(workspace, &plan) {
+            require(
+                records.is_empty(),
+                "unexpected deferred guide execution evidence",
+            )?;
+            require(
+                prepared.parsed.document == page.document.document,
+                "deferred guide document",
+            )?;
+            continue;
+        }
         if plan.is_empty() {
             require(records.is_empty(), "unexpected guide execution evidence")?;
             if qmd.is_some() {

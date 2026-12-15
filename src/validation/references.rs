@@ -14,8 +14,11 @@ pub fn resolve_item(
     owner: Option<&str>,
     target: &str,
 ) -> Result<ItemReference, DiagnosticCode> {
-    if let Some((package, name)) = target.split_once("::")
-        && !package.contains(['(', '{', '['])
+    if let Some((qualifier, name)) = target.split_once("::")
+        && !qualifier.contains(['(', '{', '['])
+        && let package = owner
+            .filter(|owner| workspace.logical_package(owner) == qualifier)
+            .unwrap_or_else(|| workspace.package_instance(qualifier))
         && workspace.packages.contains_key(package)
     {
         match in_package(workspace, package, name) {
@@ -38,6 +41,15 @@ pub fn resolve_item(
     }
     let mut found = None;
     for package in workspace.packages.keys() {
+        if owner.is_some_and(|owner| {
+            workspace.logical_package(owner) == workspace.logical_package(package)
+        }) || workspace
+            .package_releases
+            .get(package)
+            .is_some_and(|release| !release.latest)
+        {
+            continue;
+        }
         match in_package(workspace, package, target) {
             Ok(item) if found.is_none() => found = Some(item),
             Ok(_) | Err(DiagnosticCode::AmbiguousItemReference) => {
@@ -121,21 +133,34 @@ pub(crate) fn resolve_rd_help(
     }
     let matches_package = |id: &str, package: &crate::ir::Package| {
         package.ecosystem == "r" && qualifier.is_none_or(|name| {
-            id == name || matches!(&package.metadata, Some(PackageMetadata::R(metadata)) if metadata.description.name == name)
+            workspace.logical_package(id) == name || id == name || matches!(&package.metadata, Some(PackageMetadata::R(metadata)) if metadata.description.name == name)
         })
     };
-    if qualifier.is_none()
-        && let Some(owner) = owner
+    if let Some(owner) = owner
+        && (qualifier.is_none()
+            || (workspace.package_releases.contains_key(owner)
+                && matches_package(owner, &workspace.packages[owner])))
     {
         match in_package(workspace, owner, topic) {
             Ok(item) => return Ok(ReferenceTarget::Item { item }),
-            Err(DiagnosticCode::UnresolvedItemReference) => {}
+            Err(DiagnosticCode::UnresolvedItemReference) if qualifier.is_none() => {}
             Err(code) => return Err(code),
         }
     }
     let mut found = None;
     let mut workspace_package = false;
     for (id, package) in &workspace.packages {
+        if qualifier.is_none()
+            && owner.is_some_and(|owner| {
+                workspace.logical_package(owner) == workspace.logical_package(id)
+            })
+            || workspace
+                .package_releases
+                .get(id)
+                .is_some_and(|release| !release.latest)
+        {
+            continue;
+        }
         if !matches_package(id, package) {
             continue;
         }

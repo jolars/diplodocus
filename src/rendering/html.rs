@@ -295,7 +295,15 @@ pub(crate) fn render_with_image_cache(
     reporting: &Reporting,
     image_cache: Option<&mut super::images::ImageCache>,
 ) -> Result<RenderedSite, SiteError> {
-    let mut progress = reporting.stage("Rendering pages", Some(site.pages.len()));
+    let page_count = if standalone {
+        site.pages.len()
+    } else {
+        site.pages
+            .keys()
+            .filter(|route| site.exports_fragment(route))
+            .count()
+    };
+    let mut progress = reporting.stage("Rendering pages", Some(page_count));
     let mut files = BTreeMap::new();
     let images = super::images::Images::new(image_cache.as_deref());
     let mut tab_icons = BTreeSet::new();
@@ -323,6 +331,9 @@ pub(crate) fn render_with_image_cache(
         highlighter: &highlighter,
     };
     for (route, page) in &site.pages {
+        if !standalone && !site.exports_fragment(route) {
+            continue;
+        }
         progress.item(route);
         let mut page_icons = BTreeSet::new();
         let rendered = context.render(route, page, &mut page_icons, &mut search)?;
@@ -545,7 +556,7 @@ pub(crate) fn render_with_image_cache(
     }
     assets.finish();
     Ok(RenderedSite {
-        page_count: site.pages.len(),
+        page_count,
         preview_icons,
         files,
         local_not_found,
@@ -794,6 +805,9 @@ impl PageRenderer<'_, '_> {
         } else if package_overview {
             html.push_str("<div class=\"package-overview\">");
         }
+        if standalone && let Some(owner) = page.owner.as_deref() {
+            super::navigation::release_switcher(&mut html, site, route, owner);
+        }
         let content_start = html.len();
         let julia_method = page.item.filter(|item| {
             item.kind == ItemKind::Method
@@ -841,9 +855,8 @@ impl PageRenderer<'_, '_> {
                 html,
                 "<p class=\"package\">{}{}{}</p>",
                 escape(&package.name),
-                package
-                    .version
-                    .as_ref()
+                site.workspace
+                    .package_version(owner)
                     .map(|v| format!(" · {}", escape(v)))
                     .unwrap_or_default(),
                 if julia_method.is_some() {
@@ -1112,9 +1125,12 @@ impl PageRenderer<'_, '_> {
         }
         html.push_str(&renderer.python_members()?);
         html.push_str(&renderer.api_members()?);
-        if site.generated_articles_index(route) {
+        let articles_index = site.generated_articles_index(route);
+        if articles_index {
             html.push_str("<ul>");
-            for (destination, title) in &site.articles {
+            for (destination, title) in
+                site.articles_for(page.owner.as_deref().expect("article index has an owner"))
+            {
                 write!(
                     html,
                     "<li><a href=\"{}\">{}</a></li>",
@@ -1173,13 +1189,22 @@ impl PageRenderer<'_, '_> {
             && page.item.is_none()
             && page.concept.is_none()
             && !page.reference_index
+            && !articles_index
             && home.is_none()
         {
             html.push_str("<ul>");
             for (path, candidate) in &site.pages {
                 if candidate.visible
-                    && path != route
-                    && (page.owner.is_none() || candidate.owner == page.owner)
+                    && path != site.canonical_route(route)
+                    && !site.release_aliases.contains_key(path)
+                    && if page.owner.is_none() && route == "index.html" {
+                        candidate
+                            .owner
+                            .as_deref()
+                            .is_none_or(|id| site.current_package(id))
+                    } else {
+                        page.owner.is_none() || candidate.owner == page.owner
+                    }
                 {
                     write!(
                         html,
@@ -1226,7 +1251,14 @@ impl PageRenderer<'_, '_> {
                     .rendered(renderer.headings),
             );
         }
-        if page.visible {
+        if page.visible
+            && !site.release_aliases.contains_key(route)
+            && (!standalone
+                || page
+                    .owner
+                    .as_deref()
+                    .is_none_or(|id| site.current_package(id)))
+        {
             let package = page.owner.as_ref().map(|id| &site.workspace.packages[id]);
             let mut search_text = page
                 .document

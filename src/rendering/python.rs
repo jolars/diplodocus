@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::ir::*;
 use crate::validation::{DocumentIdentity, ResolvedDocument};
 
+#[derive(Clone)]
 pub(crate) struct PythonClass<'a> {
     pub bases: Vec<SignatureExpression>,
     pub constructors: Vec<Signature>,
@@ -12,6 +13,7 @@ pub(crate) struct PythonClass<'a> {
     pub members: Vec<PythonMember<'a>>,
 }
 
+#[derive(Clone)]
 pub(crate) struct PythonMember<'a> {
     pub reference: ItemReference,
     pub item: &'a Item,

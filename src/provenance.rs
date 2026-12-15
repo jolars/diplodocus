@@ -25,6 +25,25 @@ use crate::paths::{
 };
 
 mod fingerprints;
+pub(crate) const GIT_REPOSITORY_ENV: &[&str] = &[
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_GRAFT_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_PREFIX",
+    "GIT_SHALLOW_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_CONFIG",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
+];
+
 mod observations;
 
 pub use fingerprints::fingerprint_bytes;
@@ -288,6 +307,7 @@ pub fn collect_static_provenance(
             Repository {
                 canonical_url: declaration.url.clone(),
                 source_link_template: declaration.source_link_template.clone(),
+                source_path_prefix: None,
                 revision: observation
                     .declared
                     .clone()

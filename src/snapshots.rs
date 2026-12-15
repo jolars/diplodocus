@@ -13,6 +13,7 @@ use crate::validation::{ContentAsset, ResolvedDocument, ResolvedWorkspace};
 
 mod canonical;
 mod outputs;
+pub(crate) use outputs::StoredPage;
 mod storage;
 mod validation;
 
@@ -37,6 +38,7 @@ pub const RECORD_ENCODING_VERSION: u32 = 1;
 #[derive(Debug)]
 pub struct Snapshot {
     bundle: bool,
+    pub(crate) capture_paths: Option<crate::releases::CapturePaths>,
     workspace: Workspace,
     presentation: PresentationDefaults,
     pub(crate) package_mounts: BTreeMap<String, String>,
@@ -98,8 +100,13 @@ impl Snapshot {
         resolved.revalidate()?;
         let mut workspace = sources.workspace().clone();
         workspace.diagnostics = resolved.diagnostics().clone();
+        let capture_paths = crate::releases::CapturePaths::observe(sources, resolved)?;
+        if let Some(paths) = &capture_paths {
+            paths.set_source_prefixes(&mut workspace)?;
+        }
         let mut snapshot = Self {
             bundle,
+            capture_paths,
             workspace,
             presentation: resolved.presentation.clone(),
             package_mounts: sources.bundles.mounts.clone(),
@@ -113,7 +120,7 @@ impl Snapshot {
             documents: resolved.records().to_vec(),
             assets: resolved.assets().clone(),
             producer: env!("CARGO_PKG_VERSION").into(),
-            executions: BTreeMap::new(),
+            executions: sources.bundles.executions.clone(),
             validated_outputs: BTreeMap::new(),
         };
         snapshot.validated_outputs = snapshot.validate()?;
@@ -128,7 +135,23 @@ impl Snapshot {
     }
 
     pub(crate) fn load_bundle(path: &Path) -> Result<Self, SnapshotError> {
-        storage::load_kind(path, true)
+        let snapshot = storage::load_kind(path, true)?;
+        if snapshot.workspace.release_capture {
+            return Err(SnapshotError::Invalid("expected a package API bundle"));
+        }
+        Ok(snapshot)
+    }
+
+    pub(crate) fn load_release(path: &Path) -> Result<Self, SnapshotError> {
+        let snapshot = storage::load(path)?;
+        if !snapshot.workspace.release_capture {
+            return Err(SnapshotError::Invalid("expected a package release capture"));
+        }
+        Ok(snapshot)
+    }
+
+    pub(crate) fn stored_executions(&self) -> &BTreeMap<String, StoredPage> {
+        &self.executions
     }
 
     /// Portable semantic records; no runtime checkout paths are stored.
@@ -181,7 +204,13 @@ impl Snapshot {
     }
     /// Load and validate a standalone database using a read-only connection.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, SnapshotError> {
-        storage::load(path.as_ref())
+        let snapshot = storage::load(path.as_ref())?;
+        if snapshot.workspace.release_capture {
+            return Err(SnapshotError::Invalid(
+                "release capture requires composition before generation",
+            ));
+        }
+        Ok(snapshot)
     }
     /// Atomically replace a snapshot with a completed, closed database.
     ///
@@ -195,8 +224,16 @@ impl Snapshot {
     }
 
     pub(crate) fn publish_verified(&self, path: &Path) -> Result<Self, SnapshotError> {
+        self.publish_checked(path, || Ok(()))
+    }
+
+    pub(crate) fn publish_checked<T>(
+        &self,
+        path: &Path,
+        before_replace: impl FnOnce() -> std::io::Result<T>,
+    ) -> Result<Self, SnapshotError> {
         self.validate()?;
-        storage::publish(self, path)
+        storage::publish(self, path, before_replace)
     }
     /// Canonical readable records and asset bytes, independent of SQLite layout.
     ///

@@ -209,3 +209,8 @@ requires the completed snapshot produced by that workspace.
 A completed workspace snapshot records custom package roots in the optional
 `package-mounts` map on its presentation record. Mounted snapshots require a
 reader that supports this field.
+
+Release builds store a `package_releases` map on the workspace record, keyed by
+workspace package instance. Each entry identifies the logical package, version,
+tag, and source commit, and marks the release that supplies unversioned URLs.
+A reader needs release support to open these snapshots.

@@ -120,6 +120,12 @@ fn collect(
                     });
                 }
             }
+            Block::ApiDocumentation { identifier, .. } if !quoted && identifier == title => {
+                found.push(ReferenceTarget::Page {
+                    page: page.into(),
+                    fragment: Some(identifier.clone()),
+                });
+            }
             Block::Container { blocks, .. }
             | Block::Callout { blocks, .. }
             | Block::BlockQuote { blocks, .. }

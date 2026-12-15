@@ -3,10 +3,12 @@
 use crate::ir::{Item, ItemReference, RustImplementation};
 use crate::validation::ResolvedDocument;
 
+#[derive(Clone)]
 pub(crate) struct ApiPage<'a> {
     pub sections: Vec<ApiSection<'a>>,
 }
 
+#[derive(Clone)]
 pub(crate) struct ApiSection<'a> {
     pub title: String,
     pub anchor: String,
@@ -15,6 +17,7 @@ pub(crate) struct ApiSection<'a> {
     pub members: Vec<ApiMember<'a>>,
 }
 
+#[derive(Clone)]
 pub(crate) struct ApiMember<'a> {
     pub reference: ItemReference,
     pub item: &'a Item,

@@ -210,6 +210,10 @@ impl ConsoleReporter {
 }
 
 impl Reporter for ConsoleReporter {
+    fn quiet(&self) -> bool {
+        self.quiet
+    }
+
     fn report(&self, event: Event<'_>) {
         let mut state = self.state.lock().expect("console reporting lock");
         match event {

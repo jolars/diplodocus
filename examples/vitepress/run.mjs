@@ -71,7 +71,10 @@ function pagePath(document) {
   const name = document.public_name ?? document.qualified_name;
   if (name && document.package) {
     const component = encodeURIComponent(name.replaceAll("::", "."));
-    return `${packageMounts[document.package] ?? document.package}/${component}.md`;
+    const mount = packageMounts[document.package] ?? document.package;
+    const version = document.release_version;
+    const directory = version ? `${mount}/versions/${version}` : mount;
+    return `${directory}/${component}.md`;
   }
   return document.path.replace(/\.html$/, ".md");
 }

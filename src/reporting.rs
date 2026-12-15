@@ -18,6 +18,11 @@ pub use timing::Phase;
 pub trait Reporter: Send + Sync {
     /// Observe one pipeline or command event.
     fn report(&self, event: Event<'_>);
+
+    /// Suppress routine terminal output from nested commands.
+    fn quiet(&self) -> bool {
+        false
+    }
 }
 
 /// A command, stage, diagnostic, or preview notification.
@@ -150,6 +155,10 @@ impl Default for Reporting {
 }
 
 impl Reporting {
+    pub(crate) fn quiet(&self) -> bool {
+        self.0.quiet()
+    }
+
     pub(crate) fn cache(&self, stage: &'static str, owner: &str, hit: bool, reason: Option<&str>) {
         self.emit(Event::Cache {
             stage,

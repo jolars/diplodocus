@@ -22,9 +22,7 @@ pub(super) fn render(
         .filter(|(route, page)| {
             page.visible
                 && !site
-                    .presentation
-                    .pages
-                    .get(*route)
+                    .presentation_metadata(route)
                     .is_some_and(PageMetadata::excludes_from_index)
         })
         .map(|(route, _)| site.canonical_urls[route].as_str())

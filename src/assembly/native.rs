@@ -204,6 +204,7 @@ async fn assemble(
             path == Path::new(crate::configuration::DEFAULT_WORKSPACE),
         )?
     };
+    crate::releases::expand(&mut configuration);
     let config_name = portable(Path::new(
         path.file_name()
             .and_then(|name| name.to_str())

@@ -172,6 +172,7 @@ async fn prepare_snapshot_inner(
     attempt: &mut AttemptState,
     publish_snapshot: bool,
 ) -> Result<(PathBuf, Snapshot), CommandError> {
+    crate::releases::verify_capture_start(&options.config)?;
     let mut sources = crate::assembly::assemble_for_extraction(
         &options.config,
         deadlines,
@@ -181,6 +182,7 @@ async fn prepare_snapshot_inner(
         false,
     )
     .await?;
+    let protect_snapshot = publish_snapshot || options.output.is_some();
     let output = options.output.unwrap_or_else(|| {
         sources
             .paths()
@@ -199,7 +201,7 @@ async fn prepare_snapshot_inner(
         let timing = reporting.phase(Phase::ReferenceResolution, None, None);
         let resolved = resolve_workspace(&sources)?;
         timing.finish();
-        if publish_snapshot {
+        if protect_snapshot {
             protect_sources(&sources, &resolved, &options.config, &output)?;
         }
         if let Some(site) = site_output {
@@ -268,7 +270,7 @@ async fn prepare_snapshot_inner(
             let timing = reporting.phase(Phase::ReferenceResolution, None, None);
             let resolved = resolve_executed_workspace(&executed)?;
             timing.finish();
-            if publish_snapshot {
+            if protect_snapshot {
                 protect_sources(executed.sources(), &resolved, &options.config, &output)?;
             }
             if let Some(site) = site_output {
@@ -277,7 +279,10 @@ async fn prepare_snapshot_inner(
             Ok::<_, CommandError>(resolved)
         })?;
         let snapshot = reporting.run("Preparing snapshot", || {
-            Snapshot::from_executed(&executed, &resolved)
+            let snapshot = Snapshot::from_executed(&executed, &resolved)?;
+            crate::releases::finish_capture(executed.sources(), &attempt.writes)
+                .map_err(crate::snapshots::SnapshotError::Io)?;
+            Ok::<_, crate::snapshots::SnapshotError>(snapshot)
         })?;
         executed.discard()?;
         snapshot
@@ -294,7 +299,10 @@ async fn prepare_snapshot_inner(
         }
         let resolved = resolve_workspace(&sources)?;
         reporting.run("Preparing snapshot", || {
-            Snapshot::from_sources(&sources, &resolved)
+            let snapshot = Snapshot::from_sources(&sources, &resolved)?;
+            crate::releases::finish_capture(&sources, &attempt.writes)
+                .map_err(crate::snapshots::SnapshotError::Io)?;
+            Ok::<_, crate::snapshots::SnapshotError>(snapshot)
         })?
     };
     Ok((output, snapshot))
@@ -331,6 +339,103 @@ pub(super) async fn build_attempt(
     )
 }
 
+pub(super) async fn release_attempt(
+    mut options: ExtractOptions,
+    site_output: Option<&Path>,
+    index: Option<PathBuf>,
+    reporting: &Reporting,
+) -> Result<(PathBuf, Option<usize>), CommandError> {
+    let index = crate::releases::index_path(&options.config, index);
+    if site_output.is_none() && options.output.is_none() {
+        options.output = Some(
+            options
+                .config
+                .with_file_name(".diplodocus")
+                .join("released-documentation.sqlite"),
+        );
+    }
+    let destination = site_output
+        .or(options.output.as_deref())
+        .expect("release output");
+    reject_overlap(destination, &index)?;
+    reject_overlap(destination, &crate::releases::index_lock_path(&index))?;
+    let plan = reporting.run("Reading confirmed releases", || {
+        crate::releases::Plan::read(&options.config, index)
+    })?;
+    let destination = absolute(destination)?;
+    if plan.protects_checkout_input(&destination, site_output.is_some())? {
+        return Err(CommandError::InputOverlap);
+    }
+    for (input, entire_tree) in plan.protected_inputs(&destination) {
+        if input.starts_with(&destination) || (entire_tree && destination.starts_with(&input)) {
+            return Err(CommandError::InputOverlap);
+        }
+        match absolute(&input) {
+            Ok(input)
+                if input.starts_with(&destination)
+                    || (entire_tree && destination.starts_with(&input)) =>
+            {
+                return Err(CommandError::InputOverlap);
+            }
+            Ok(_) => {}
+            // The tagged tree supplies these files. A dangling development link
+            // has no additional physical target to protect.
+            Err(CommandError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let staging = crate::releases::tempdir()?;
+    let mut cancellation: ExecutionCancellation<'_> = Box::pin(super::watching::termination());
+    let imports = plan
+        .prepare(staging.path(), &mut cancellation, reporting)
+        .await?;
+    for input in imports
+        .values()
+        .flat_map(|import| import.protected_inputs())
+    {
+        if input.starts_with(&destination) {
+            return Err(CommandError::InputOverlap);
+        }
+    }
+    let (path, snapshot) = crate::releases::with_imports(
+        imports,
+        prepare_snapshot(
+            options,
+            site_output,
+            ExecutionDeadlines::default(),
+            cancellation,
+            reporting,
+            &mut AttemptState::default(),
+            false,
+        ),
+    )
+    .await?;
+    plan.verify()?;
+    if let Some(output) = site_output {
+        let rendered = render_site(
+            &snapshot,
+            super::GenerateTrust {
+                allow_components: true,
+                allow_site_scripts: true,
+            },
+            reporting,
+        )?;
+        let publication = reporting.phase(Phase::Publication, None, None);
+        rendered.publish_checked(output, reporting, &Default::default(), || {
+            plan.lock_publication()
+        })?;
+        publication.finish();
+        Ok((output.into(), Some(rendered.page_count())))
+    } else {
+        reporting.run_phase(Phase::Publication, "Publishing release snapshot", || {
+            snapshot
+                .publish_checked(&path, || plan.lock_publication())
+                .map(drop)
+        })?;
+        Ok((path, None))
+    }
+}
+
 pub(super) fn generate_attempt(
     input: &Path,
     output: &Path,
@@ -354,6 +459,18 @@ fn render_snapshot(
     trust: super::GenerateTrust,
     reporting: &Reporting,
 ) -> Result<RenderedSite, CommandError> {
+    let rendered = render_site(snapshot, trust, reporting)?;
+    let publication = reporting.phase(Phase::Publication, None, None);
+    rendered.publish_reported(output, reporting)?;
+    publication.finish();
+    Ok(rendered)
+}
+
+fn render_site(
+    snapshot: &Snapshot,
+    trust: super::GenerateTrust,
+    reporting: &Reporting,
+) -> Result<RenderedSite, CommandError> {
     let site = reporting
         .run_phase(Phase::SitePreparation, "Preparing site", || {
             Site::new(snapshot)
@@ -363,9 +480,6 @@ fn render_snapshot(
     let rendering = reporting.phase(Phase::Rendering, None, None);
     let rendered = crate::rendering::render_reported(&site, true, reporting)?;
     rendering.finish();
-    let publication = reporting.phase(Phase::Publication, None, None);
-    rendered.publish_reported(output, reporting)?;
-    publication.finish();
     Ok(rendered)
 }
 
@@ -492,7 +606,13 @@ fn protect_sources(
 
 fn protect_caches(configuration_directory: &Path, destination: &Path) -> Result<(), CommandError> {
     // Compare reserved locations without inspecting disabled cache storage.
-    for kind in ["execution", "rust", "incremental", "package-bundles"] {
+    for kind in [
+        "execution",
+        "rust",
+        "incremental",
+        "package-bundles",
+        "releases",
+    ] {
         let cache = configuration_directory.join(".diplodocus/cache").join(kind);
         if destination.starts_with(&cache) || cache.starts_with(destination) {
             return Err(CommandError::InputOverlap);

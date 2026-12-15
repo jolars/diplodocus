@@ -11,10 +11,9 @@ pub(super) fn validate(workspace: &Workspace) -> Vec<Diagnostic> {
                 return None;
             };
             let constraint = relationship.version_constraint.as_deref()?;
+            let version = workspace.package_version(package);
             let package = workspace.packages.get(package)?;
-            let result = package
-                .version
-                .as_deref()
+            let result = version
                 .and_then(|version| matches_constraint(&package.ecosystem, version, constraint));
             let (code, severity, message) = match result {
                 Some(true) => return None,
@@ -24,7 +23,7 @@ pub(super) fn validate(workspace: &Workspace) -> Vec<Diagnostic> {
                     format!(
                         "Package `{}` version `{}` does not satisfy `{constraint}`.",
                         package.name,
-                        package.version.as_deref().unwrap()
+                        version.unwrap()
                     ),
                 ),
                 None => (

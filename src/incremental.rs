@@ -478,6 +478,10 @@ pub(crate) struct Manifest {
     excludes: Vec<PathBuf>,
     inputs: BTreeMap<PathBuf, Input>,
     environment: BTreeMap<String, Option<Fingerprint>>,
+    // Imported releases are already validated and immutable for this assembly.
+    // Their identities participate in cache keys without rewalking a checkout.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    release_dependencies: BTreeMap<String, String>,
 }
 
 impl Manifest {
@@ -552,11 +556,31 @@ impl Manifest {
             excludes: spec.excludes.clone(),
             inputs,
             environment,
+            release_dependencies: BTreeMap::new(),
         })
     }
 
+    fn with_release_dependencies(mut self, visited: &BTreeSet<String>) -> Self {
+        self.release_dependencies
+            .extend(visited.iter().filter_map(|id| {
+                let fingerprint =
+                    crate::releases::with_import(id, |import| import.fingerprint.clone())?;
+                Some((id.clone(), fingerprint))
+            }));
+        self
+    }
+
+    fn matches_inventory(&self, current: &Self) -> bool {
+        self.selection == current.selection
+            && self.roots == current.roots
+            && self.excludes == current.excludes
+            && self.inputs == current.inputs
+            && self.environment == current.environment
+    }
+
     pub(crate) fn verify(&self) -> bool {
-        self.current().is_ok_and(|current| *current == *self)
+        self.current()
+            .is_ok_and(|current| self.matches_inventory(&current))
     }
 
     pub(crate) fn verify_input(
@@ -568,7 +592,7 @@ impl Manifest {
         let current = self.current().map_err(|error| {
             AssemblyError::inputs_changed(check, format!("could not recapture inputs: {error}"))
         })?;
-        if *current == *self {
+        if self.matches_inventory(&current) {
             return Ok(());
         }
         for (path, expected) in &self.inputs {
@@ -978,25 +1002,33 @@ fn supplemental_paths(
         dependencies.extend(inferred_dependencies(configuration, paths, index));
     }
     for id in dependencies {
-        let index = configuration
-            .packages
-            .iter()
-            .position(|p| p.id == id)
-            .ok_or_else(|| io::Error::other("unknown cache dependency"))?;
-        inputs.extend(package_roots(
-            &configuration.packages[index],
-            &paths.packages[index],
-        ));
-        supplemental_paths(
-            configuration,
-            paths,
-            &configuration.packages[index],
-            visited,
-            inputs,
-            env,
-        )?;
+        supplemental_dependency(configuration, paths, &id, visited, inputs, env)?;
     }
     Ok(())
+}
+
+fn supplemental_dependency(
+    configuration: &WorkspaceConfiguration,
+    paths: &ResolvedWorkspacePaths,
+    id: &str,
+    visited: &mut BTreeSet<String>,
+    inputs: &mut Vec<PathBuf>,
+    env: &mut Vec<String>,
+) -> io::Result<()> {
+    if let Some(index) = configuration
+        .packages
+        .iter()
+        .position(|package| package.id == id)
+    {
+        let package = &configuration.packages[index];
+        inputs.extend(package_roots(package, &paths.packages[index]));
+        supplemental_paths(configuration, paths, package, visited, inputs, env)
+    } else if crate::releases::with_import(id, |_| ()).is_some() {
+        visited.insert(id.into());
+        Ok(())
+    } else {
+        Err(io::Error::other("unknown cache dependency"))
+    }
 }
 
 fn language_metadata(ecosystem: &str, path: &Path) -> Option<(String, BTreeSet<String>)> {
@@ -1133,15 +1165,19 @@ pub(crate) fn supplemental_manifest(
 ) -> io::Result<Manifest> {
     let mut inputs = Vec::new();
     let mut env = Vec::new();
+    let mut visited = BTreeSet::new();
     supplemental_paths(
         configuration,
         paths,
         package,
-        &mut BTreeSet::new(),
+        &mut visited,
         &mut inputs,
         &mut env,
     )?;
-    workspace_manifest(configuration, paths, &inputs, &env, &[])
+    Ok(
+        workspace_manifest(configuration, paths, &inputs, &env, &[])?
+            .with_release_dependencies(&visited),
+    )
 }
 
 fn workspace_manifest(
@@ -1297,11 +1333,12 @@ pub(crate) fn package_context(
     let package = &paths.packages[index];
     let mut inputs = package_roots(declaration, package);
     let mut env = vec!["PATH".into(), "LANG".into(), "LC_ALL".into(), "TZ".into()];
+    let mut visited = BTreeSet::new();
     supplemental_paths(
         configuration,
         paths,
         declaration,
-        &mut BTreeSet::new(),
+        &mut visited,
         &mut inputs,
         &mut env,
     )
@@ -1321,7 +1358,9 @@ pub(crate) fn package_context(
         })
         .map(|c| c.path.clone())
         .collect();
-    let manifest = workspace_manifest(configuration, paths, &inputs, &env, &excludes).ok()?;
+    let manifest = workspace_manifest(configuration, paths, &inputs, &env, &excludes)
+        .ok()?
+        .with_release_dependencies(&visited);
     Some((store, build, manifest))
 }
 
@@ -1349,17 +1388,13 @@ pub(crate) fn content_preparation_context(
             .map(|p| repository.path.join(p)),
     );
     let mut env = declaration.incremental.environment_variables.clone();
+    let mut visited = BTreeSet::new();
     for id in &declaration.incremental.depends_on {
-        let package_index = configuration.packages.iter().position(|p| &p.id == id)?;
-        inputs.extend(package_roots(
-            &configuration.packages[package_index],
-            &paths.packages[package_index],
-        ));
-        supplemental_paths(
+        supplemental_dependency(
             configuration,
             paths,
-            &configuration.packages[package_index],
-            &mut BTreeSet::new(),
+            id,
+            &mut visited,
             &mut inputs,
             &mut env,
         )
@@ -1368,7 +1403,9 @@ pub(crate) fn content_preparation_context(
     Some((
         Store::new(&paths.configuration_directory)?,
         BuildIdentity::observe().ok()?,
-        workspace_manifest(configuration, paths, &inputs, &env, &[]).ok()?,
+        workspace_manifest(configuration, paths, &inputs, &env, &[])
+            .ok()?
+            .with_release_dependencies(&visited),
     ))
 }
 
@@ -1421,6 +1458,7 @@ pub(crate) fn content_context(
 ) -> Option<(Store, String, Manifest)> {
     let (store, build, supplemental) = content_preparation_context(configuration, paths, index)?;
     let collection = &configuration.content[index];
+    let mut release_dependencies = supplemental.release_dependencies;
     let mut inputs = supplemental.roots;
     let mut env: Vec<_> = supplemental.environment.keys().cloned().collect();
     if let Some(package_index) = configuration
@@ -1431,12 +1469,11 @@ pub(crate) fn content_context(
         let (_, _, package) = package_context(configuration, paths, package_index)?;
         inputs.extend(package.roots);
         env.extend(package.environment.keys().cloned());
+        release_dependencies.extend(package.release_dependencies);
     }
-    Some((
-        store,
-        build,
-        workspace_manifest(configuration, paths, &inputs, &env, &[]).ok()?,
-    ))
+    let mut manifest = workspace_manifest(configuration, paths, &inputs, &env, &[]).ok()?;
+    manifest.release_dependencies = release_dependencies;
+    Some((store, build, manifest))
 }
 
 /// Preserve declared aliases for later verification while checking containment.

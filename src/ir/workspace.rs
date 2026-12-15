@@ -74,8 +74,56 @@ pub struct Workspace {
     pub relationships: Vec<PackageRelationship>,
     /// Unique diagnostics in the common model's deterministic order.
     pub diagnostics: BTreeSet<Diagnostic>,
+    /// Release instances keyed by their workspace package IDs.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub package_releases: BTreeMap<String, PackageRelease>,
+    /// Private extraction artifact awaiting composition into a complete site.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub release_capture: bool,
     /// Snapshot evidence in producer-defined source order.
     pub provenance: Vec<Provenance>,
+}
+
+/// Provenance and logical identity of a released package instance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PackageRelease {
+    /// Project configuration package ID.
+    pub package: String,
+    /// Project configuration package slug.
+    pub slug: String,
+    /// Declared source repository shared by releases of this package.
+    pub repository: String,
+    /// Version spelling taken from the confirmed tag.
+    pub version: String,
+    /// Confirmed Git tag.
+    pub tag: String,
+    /// Full commit of the tagged source.
+    pub revision: String,
+    /// Whether this release supplies the unversioned package routes.
+    pub latest: bool,
+}
+
+impl Workspace {
+    pub(crate) fn package_instance<'a>(&'a self, package: &'a str) -> &'a str {
+        self.package_releases
+            .iter()
+            .find(|(_, release)| release.latest && release.package == package)
+            .map_or(package, |(id, _)| id)
+    }
+
+    pub(crate) fn logical_package<'a>(&'a self, package: &'a str) -> &'a str {
+        self.package_releases
+            .get(package)
+            .map_or(package, |release| &release.package)
+    }
+
+    pub(crate) fn package_version(&self, id: &str) -> Option<&str> {
+        self.package_releases
+            .get(id)
+            .map(|release| release.version.as_str())
+            .or_else(|| self.packages.get(id)?.version.as_deref())
+    }
 }
 
 /// Portable repository identity and observed revision information.
@@ -86,6 +134,9 @@ pub struct Repository {
     pub canonical_url: Option<String>,
     /// Forge-specific source-link template.
     pub source_link_template: Option<String>,
+    /// Path within the public Git repository for a scoped release checkout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_path_prefix: Option<DiagnosticPath>,
     /// Declared or observed revision when available.
     pub revision: Option<String>,
     /// Observed working-tree state; `None` means unknown.

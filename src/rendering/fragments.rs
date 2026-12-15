@@ -29,6 +29,9 @@ pub struct FragmentDocument {
     pub package: Option<String>,
     /// Extracted version of the owning package.
     pub package_version: Option<String>,
+    /// Confirmed release version, when the owning package is versioned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_version: Option<String>,
     /// Defining qualified API name, when this page documents an API item.
     pub qualified_name: Option<String>,
     /// Preferred public qualified name, independent of the presentation title.
@@ -69,6 +72,9 @@ pub struct FragmentInventoryDocument {
     pub package: Option<String>,
     /// Extracted version of the owning package.
     pub package_version: Option<String>,
+    /// Confirmed release version, when the owning package is versioned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_version: Option<String>,
     /// Defining qualified API name, when this page documents an API item.
     pub qualified_name: Option<String>,
     /// Preferred public qualified name, independent of the presentation title.
@@ -97,11 +103,19 @@ impl FragmentInventoryDocument {
             markdown_path,
             url: site.url("index.html", route),
             title: page.title.clone(),
-            package: page.owner.clone(),
+            package: page
+                .owner
+                .as_ref()
+                .map(|id| site.workspace.logical_package(id).to_owned()),
             package_version: page
                 .owner
                 .as_ref()
                 .and_then(|id| site.workspace.packages[id].version.clone()),
+            release_version: page
+                .owner
+                .as_ref()
+                .and_then(|id| site.workspace.package_releases.get(id))
+                .map(|release| release.version.clone()),
             qualified_name: page.item.map(|item| item.qualified_name.clone()),
             public_name: page.public_name.clone(),
             visible: page.visible,
@@ -117,6 +131,7 @@ impl FragmentInventoryDocument {
             title: self.title,
             package: self.package,
             package_version: self.package_version,
+            release_version: self.release_version,
             qualified_name: self.qualified_name,
             public_name: self.public_name,
             visible: self.visible,
@@ -134,6 +149,7 @@ pub fn fragment_inventory(site: &Site<'_>) -> Result<FragmentInventory, SiteErro
     let documents = site
         .pages
         .iter()
+        .filter(|(route, _)| site.exports_fragment(route))
         .map(|(route, page)| {
             Ok(FragmentInventoryDocument::new(
                 site,

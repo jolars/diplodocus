@@ -240,14 +240,23 @@ fn explicit(
     Ok(entries)
 }
 
-fn select(workspace: &Workspace, options: &Options) -> Result<Vec<Entry>, &'static str> {
+fn select(
+    workspace: &Workspace,
+    owner: &ContentOwner,
+    options: &Options,
+) -> Result<Vec<Entry>, &'static str> {
     if options.modules.is_empty() {
         return Err("`@autodocs` requires `Modules = [Module, ...]`.");
     }
     let mut selected = Vec::new();
     for module in &options.modules {
-        let packages: Vec<_> = workspace.packages.iter().filter(|(_, package)| {
-            package.items.values().any(|item| matches!(&item.language_data,
+        let packages: Vec<_> = workspace.packages.iter().filter(|(id, package)| {
+            let preferred = match owner {
+                ContentOwner::Package { package: owner }
+                    if workspace.logical_package(id) == workspace.logical_package(owner) => *id == owner,
+                _ => workspace.package_releases.get(*id).is_none_or(|release| release.latest),
+            };
+            preferred && package.items.values().any(|item| matches!(&item.language_data,
                 Some(ItemLanguageData::Julia(data)) if data.defining_module == *module
                     || matches!(data.declaration, JuliaDeclaration::Module { .. }) && item.qualified_name == *module))
         }).collect();
@@ -332,7 +341,12 @@ fn select(workspace: &Workspace, options: &Options) -> Result<Vec<Entry>, &'stat
 pub(super) fn assemble(
     workspace: &mut Workspace,
     prepared: &BTreeMap<String, super::PreparedPage>,
+    imported: &BTreeMap<crate::validation::DocumentIdentity, crate::validation::ResolvedDocument>,
 ) {
+    // Julia selectors need the composed workspace to resolve sibling packages.
+    if workspace.release_capture {
+        return;
+    }
     let pages: Vec<_> = workspace
         .pages
         .iter()
@@ -340,12 +354,30 @@ pub(super) fn assemble(
             let PageKind::Authored { collection } = &page.kind else {
                 return None;
             };
-            (workspace.content_collections[collection].format == AuthoredFormat::Documenter)
-                .then(|| (id.clone(), collection.clone()))
+            if workspace.content_collections[collection].format != AuthoredFormat::Documenter {
+                return None;
+            }
+            let local = prepared.get(id);
+            let release_owned = matches!(&page.owner, ContentOwner::Package { package }
+            if workspace.package_releases.contains_key(package));
+            let relative = match local {
+                Some(page) => &page.relative,
+                None if release_owned => imported
+                    .get(&crate::validation::DocumentIdentity::Page { page: id.clone() })?
+                    .collection_path
+                    .as_ref()?,
+                None => return None,
+            };
+            Some((
+                id.clone(),
+                collection.clone(),
+                relative.clone(),
+                release_owned,
+            ))
         })
         .collect();
     let mut catalog: BTreeMap<String, Vec<CatalogEntry>> = BTreeMap::new();
-    for (id, collection) in &pages {
+    for (id, collection, relative, _) in &pages {
         let mut page = workspace.pages.remove(id).unwrap();
         let location = page.document.source_location.clone().unwrap();
         rewrite(&mut page.document.document.blocks, &mut |block| {
@@ -364,7 +396,7 @@ pub(super) fn assemble(
             let result = match language.as_str() {
                 "@docs" => explicit(workspace, &page.owner, source).map(Some),
                 "@autodocs" => options(source)
-                    .and_then(|options| select(workspace, &options))
+                    .and_then(|options| select(workspace, &page.owner, &options))
                     .map(Some)
                     .map_err(str::to_owned),
                 _ => {
@@ -387,7 +419,7 @@ pub(super) fn assemble(
                                     .iter()
                                     .any(|reference| other.entry.selection.contains(reference))
                         }) {
-                            workspace.diagnostics.insert(error(&location, collection, &prepared[id].relative, *span, "An API item or its documentation may appear in only one `@docs` or `@autodocs` selection per collection."));
+                            workspace.diagnostics.insert(error(&location, collection, relative, *span, "An API item or its documentation may appear in only one `@docs` or `@autodocs` selection per collection."));
                             continue;
                         }
                         let digest = crate::provenance::fingerprint_bytes(
@@ -410,20 +442,16 @@ pub(super) fn assemble(
                 }
                 Ok(None) => None,
                 Err(message) => {
-                    workspace.diagnostics.insert(error(
-                        &location,
-                        collection,
-                        &prepared[id].relative,
-                        *span,
-                        &message,
-                    ));
+                    workspace
+                        .diagnostics
+                        .insert(error(&location, collection, relative, *span, &message));
                     None
                 }
             }
         });
         workspace.pages.insert(id.clone(), page);
     }
-    for (id, collection) in pages {
+    for (id, collection, _, release_owned) in pages {
         let mut page = workspace.pages.remove(&id).unwrap();
         let from = page.document.source_location.as_ref().unwrap();
         rewrite(&mut page.document.document.blocks, &mut |block| {
@@ -454,10 +482,14 @@ pub(super) fn assemble(
                             .pages
                             .get(&entry.page)
                             .map_or(from, |page| page.document.source_location.as_ref().unwrap());
-                        let target = format!(
-                            "{}#{anchor}",
-                            relative_link(from.path.as_str(), target.path.as_str())
-                        );
+                        let target = if release_owned {
+                            format!("@ref {anchor}")
+                        } else {
+                            format!(
+                                "{}#{anchor}",
+                                relative_link(from.path.as_str(), target.path.as_str())
+                            )
+                        };
                         ListItem {
                             checked: None,
                             blocks: vec![Block::Paragraph {

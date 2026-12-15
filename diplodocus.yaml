@@ -112,6 +112,8 @@ presentation:
       items:
         - text: "Troubleshooting"
           link: "docs/guide/diagnostics.md"
+        - text: "Package releases"
+          link: "docs/guide/releases.md"
         - text: "Portable snapshots"
           link: "docs/guide/snapshots.md"
         - text: "Browser components"

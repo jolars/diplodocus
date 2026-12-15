@@ -6,6 +6,7 @@ use crate::ir::Repository;
 fn fixture() -> Snapshot {
     Snapshot {
         bundle: false,
+        capture_paths: None,
         workspace: Workspace {
             name: "Canonical café".into(),
             repositories: BTreeMap::from([(
@@ -13,6 +14,7 @@ fn fixture() -> Snapshot {
                 Repository {
                     canonical_url: Some("https://example.org/docs".into()),
                     source_link_template: None,
+                    source_path_prefix: None,
                     revision: Some("v1".into()),
                     dirty: Some(false),
                     declared_input_fingerprint: None,

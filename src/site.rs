@@ -54,6 +54,7 @@ pub struct Site<'a> {
     pub(crate) preview: bool,
     pub(crate) workspace: &'a Workspace,
     package_mounts: &'a BTreeMap<String, String>,
+    page_overrides: BTreeMap<String, &'a crate::configuration::PageMetadata>,
     pub(crate) presentation: &'a PresentationDefaults,
     pub(crate) sidebar: Option<SidebarConfiguration>,
     pub(crate) logo: Option<&'a AssetReference>,
@@ -61,7 +62,7 @@ pub struct Site<'a> {
     pub(crate) header_logo: Option<&'a AssetReference>,
     pub(crate) header_logo_dark: Option<&'a AssetReference>,
     pub(crate) open_graph: Option<&'a AssetReference>,
-    pub(crate) articles: Vec<(String, String)>,
+    articles: BTreeMap<String, Vec<(String, String)>>,
     pub(crate) pages: BTreeMap<String, PageModel<'a>>,
     pub(crate) embedded_pages: BTreeMap<ItemReference, PageModel<'a>>,
     pub(crate) routes: BTreeMap<DocumentIdentity, String>,
@@ -70,6 +71,7 @@ pub struct Site<'a> {
     unpublished_guide_assets: BTreeSet<&'a str>,
     pub(crate) base_url: Option<url::Url>,
     pub(crate) canonical_urls: BTreeMap<String, String>,
+    pub(crate) release_aliases: BTreeMap<String, String>,
     pub(crate) redirects: BTreeMap<String, String>,
     pub(crate) fragment_aliases: BTreeMap<String, crate::rendering::anchors::PageAliases>,
     pub(crate) url_map: Option<UrlMap>,
@@ -90,6 +92,7 @@ struct SiteInputs<'a> {
     assets: &'a BTreeMap<String, ContentAsset>,
 }
 
+#[derive(Clone)]
 pub(crate) struct PageModel<'a> {
     pub title: String,
     pub anchor_prefix: Option<String>,
@@ -100,6 +103,7 @@ pub(crate) struct PageModel<'a> {
     pub mode: ExecutionMode,
     pub executed: Option<&'a ValidatedPage>,
     pub item: Option<&'a Item>,
+    item_id: Option<&'a str>,
     pub concept: Option<&'a Concept>,
     pub visible: bool,
     pub navigation: bool,
@@ -149,6 +153,7 @@ impl PageModel<'_> {
             mode: ExecutionMode::Never,
             executed: None,
             item: None,
+            item_id: None,
             concept: None,
             visible,
             navigation: true,
@@ -310,12 +315,13 @@ impl<'a> Site<'a> {
             presentation: inputs.presentation,
             sidebar: None,
             package_mounts: inputs.package_mounts,
+            page_overrides: BTreeMap::new(),
             logo: inputs.logo,
             logo_dark: inputs.logo_dark,
             header_logo: inputs.header_logo,
             header_logo_dark: inputs.header_logo_dark,
             open_graph: inputs.open_graph,
-            articles: Vec::new(),
+            articles: BTreeMap::new(),
             pages: BTreeMap::new(),
             embedded_pages: BTreeMap::new(),
             routes: BTreeMap::new(),
@@ -327,6 +333,7 @@ impl<'a> Site<'a> {
                 .site_base_url()
                 .map_err(|message| SiteError::CrawlerMetadata(message.into()))?,
             canonical_urls: BTreeMap::new(),
+            release_aliases: BTreeMap::new(),
             redirects: BTreeMap::new(),
             fragment_aliases: BTreeMap::new(),
             url_map: None,
@@ -574,6 +581,7 @@ impl<'a> Site<'a> {
                 model.document = item.documentation.as_ref();
                 model.resolved = records.get(&identity).copied();
                 model.item = Some(item);
+                model.item_id = Some(item_id);
                 model.public_name = Some(if package.ecosystem == "python" {
                     python_display_name(item, &private_modules).to_owned()
                 } else if let Some(data) = crate::rendering::rust::data(item) {
@@ -692,20 +700,16 @@ impl<'a> Site<'a> {
                     "primary-package must name a public R package: {id}"
                 )));
             }
-            site.articles = site.article_pages(id);
-            let articles_index = format!("{}/vignettes/index.html", site.package_root(id));
-            if !site.articles.is_empty() && !site.pages.contains_key(&articles_index) {
-                site.insert(
-                    articles_index,
-                    PageModel::empty("Articles".into(), Some(id.clone()), true),
-                )?;
-            }
             if site.presentation.home.is_none() && !site.pages.contains_key("index.html") {
                 let overview = format!("{}/index.html", site.package_root(id));
-                let page = site.pages.remove(&overview).ok_or(SiteError::Evidence)?;
-                site.insert("index.html".into(), page)?;
-                for route in site.routes.values_mut().filter(|route| **route == overview) {
-                    *route = "index.html".into();
+                if workspace.package_releases.contains_key(id) {
+                    site.add_release_alias("index.html".into(), overview)?;
+                } else {
+                    let page = site.pages.remove(&overview).ok_or(SiteError::Evidence)?;
+                    site.insert("index.html".into(), page)?;
+                    for route in site.routes.values_mut().filter(|route| **route == overview) {
+                        *route = "index.html".into();
+                    }
                 }
             }
         }
@@ -714,6 +718,50 @@ impl<'a> Site<'a> {
                 "index.html".into(),
                 PageModel::empty(site.title().to_owned(), None, true),
             )?;
+        }
+        let article_packages: Vec<_> = workspace
+            .packages
+            .iter()
+            .filter(|(id, package)| {
+                package.ecosystem == "r"
+                    && (workspace.package_releases.contains_key(*id)
+                        || site.presentation.primary_package.as_ref() == Some(*id))
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in article_packages {
+            let articles = site.article_pages(&id);
+            if articles.is_empty() {
+                continue;
+            }
+            let route = format!("{}/vignettes/index.html", site.package_root(&id));
+            if !site.pages.contains_key(&route) {
+                site.insert(
+                    route,
+                    PageModel::empty("Articles".into(), Some(id.clone()), true),
+                )?;
+            }
+            site.articles.insert(id, articles);
+        }
+        let aliases: Vec<_> = site
+            .pages
+            .iter()
+            .filter_map(|(route, page)| {
+                let id = page.owner.as_deref()?;
+                let release = workspace
+                    .package_releases
+                    .get(id)
+                    .filter(|release| release.latest)?;
+                let base = site.package_root(id);
+                let path = route.strip_prefix(&base)?.strip_prefix('/')?;
+                Some((
+                    format!("{}/{path}", site.package_latest_root(id, release)),
+                    route.clone(),
+                ))
+            })
+            .collect();
+        for (alias, route) in aliases {
+            site.add_release_alias(alias, route)?;
         }
         if let Some(home) = &site.presentation.home {
             for path in std::iter::once(&home.guide)
@@ -763,6 +811,17 @@ impl<'a> Site<'a> {
                 return Err(SiteError::Presentation(format!(
                     "presentation.pages[{route:?}].title must not be empty"
                 )));
+            }
+        }
+        site.page_overrides.extend(
+            site.presentation
+                .pages
+                .iter()
+                .map(|(route, metadata)| (route.clone(), metadata)),
+        );
+        for (alias, route) in &site.release_aliases {
+            if let Some(metadata) = site.presentation.pages.get(alias) {
+                site.page_overrides.entry(route.clone()).or_insert(metadata);
             }
         }
         site.assign_canonical_urls()?;
@@ -827,7 +886,97 @@ impl<'a> Site<'a> {
             }
             self.canonical_urls.insert(route.clone(), url.into());
         }
+        for (alias, route) in &self.release_aliases {
+            if let Some(url) = self.canonical_urls.get(route).cloned() {
+                self.canonical_urls.insert(alias.clone(), url);
+            }
+        }
         Ok(())
+    }
+
+    fn add_release_alias(&mut self, alias: String, route: String) -> Result<(), SiteError> {
+        let mut page = self.pages.get(&route).ok_or(SiteError::Evidence)?.clone();
+        page.navigation = false;
+        self.insert(alias.clone(), page)?;
+        self.release_aliases.insert(alias, route);
+        Ok(())
+    }
+
+    pub(crate) fn current_package(&self, id: &str) -> bool {
+        self.workspace
+            .package_releases
+            .get(id)
+            .is_none_or(|release| release.latest)
+    }
+
+    pub(crate) fn release_choices(&self, route: &str, owner: &str) -> Vec<(&str, String, bool)> {
+        let Some(current) = self.workspace.package_releases.get(owner) else {
+            return Vec::new();
+        };
+        let canonical = self
+            .release_aliases
+            .get(route)
+            .map_or(route, String::as_str);
+        let base = self.package_root(owner);
+        let relative = canonical.strip_prefix(&base);
+        let item = self.pages[canonical].item_id;
+        let local_s3_method = item.and_then(|id| {
+            let item = &self.workspace.packages[owner].items[id];
+            let Some(ItemLanguageData::R(data)) = &item.language_data else {
+                return None;
+            };
+            match &data.declaration {
+                RDeclaration::S3Method {
+                    generic: RGenericReference::Workspace { item: generic },
+                    class,
+                    ..
+                } if generic.package == owner => Some((&item.name, &generic.item, class)),
+                _ => None,
+            }
+        });
+        let mut choices: Vec<_> = self
+            .workspace
+            .package_releases
+            .iter()
+            .filter(|(_, release)| release.package == current.package)
+            .map(|(id, release)| {
+                let path = if let Some(item) = item {
+                    let target_item = local_s3_method.and_then(|(name, generic, class)| {
+                        SemanticIdentity::r_s3_method(
+                            name,
+                            &RGenericReference::Workspace {
+                                item: ItemReference {
+                                    package: id.clone(),
+                                    item: generic.clone(),
+                                },
+                            },
+                            class,
+                        )
+                        .ok()
+                    });
+                    self.routes
+                        .get(&DocumentIdentity::Item {
+                            item: ItemReference {
+                                package: id.clone(),
+                                item: target_item
+                                    .as_ref()
+                                    .map_or(item, SemanticIdentity::item_id)
+                                    .into(),
+                            },
+                        })
+                        .cloned()
+                } else {
+                    relative
+                        .map(|tail| format!("{}{tail}", self.package_root(id)))
+                        .filter(|candidate| self.pages.contains_key(candidate))
+                }
+                .unwrap_or_else(|| self.package_overview(id));
+                (release.version.as_str(), path, id == owner)
+            })
+            .collect();
+        let ecosystem = &self.workspace.packages[owner].ecosystem;
+        choices.sort_by(|(a, _, _), (b, _, _)| crate::releases::compare_versions(ecosystem, b, a));
+        choices
     }
 
     /// Map generated document and asset routes into an existing website.
@@ -842,7 +991,25 @@ impl<'a> Site<'a> {
         Ok(self)
     }
 
+    fn package_latest_root(&self, id: &str, release: &crate::ir::PackageRelease) -> String {
+        self.package_mounts
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| format!("packages/{}", release.slug))
+    }
+
+    pub(crate) fn exports_fragment(&self, route: &str) -> bool {
+        route == "index.html" || !self.release_aliases.contains_key(route)
+    }
+
     pub(crate) fn package_root(&self, id: &str) -> String {
+        if let Some(release) = self.workspace.package_releases.get(id) {
+            return format!(
+                "{}/versions/{}",
+                self.package_latest_root(id, release),
+                release.version
+            );
+        }
         self.package_mounts
             .get(id)
             .cloned()
@@ -850,11 +1017,12 @@ impl<'a> Site<'a> {
     }
 
     pub(crate) fn package_overview(&self, id: &str) -> String {
-        if self
-            .pages
-            .get("index.html")
-            .and_then(|page| page.owner.as_deref())
-            == Some(id)
+        if !self.workspace.package_releases.contains_key(id)
+            && self
+                .pages
+                .get("index.html")
+                .and_then(|page| page.owner.as_deref())
+                == Some(id)
         {
             "index.html".into()
         } else {
@@ -863,14 +1031,18 @@ impl<'a> Site<'a> {
     }
 
     pub(crate) fn generated_articles_index(&self, route: &str) -> bool {
-        self.presentation
-            .primary_package
-            .as_deref()
-            .is_some_and(|id| {
-                !self.articles.is_empty()
-                    && route == format!("{}/vignettes/index.html", self.package_root(id))
-                    && self.pages[route].document.is_none()
-            })
+        self.pages.get(route).is_some_and(|page| {
+            page.document.is_none()
+                && page.owner.as_deref().is_some_and(|id| {
+                    !self.articles_for(id).is_empty()
+                        && self.canonical_route(route)
+                            == format!("{}/vignettes/index.html", self.package_root(id))
+                })
+        })
+    }
+
+    pub(crate) fn articles_for(&self, id: &str) -> &[(String, String)] {
+        self.articles.get(id).map_or(&[], Vec::as_slice)
     }
 
     fn article_pages(&self, id: &str) -> Vec<(String, String)> {
@@ -899,10 +1071,27 @@ impl<'a> Site<'a> {
         articles
     }
 
+    pub(crate) fn canonical_route<'s>(&'s self, route: &'s str) -> &'s str {
+        self.release_aliases
+            .get(route)
+            .map_or(route, String::as_str)
+    }
+
     pub(crate) fn url(&self, from: &str, to: &str) -> String {
+        let (path, fragment) = to.split_once('#').map_or((to, None), |(p, f)| (p, Some(f)));
         if let Some(map) = &self.url_map {
-            return map.url(from, to);
+            // The primary homepage can be exported alongside its canonical overview.
+            let path = if self.exports_fragment(path) && map.documents.contains_key(path) {
+                path
+            } else {
+                self.canonical_route(path)
+            };
+            return match fragment {
+                Some(fragment) => map.url(from, &format!("{path}#{fragment}")),
+                None => map.url(from, path),
+            };
         }
+        let path = self.canonical_route(path);
         let public = |route| {
             if self.presentation.canonical_url_style == CanonicalUrlStyle::Clean
                 && self.pages.contains_key(route)
@@ -912,7 +1101,6 @@ impl<'a> Site<'a> {
                 route
             }
         };
-        let (path, fragment) = to.split_once('#').map_or((to, None), |(p, f)| (p, Some(f)));
         let mut url = relative_url(public(from), public(path));
         if url.is_empty() {
             url.push_str("./");
@@ -930,12 +1118,21 @@ impl<'a> Site<'a> {
             .unwrap_or(&self.workspace.name)
     }
 
+    pub(crate) fn presentation_metadata(
+        &self,
+        route: &str,
+    ) -> Option<&crate::configuration::PageMetadata> {
+        self.page_overrides
+            .get(self.canonical_route(route))
+            .copied()
+    }
+
     pub(crate) fn page_metadata<'s>(
         &'s self,
         route: &str,
         page: &PageModel<'_>,
     ) -> ResolvedPageMetadata<'s> {
-        let metadata = self.presentation.pages.get(route);
+        let metadata = self.presentation_metadata(route);
         let title = metadata
             .and_then(|metadata| metadata.title.clone())
             .unwrap_or_else(|| {

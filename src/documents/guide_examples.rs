@@ -131,19 +131,45 @@ fn select_package(
         ContentOwner::Package { package } => Some(package.as_str()),
     };
     if let Some(id) = selector.or(owner) {
+        // A release capture contains only its owning package. Resolve explicit
+        // sibling selections when the complete workspace is composed.
+        if workspace.release_capture
+            && selector.is_some()
+            && owner.is_none_or(|owner| {
+                owner != id
+                    && owner
+                        .rsplit_once('@')
+                        .is_none_or(|(package, _)| package != id)
+            })
+            && !workspace.packages.contains_key(id)
+        {
+            return Ok(id.to_owned());
+        }
+        let selected = owner
+            .filter(|owner| {
+                workspace.logical_package(owner) == id
+                    || (workspace.release_capture
+                        && owner
+                            .rsplit_once('@')
+                            .is_some_and(|(package, _)| package == id))
+            })
+            .unwrap_or_else(|| workspace.package_instance(id));
         return workspace
             .packages
-            .get(id)
-            .filter(|package| eligible(id, package))
-            .map(|_| id.to_owned())
+            .get(selected)
+            .filter(|package| eligible(selected, package))
+            .map(|_| selected.to_owned())
             .ok_or_else(|| {
                 format!("Package {id} needs a compatible native {language} extraction target.")
             });
     }
-    let mut matches = workspace
-        .packages
-        .iter()
-        .filter(|(id, package)| eligible(id, package));
+    let mut matches = workspace.packages.iter().filter(|(id, package)| {
+        eligible(id, package)
+            && workspace
+                .package_releases
+                .get(*id)
+                .is_none_or(|release| release.latest)
+    });
     let Some((id, _)) = matches.next() else {
         return Err(format!(
             "No package has a native {language} extraction target."
@@ -160,6 +186,53 @@ fn select_package(
         ));
     }
     Ok(id.clone())
+}
+
+pub(crate) fn prepare_retained(
+    raw: &str,
+    collection_id: &str,
+    collection: &ContentCollection,
+    source: &SourceLocation,
+    ranges: &[IncludeSourceRange],
+) -> Result<super::PreparedDocument, crate::configuration::ExecutionConfigurationError> {
+    use crate::configuration::{ContentConfiguration, ExecutionConfiguration};
+
+    let configuration = ContentConfiguration {
+        id: collection_id.to_owned(),
+        owner: match &collection.owner {
+            ContentOwner::Project => "project".into(),
+            ContentOwner::Package { package } => package.clone(),
+        },
+        repository: collection.repository.clone(),
+        path: ".".into(),
+        generate: None,
+        mount: collection.mount.clone(),
+        format: collection.format,
+        navigation: collection.navigation,
+        incremental: Default::default(),
+        execution: ExecutionConfiguration {
+            mode: collection.execution.mode,
+            engine: collection.execution.engine,
+            kernel: collection.execution.kernel.clone(),
+            julia_project: collection
+                .execution
+                .julia_project
+                .as_ref()
+                .map(|path| path.as_str().into()),
+            declared_environment_inputs: Vec::new(),
+        },
+    };
+    super::prepare_collection_document_with_resources(raw, &configuration, &|target, span| {
+        super::includes::resource_target(target, span, source, ranges)
+            .unwrap_or_else(|| target.to_owned())
+    })
+}
+
+pub(crate) fn needs_composition(workspace: &Workspace, examples: &[Example]) -> bool {
+    workspace.release_capture
+        && examples
+            .iter()
+            .any(|example| !workspace.packages.contains_key(&example.package))
 }
 
 pub(crate) fn project(

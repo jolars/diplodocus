@@ -9,33 +9,34 @@ impl Resolver<'_> {
         fragment: Option<String>,
     ) -> Result<ReferenceTarget, DiagnosticCode> {
         let invalid = DiagnosticCode::UnresolvedDocumentReference;
-        let DocumentIdentity::Page { page } = &context.identity else {
-            return Err(invalid);
-        };
         if kind != ReferenceKind::Link
-            || !matches!(
-                self.sources.workspace().pages[page].kind,
-                PageKind::PackageDocumentation { .. }
-            )
+            || !(self.sources.workspace().release_capture
+                || matches!(&context.identity, DocumentIdentity::Page { page }
+                    if matches!(self.sources.workspace().pages[page].kind, PageKind::PackageDocumentation { .. })))
         {
             return Err(invalid);
         }
-        let source = context.document.source_location.as_ref().ok_or(invalid)?;
-        let repository = self
-            .sources
-            .paths()
-            .repositories
+        let repositories = &self.sources.paths().repositories;
+        let release_capture = self.sources.workspace().release_capture;
+        let source = self.repository_id(context).ok_or(invalid)?;
+        let original = repositories
             .iter()
-            .find(|repository| repository.id == source.repository)
+            .find(|repo| repo.id == source)
             .ok_or(invalid)?;
-        // Check the original traversal so a symlink cannot leave and reenter the root.
-        let path = crate::paths::resolve_repository_target(
-            candidate
-                .strip_prefix(&repository.path)
-                .map_err(|_| invalid)?,
-            &repository.path,
-        )
-        .map_err(|_| invalid)?;
+        // Validate the full authored traversal at each eligible boundary.
+        // Release capture also retains a root for links between declared roots.
+        let (repository, path) = std::iter::once(original)
+            .chain(
+                repositories
+                    .iter()
+                    .filter(|repo| release_capture && repo.id != original.id),
+            )
+            .find_map(|repo| {
+                let relative = candidate.strip_prefix(&repo.path).ok()?;
+                let path = crate::paths::resolve_repository_target(relative, &repo.path).ok()?;
+                Some((repo, path))
+            })
+            .ok_or(invalid)?;
         let directory = path.is_dir();
         let relative = crate::paths::portable_relative_path(
             &repository.path,
@@ -47,9 +48,12 @@ impl Resolver<'_> {
             repository: repository.id.clone(),
             path: relative,
             directory,
+            deferred: release_capture && !directory && repository.id != original.id,
             fragment,
         };
-        repository_target_url(self.sources.workspace(), &target).ok_or(invalid)?;
+        if !self.sources.workspace().release_capture {
+            repository_target_url(self.sources.workspace(), &target).ok_or(invalid)?;
+        }
         let observation = RepositoryTargetObservation {
             path,
             boundary: repository.path.clone(),
@@ -76,6 +80,7 @@ pub(crate) fn repository_target_url(
         path,
         directory,
         fragment,
+        deferred: false,
     } = target
     else {
         return None;
@@ -96,6 +101,12 @@ fn source_url(
 ) -> Option<String> {
     let revision = repository.revision.as_deref().filter(|s| !s.is_empty())?;
     let kind = if directory { "tree" } else { "blob" };
+    let segments = repository
+        .source_path_prefix
+        .as_ref()
+        .into_iter()
+        .flat_map(|prefix| prefix.as_str().split('/'))
+        .chain(path.split('/'));
     let mut url = if let Some(template) = &repository.source_link_template {
         if !template.contains("{revision}")
             || !template.contains("{path}")
@@ -107,11 +118,7 @@ fn source_url(
             .replace("{revision}", &encode_segment(revision))
             .replace(
                 "{path}",
-                &path
-                    .split('/')
-                    .map(encode_segment)
-                    .collect::<Vec<_>>()
-                    .join("/"),
+                &segments.map(encode_segment).collect::<Vec<_>>().join("/"),
             )
             .replace("{kind}", kind)
             .replace("{line}", "1");
@@ -135,12 +142,12 @@ fn source_url(
             return None;
         }
         url.set_path(&format!("/{owner}/{name}"));
-        let mut segments = url.path_segments_mut().ok()?;
-        segments.push(kind).push(revision);
-        for segment in path.split('/') {
-            segments.push(segment);
+        let mut url_segments = url.path_segments_mut().ok()?;
+        url_segments.push(kind).push(revision);
+        for segment in segments {
+            url_segments.push(segment);
         }
-        drop(segments);
+        drop(url_segments);
         url
     };
     if !matches!(url.scheme(), "http" | "https")

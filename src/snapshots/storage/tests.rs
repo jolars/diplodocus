@@ -4,6 +4,7 @@ use super::*;
 fn validation_failure_preserves_the_previous_file_and_cleans_staging() {
     let mut snapshot = Snapshot {
         bundle: false,
+        capture_paths: None,
         workspace: Workspace {
             name: "Before refresh".into(),
             ..Workspace::default()
@@ -33,7 +34,10 @@ fn validation_failure_preserves_the_previous_file_and_cleans_staging() {
 
     // Exercise both input validation and validation of a fully written database.
     // Calling the storage writer directly bypasses the public preflight check.
-    for result in [snapshot.publish(&path), publish(&snapshot, &path).map(drop)] {
+    for result in [
+        snapshot.publish(&path),
+        publish(&snapshot, &path, || Ok(())).map(drop),
+    ] {
         assert!(matches!(
             result,
             Err(SnapshotError::Invalid("missing producer"))

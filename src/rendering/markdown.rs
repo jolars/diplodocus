@@ -70,8 +70,11 @@ pub(super) fn page(
             &renderer.blocks(&page.document.expect("authored title").document.blocks[..1])?,
         );
     }
-    if site.generated_articles_index(route) {
-        for (destination, title) in &site.articles {
+    let articles_index = site.generated_articles_index(route);
+    if articles_index {
+        for (destination, title) in
+            site.articles_for(page.owner.as_deref().expect("article index has an owner"))
+        {
             writeln!(
                 output,
                 "- [{}]({})",
@@ -129,9 +132,8 @@ pub(super) fn page(
             output,
             "{}{}\n",
             escape(&package.name),
-            package
-                .version
-                .as_ref()
+            site.workspace
+                .package_version(owner)
                 .map(|v| format!(" · {}", escape(v)))
                 .unwrap_or_default()
         )
@@ -414,12 +416,21 @@ pub(super) fn page(
     if page.document.is_none()
         && page.item.is_none()
         && page.concept.is_none()
+        && !articles_index
         && site.home(route).is_none()
     {
         for (path, candidate) in &site.pages {
             if candidate.visible
-                && path != route
-                && (page.owner.is_none() || candidate.owner == page.owner)
+                && path != site.canonical_route(route)
+                && !site.release_aliases.contains_key(path)
+                && if page.owner.is_none() && route == "index.html" {
+                    candidate
+                        .owner
+                        .as_deref()
+                        .is_none_or(|id| site.current_package(id))
+                } else {
+                    page.owner.is_none() || candidate.owner == page.owner
+                }
             {
                 writeln!(
                     output,
@@ -1048,6 +1059,7 @@ fn source_location(site: &Site<'_>, source: Option<&SourceLocation>) -> String {
             repository: source.repository.clone(),
             path: source.path.clone(),
             directory: false,
+            deferred: false,
             fragment: None,
         };
         if let Some(url) = crate::validation::repository_target_url(site.workspace, &target) {

@@ -174,6 +174,35 @@ pub fn validate_configuration(configuration: &WorkspaceConfiguration) -> Vec<Dia
         }
     }
     for (index, package) in configuration.packages.iter().enumerate() {
+        if let Some(releases) = &package.releases {
+            let field = format!("packages[{index}].releases");
+            let template_ok =
+                releases
+                    .tag
+                    .split_once("{version}")
+                    .is_some_and(|(prefix, suffix)| {
+                        !prefix.contains(['{', '}'])
+                            && !suffix.contains(['{', '}'])
+                            && !releases
+                                .tag
+                                .chars()
+                                .any(|c| c.is_whitespace() || c.is_control())
+                    });
+            let runner_ok = releases
+                .runner
+                .first()
+                .is_none_or(|executable| !executable.is_empty())
+                && releases.runner.iter().all(|arg| !arg.contains('\0'));
+            if !template_ok || !runner_ok {
+                diagnostics.push(error(
+                    DiagnosticCode::InvalidConfiguration,
+                    format!(
+                        "{field} requires one {{version}} in the tag and a valid runner command"
+                    ),
+                    DiagnosticEntity::ConfigurationField { path: field },
+                ));
+            }
+        }
         if let Some(settings) = &package.r {
             let mut invalid = package.ecosystem != "r";
             for path in settings
@@ -467,7 +496,9 @@ fn validate_incremental(
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for dependency in &settings.depends_on {
-        if !packages.contains(dependency) {
+        if !packages.contains(dependency)
+            && crate::releases::with_import(dependency, |_| ()).is_none()
+        {
             diagnostics.push(error(
                 DiagnosticCode::InvalidConfiguration,
                 format!("{field}.depends-on: unknown workspace package `{dependency}`"),

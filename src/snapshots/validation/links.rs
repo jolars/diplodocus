@@ -1442,6 +1442,7 @@ mod rust_tests {
                 Repository {
                     canonical_url: None,
                     source_link_template: None,
+                    source_path_prefix: None,
                     revision: None,
                     dirty: None,
                     declared_input_fingerprint: None,

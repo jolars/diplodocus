@@ -41,6 +41,16 @@ pub(super) fn records(snapshot: &Snapshot) -> Result<Vec<Record>, SnapshotError>
     let mut workspace = serde_json::to_value(&snapshot.workspace)?;
     let object = workspace.as_object_mut().expect("workspace object");
     let mut values = BTreeMap::new();
+    if let Some(paths) = &snapshot.capture_paths {
+        values.insert(
+            Key {
+                kind: "release-capture-paths".into(),
+                owner: String::new(),
+                id: String::new(),
+            },
+            serde_json::to_value(paths)?,
+        );
+    }
     for (field, kind) in [
         ("repositories", "repository"),
         ("packages", "package"),

@@ -144,8 +144,13 @@ impl Site<'_> {
             return Ok(Some(path));
         }
 
-        let mut routes = self.pages.iter().filter(|(_, page)| {
-            page.visible
+        let mut routes = self.pages.iter().filter(|(route, page)| {
+            !self.release_aliases.contains_key(*route)
+                && page
+                    .owner
+                    .as_deref()
+                    .is_none_or(|id| self.current_package(id))
+                && page.visible
                 && page.item.is_none()
                 && page.concept.is_none()
                 && page

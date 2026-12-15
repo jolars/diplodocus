@@ -7,7 +7,7 @@ use crate::site::Site;
 use super::html::escape;
 
 pub(super) fn is_overview(site: &Site<'_>, route: &str, owner: Option<&str>) -> bool {
-    owner.is_some_and(|id| route == site.package_overview(id))
+    owner.is_some_and(|id| site.canonical_route(route) == site.package_overview(id))
 }
 
 struct Summary {
@@ -70,7 +70,7 @@ fn summary(site: &Site<'_>, route: &str, id: &str) -> Summary {
             other => other,
         }),
     );
-    summary.field("Version", package.version.as_deref());
+    summary.field("Version", site.workspace.package_version(id));
     let license_page = format!("{}/license.html", site.package_root(id));
     summary.license_url = site
         .pages

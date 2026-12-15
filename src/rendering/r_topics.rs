@@ -99,6 +99,7 @@ pub(super) fn source_locations<'a>(
             repository: source.repository.clone(),
             path: source.path.clone(),
             directory: false,
+            deferred: false,
             fragment: None,
         };
         if let Some(url) = crate::validation::repository_target_url(site.workspace, &target) {

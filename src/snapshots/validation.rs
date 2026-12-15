@@ -27,6 +27,10 @@ impl Snapshot {
     pub(super) fn validate(
         &self,
     ) -> Result<BTreeMap<String, crate::execution::ValidatedPage>, SnapshotError> {
+        require(
+            self.capture_paths.is_none() || self.workspace.release_capture,
+            "release capture path scope",
+        )?;
         if self.bundle {
             require(
                 self.workspace.packages.len() == 1
@@ -55,6 +59,46 @@ impl Snapshot {
         documenter::validate(self)?;
         let outputs = self.restore_outputs()?;
         let workspace = &self.workspace;
+        if workspace.release_capture {
+            let revision = workspace
+                .repositories
+                .values()
+                .next()
+                .and_then(|repository| repository.revision.as_deref());
+            require(
+                !self.bundle
+                    && workspace.packages.len() == 1
+                    && revision.is_some()
+                    && workspace
+                        .repositories
+                        .values()
+                        .all(|repository| repository.revision.as_deref() == revision)
+                    && workspace.package_releases.is_empty()
+                    && workspace.concepts.is_empty()
+                    && workspace.relationships.is_empty()
+                    && self.presentation == PresentationDefaults::default(),
+                "release capture scope",
+            )?;
+        }
+        let mut releases = BTreeMap::<&str, (&str, bool)>::new();
+        for (id, release) in &workspace.package_releases {
+            require(
+                crate::releases::valid_release(workspace, id, release),
+                "release identity or revision",
+            )?;
+            let (slug, has_latest) = releases
+                .entry(&release.package)
+                .or_insert((&release.slug, false));
+            require(
+                *slug == release.slug && !(*has_latest && release.latest),
+                "release package default",
+            )?;
+            *has_latest |= release.latest;
+        }
+        require(
+            releases.values().all(|(_, latest)| *latest),
+            "missing latest package release",
+        )?;
         require(
             self.package_mounts.iter().all(|(id, mount)| {
                 workspace.packages.contains_key(id)
@@ -335,8 +379,10 @@ impl Snapshot {
             })
             .collect();
         for (identity, (document, owner)) in expected_documents {
-            crate::components::validate_blocks(&document.document.blocks, &known_components)
-                .map_err(|_| SnapshotError::Invalid("component block"))?;
+            if !workspace.release_capture {
+                crate::components::validate_blocks(&document.document.blocks, &known_components)
+                    .map_err(|_| SnapshotError::Invalid("component block"))?;
+            }
             if let Some(source) = &document.source_location {
                 require(
                     workspace.repositories.contains_key(&source.repository),
@@ -362,8 +408,11 @@ impl Snapshot {
                 &document.document.blocks,
                 None,
                 &mut |kind, spelling, _, generated| {
-                    if !self.bundle
-                        || crate::validation::semantic_target(document, kind, spelling).is_none()
+                    if !(workspace.release_capture
+                        && crate::validation::release_deferred(document, kind, spelling)
+                        || self.bundle
+                            && crate::validation::semantic_target(document, kind, spelling)
+                                .is_some())
                     {
                         references.push((kind, spelling.to_owned(), generated));
                     }
@@ -464,8 +513,28 @@ impl Snapshot {
                     ReferenceTarget::Repository {
                         repository,
                         fragment,
+                        deferred,
+                        directory,
                         ..
                     } => {
+                        let source_repository = document
+                            .source_location
+                            .as_ref()
+                            .map(|source| source.repository.as_str())
+                            .or_else(|| {
+                                let DocumentIdentity::Page { page } = &identity else {
+                                    return None;
+                                };
+                                let PageKind::Authored { collection } = &workspace.pages[page].kind
+                                else {
+                                    return None;
+                                };
+                                Some(
+                                    workspace.content_collections[collection]
+                                        .repository
+                                        .as_str(),
+                                )
+                            });
                         let decoded = percent_encoding::percent_decode_str(&spelling)
                             .decode_utf8()
                             .map_err(|_| SnapshotError::Invalid("repository hyperlink spelling"))?;
@@ -480,12 +549,19 @@ impl Snapshot {
                             .map_err(|_| SnapshotError::Invalid("repository hyperlink fragment"))?;
                         require(
                             kind == ReferenceKind::Link
-                                && matches!(&identity, DocumentIdentity::Page { page }
-                                    if matches!(workspace.pages[page].kind, PageKind::PackageDocumentation { .. }))
-                                && document
-                                    .source_location
-                                    .as_ref()
-                                    .is_some_and(|source| source.repository == *repository)
+                                && (workspace.release_capture
+                                    || owner.is_some_and(|id| {
+                                        workspace.package_releases.contains_key(id)
+                                    })
+                                    || matches!(&identity, DocumentIdentity::Page { page }
+                                        if matches!(workspace.pages[page].kind, PageKind::PackageDocumentation { .. })))
+                                && source_repository.is_some_and(|source| {
+                                    source == repository
+                                        || (workspace.release_capture
+                                            && *deferred
+                                            && workspace.repositories.contains_key(repository))
+                                })
+                                && (!deferred || (workspace.release_capture && !directory))
                                 && !spelling.is_empty()
                                 && !decoded.starts_with('/')
                                 && !spelling.starts_with('#')
@@ -497,11 +573,12 @@ impl Snapshot {
                                     .as_ref()
                                     .is_none_or(|fragment| !fragment.chars().any(char::is_control))
                                 && fragment == &authored_fragment
-                                && crate::validation::repository_target_url(
-                                    workspace,
-                                    &reference.target,
-                                )
-                                .is_some(),
+                                && (workspace.release_capture
+                                    || crate::validation::repository_target_url(
+                                        workspace,
+                                        &reference.target,
+                                    )
+                                    .is_some()),
                             "repository hyperlink policy",
                         )?;
                     }

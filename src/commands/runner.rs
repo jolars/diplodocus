@@ -47,6 +47,70 @@ impl CommandRunner {
         Ok(())
     }
 
+    /// Record a confirmed package release in the selected local index.
+    pub fn record_release(
+        &self,
+        config: &Path,
+        index: Option<PathBuf>,
+        package: &str,
+        tag: &str,
+        revision: Option<&str>,
+    ) -> Result<(), CommandError> {
+        let index = crate::releases::index_path(config, index);
+        pipeline::reject_overlap(&index, config)?;
+        crate::releases::record(config, &index, package, tag, revision)?;
+        Ok(())
+    }
+
+    /// Build and publish the site for confirmed releases.
+    pub fn build_releases(
+        &self,
+        options: BuildOptions,
+        index: Option<PathBuf>,
+    ) -> Result<(), CommandError> {
+        let command = self.reporting.command("build --releases");
+        let (_, count) = pipeline::runtime()?.block_on(scope_async(
+            self.cache_policy,
+            pipeline::release_attempt(
+                ExtractOptions {
+                    config: options.config,
+                    output: None,
+                },
+                Some(&options.output),
+                index,
+                &self.reporting,
+            ),
+        ))?;
+        command.finish(Some(&options.output), count);
+        Ok(())
+    }
+
+    /// Extract a portable snapshot of the site for confirmed releases.
+    pub fn extract_releases(
+        &self,
+        options: ExtractOptions,
+        index: Option<PathBuf>,
+    ) -> Result<(), CommandError> {
+        let command = self.reporting.command("extract --releases");
+        let (output, _) = pipeline::runtime()?.block_on(scope_async(
+            self.cache_policy,
+            pipeline::release_attempt(options, None, index, &self.reporting),
+        ))?;
+        command.finish(Some(&output), None);
+        Ok(())
+    }
+
+    /// Private subprocess entry point for an isolated release environment.
+    #[doc(hidden)]
+    pub fn capture_release(&self, options: ExtractOptions) -> Result<(), CommandError> {
+        pipeline::runtime()?.block_on(crate::releases::capture(self.extract_with(
+            options,
+            ExecutionDeadlines::default(),
+            Box::pin(watching::termination()),
+        )))?;
+        Ok(())
+    }
+
     /// Check sources and report successful diagnostics as well as returning them.
     pub fn check(&self, options: CheckOptions) -> Result<CheckReport, CommandError> {
         let command = self.reporting.command("check");

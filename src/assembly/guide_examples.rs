@@ -3,15 +3,15 @@
 use super::*;
 use crate::documents::guide_examples::{self, Example};
 use crate::ir::*;
-use crate::validation::ContentAsset;
+use crate::validation::{ContentAsset, DocumentIdentity};
 use serde::Deserialize;
 use std::io::Read;
 use std::process::Stdio;
 use std::time::Duration;
 
-type Plans = BTreeMap<String, Vec<Example>>;
+type Plans = BTreeMap<String, (GuidePage, Vec<Example>)>;
 
-fn failure(page: &PreparedPage, span: SourceSpan, message: impl Into<String>) -> AssemblyError {
+fn failure(page: &GuidePage, span: SourceSpan, message: impl Into<String>) -> AssemblyError {
     let mut diagnostic = Diagnostic::new(
         DiagnosticCode::ExecutionCellFailed,
         Severity::Error,
@@ -23,20 +23,131 @@ fn failure(page: &PreparedPage, span: SourceSpan, message: impl Into<String>) ->
     AssemblyError::Diagnostics(vec![diagnostic])
 }
 
+#[derive(Debug, Clone)]
+pub(super) struct GuidePage {
+    source: String,
+    path: PathBuf,
+    location: SourceLocation,
+    source_ranges: Vec<IncludeSourceRange>,
+    preparation: Option<crate::documents::QmdPreparation>,
+}
+
+impl From<&PreparedPage> for GuidePage {
+    fn from(page: &PreparedPage) -> Self {
+        Self {
+            source: page.source.clone(),
+            path: page.path.clone(),
+            location: page.location.clone(),
+            source_ranges: page.source_ranges.clone(),
+            preparation: page.preparation.clone(),
+        }
+    }
+}
+
+pub(super) fn deferred_pages(
+    workspace: &Workspace,
+    documents: &[crate::validation::ResolvedDocument],
+) -> Result<BTreeMap<String, GuidePage>, std::io::Error> {
+    let mut deferred = BTreeMap::new();
+    for record in documents {
+        let DocumentIdentity::Page { page: id } = &record.document else {
+            continue;
+        };
+        let page = &workspace.pages[id];
+        let PageKind::Authored {
+            collection: collection_id,
+        } = &page.kind
+        else {
+            continue;
+        };
+        let collection = &workspace.content_collections[collection_id];
+        if !guide_examples::enabled(collection)
+            || page
+                .document
+                .provenance
+                .iter()
+                .any(|record| matches!(record.activity, ProvenanceActivity::GuideExamples { .. }))
+        {
+            continue;
+        }
+        let source = page
+            .document
+            .raw_source
+            .as_ref()
+            .expect("validated guide source");
+        let location = page
+            .document
+            .source_location
+            .as_ref()
+            .expect("validated guide location");
+        let prepared = guide_examples::prepare_retained(
+            source,
+            collection_id,
+            collection,
+            location,
+            &record.source_ranges,
+        )
+        .map_err(std::io::Error::other)?;
+        let examples = guide_examples::plan(
+            source,
+            prepared.preparation.as_ref(),
+            collection,
+            workspace,
+            |_| true,
+        )
+        .map_err(|(_, message)| std::io::Error::other(message))?;
+        if guide_examples::needs_composition(workspace, &examples) {
+            deferred.insert(
+                id.clone(),
+                GuidePage {
+                    source: source.clone(),
+                    path: location.path.as_str().into(),
+                    location: location.clone(),
+                    source_ranges: record.source_ranges.clone(),
+                    preparation: prepared.preparation,
+                },
+            );
+        }
+    }
+    Ok(deferred)
+}
+
 impl WorkspaceSources {
     pub(super) fn guide_plans(&self) -> Result<Plans, AssemblyError> {
         let mut plans = BTreeMap::new();
-        for (id, page) in &self.prepared_pages {
-            let collection = &self.workspace.content_collections
-                [&self.configuration.content[page.collection].id];
+        let pages = self
+            .prepared_pages
+            .iter()
+            .filter_map(|(id, page)| {
+                let collection = &self.workspace.content_collections
+                    [&self.configuration.content[page.collection].id];
+                guide_examples::enabled(collection).then(|| (id, GuidePage::from(page)))
+            })
+            .chain(
+                self.bundles
+                    .deferred_guides
+                    .iter()
+                    .map(|(id, page)| (id, page.clone())),
+            );
+        for (id, page) in pages {
+            let PageKind::Authored { collection } = &self.workspace.pages[id].kind else {
+                continue;
+            };
+            let collection = &self.workspace.content_collections[collection];
             let examples = guide_examples::plan(
                 &page.source,
-                page.preparation(),
+                page.preparation.as_ref(),
                 collection,
                 &self.workspace,
-                |id| self.paths.packages.iter().any(|package| package.id == id),
+                |id| {
+                    self.paths.packages.iter().any(|package| package.id == id)
+                        || self.workspace.package_releases.contains_key(id)
+                },
             )
-            .map_err(|(span, message)| failure(page, span, message))?;
+            .map_err(|(span, message)| failure(&page, span, message))?;
+            if guide_examples::needs_composition(&self.workspace, &examples) {
+                continue;
+            }
             if !examples.is_empty() {
                 let mut blocks = self.workspace.pages[id].document.document.blocks.clone();
                 let shapes = examples
@@ -48,14 +159,14 @@ impl WorkspaceSources {
                         outputs: Vec::new(),
                     })
                     .collect::<Vec<_>>();
-                if !guide_examples::project(&mut blocks, page.preparation(), &shapes) {
+                if !guide_examples::project(&mut blocks, page.preparation.as_ref(), &shapes) {
                     return Err(failure(
-                        page,
+                        &page,
                         examples[0].span,
                         "Runnable fence is outside supported page content.",
                     ));
                 }
-                plans.insert(id.clone(), examples);
+                plans.insert(id.clone(), (page, examples));
             }
         }
         Ok(plans)
@@ -66,9 +177,37 @@ impl WorkspaceSources {
         deadlines: ExecutionDeadlines,
         cancellation: &mut ExecutionCancellation<'_>,
     ) -> Result<(), AssemblyError> {
-        for (id, examples) in self.guide_plans()? {
+        for (id, (page, examples)) in self.guide_plans()? {
             self.revalidate()?;
-            let page = &self.prepared_pages[&id];
+            let page = &page;
+            let source_staging = self
+                .bundles
+                .deferred_guides
+                .contains_key(&id)
+                .then(crate::releases::tempdir)
+                .transpose()?;
+            let source_runtime = if let Some(staging) = &source_staging {
+                let ContentOwner::Package { package } = &self.workspace.pages[&id].owner else {
+                    unreachable!("release guide has a package owner");
+                };
+                Some(
+                    crate::releases::GuideRuntime::prepare(package, staging.path())?.ok_or_else(
+                        || std::io::Error::other("missing release checkout for guide"),
+                    )?,
+                )
+            } else {
+                None
+            };
+            if let Some(runtime) = &source_runtime {
+                runtime
+                    .prepare_working_directory(deadlines, cancellation)
+                    .await
+                    .map_err(|error| failure(page, examples[0].span, error.to_string()))?;
+            }
+            let working_directory = source_runtime
+                .as_ref()
+                .map(|runtime| runtime.guide_directory(&page.location))
+                .unwrap_or_else(|| page.path.parent().expect("page parent").to_owned());
             let mut groups: Vec<Vec<(usize, &Example)>> = Vec::new();
             for (ordinal, example) in examples.iter().enumerate() {
                 if let Some(group) = groups
@@ -85,58 +224,70 @@ impl WorkspaceSources {
             let mut sessions = Vec::new();
             for group in groups {
                 let example = group[0].1;
-                let package = self
-                    .paths
-                    .packages
-                    .iter()
-                    .find(|p| p.id == example.package)
+                let staging = crate::releases::tempdir()?;
+                let release =
+                    crate::releases::GuideRuntime::prepare(&example.package, staging.path())
+                        .map_err(|error| failure(page, example.span, error.to_string()))?;
+                let local = self.paths.packages.iter().find(|p| p.id == example.package);
+                let package_root = release
+                    .as_ref()
+                    .map(|runtime| &runtime.root)
+                    .or_else(|| local.map(|package| &package.path))
                     .expect("validated package");
-                let metadata = &self.workspace.packages[&package.id].metadata;
-                let staging = tempfile::tempdir()?;
+                let metadata = &self.workspace.packages[&example.package].metadata;
                 let blocks = group
                     .iter()
                     .map(|(_, block)| block.code.as_str())
                     .collect::<Vec<_>>();
-                let mut request = serde_json::json!({"root": package.path, "blocks": blocks});
+                let mut request = serde_json::json!({"root": package_root, "blocks": blocks});
                 let helper = staging.path().join(if example.language == "python" {
                     "guide.py"
                 } else {
                     "guide.R"
                 });
                 let mut command = if example.language == "python" {
-                    let interpreter = self.python_interpreter.as_ref().ok_or_else(|| {
-                        failure(
-                            page,
-                            example.span,
-                            "No native Python interpreter was selected during extraction.",
-                        )
-                    })?;
-                    let modules: std::collections::BTreeSet<_> = package
-                        .targets
-                        .iter()
-                        .filter(|target| {
-                            self.workspace.packages[&package.id].extraction_targets[&target.id]
-                                .extractor
-                                == "python"
-                        })
-                        .filter_map(|target| {
-                            let entry = if target.path.is_dir() {
-                                target.path.join("__init__.py")
-                            } else {
-                                target.path.clone()
-                            };
-                            crate::extractors::python::module_name(
-                                &entry,
-                                &target.path,
-                                &package.path,
-                                "3.14",
+                    let interpreter = release
+                        .as_ref()
+                        .map(|_| Path::new("python"))
+                        .or(self.python_interpreter.as_deref())
+                        .ok_or_else(|| {
+                            failure(
+                                page,
+                                example.span,
+                                "No native Python interpreter was selected during extraction.",
                             )
-                            .map(|(module, _)| module)
-                        })
-                        .collect();
-                    request["modules"] = serde_json::json!(modules);
-                    request["import_roots"] =
-                        serde_json::json!(crate::extractors::python::import_roots(package));
+                        })?;
+                    if let Some(runtime) = &release {
+                        request["targets"] = serde_json::json!(runtime.targets);
+                    } else {
+                        let package = local.expect("local Python package");
+                        let modules: std::collections::BTreeSet<_> = package
+                            .targets
+                            .iter()
+                            .filter(|target| {
+                                self.workspace.packages[&package.id].extraction_targets[&target.id]
+                                    .extractor
+                                    == "python"
+                            })
+                            .filter_map(|target| {
+                                let entry = if target.path.is_dir() {
+                                    target.path.join("__init__.py")
+                                } else {
+                                    target.path.clone()
+                                };
+                                crate::extractors::python::module_name(
+                                    &entry,
+                                    &target.path,
+                                    &package.path,
+                                    "3.14",
+                                )
+                                .map(|(module, _)| module)
+                            })
+                            .collect();
+                        request["modules"] = serde_json::json!(modules);
+                        request["import_roots"] =
+                            serde_json::json!(crate::extractors::python::import_roots(package));
+                    }
                     fs::write(&helper, include_str!("guide_examples.py"))?;
                     fs::write(
                         staging.path().join("python_environment.py"),
@@ -172,11 +323,16 @@ impl WorkspaceSources {
                         .arg("--args");
                     command
                 };
+                if let Some(runtime) = &release {
+                    request["working_directory"] = serde_json::json!(working_directory);
+                    command = runtime.command(&command)?;
+                } else {
+                    command.current_dir(&working_directory);
+                }
                 fs::write(staging.path().join("request.json"), request.to_string())?;
                 let errors = staging.path().join("errors");
                 command
                     .arg(staging.path())
-                    .current_dir(page.path.parent().expect("page parent"))
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(fs::File::create(&errors)?)
@@ -188,7 +344,8 @@ impl WorkspaceSources {
                     process: None,
                     staging,
                     errors,
-                    package_root: package.path.clone(),
+                    package_root: package_root.clone(),
+                    release,
                     group,
                 });
             }
@@ -204,7 +361,7 @@ impl WorkspaceSources {
                         .map(move |(cell, (ordinal, _))| (*ordinal, session, cell))
                 })
                 .collect();
-            if page.preparation().is_some() {
+            if page.preparation.as_ref().is_some() {
                 schedule.sort_unstable_by_key(|&(ordinal, _, _)| ordinal);
             }
             let run = async {
@@ -271,7 +428,13 @@ impl WorkspaceSources {
                 return Err(error);
             }
             for session in sessions {
+                if let Some(runtime) = session.release {
+                    runtime.finish()?;
+                }
                 session.staging.close()?;
+            }
+            if let Some(runtime) = source_runtime {
+                runtime.finish()?;
             }
             self.revalidate()?;
             let results = results.into_values().collect::<Vec<_>>();
@@ -281,8 +444,11 @@ impl WorkspaceSources {
                 .get_mut(&id)
                 .expect("authored page")
                 .document;
-            if !guide_examples::project(&mut document.document.blocks, page.preparation(), &results)
-            {
+            if !guide_examples::project(
+                &mut document.document.blocks,
+                page.preparation.as_ref(),
+                &results,
+            ) {
                 return Err(failure(
                     page,
                     examples[0].span,
@@ -312,6 +478,7 @@ impl WorkspaceSources {
 struct GuideSession<'a> {
     command: tokio::process::Command,
     process: Option<super::rd_examples::Process>,
+    release: Option<crate::releases::GuideRuntime>,
     staging: tempfile::TempDir,
     errors: PathBuf,
     package_root: PathBuf,
@@ -322,7 +489,7 @@ impl GuideSession<'_> {
     async fn run_cell(
         &mut self,
         index: usize,
-        page: &PreparedPage,
+        page: &GuidePage,
         deadlines: ExecutionDeadlines,
         cancellation: &mut ExecutionCancellation<'_>,
     ) -> Result<(), AssemblyError> {
@@ -361,7 +528,7 @@ impl GuideSession<'_> {
 
     async fn finish(
         &mut self,
-        page: &PreparedPage,
+        page: &GuidePage,
         deadlines: ExecutionDeadlines,
         cancellation: &mut ExecutionCancellation<'_>,
     ) -> Result<(), AssemblyError> {
@@ -381,7 +548,7 @@ impl GuideSession<'_> {
         &mut self,
         marker: Option<&str>,
         milliseconds: u64,
-        page: &PreparedPage,
+        page: &GuidePage,
         example: &Example,
         cancellation: &mut ExecutionCancellation<'_>,
     ) -> Result<(), AssemblyError> {

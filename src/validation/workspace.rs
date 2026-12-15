@@ -63,6 +63,32 @@ pub(crate) fn semantic_target<'a>(
     None
 }
 
+fn release_repository<'a>(
+    id: &str,
+    release: &'a crate::ir::PackageRelease,
+    repository: &'a str,
+) -> &'a str {
+    repository
+        .strip_prefix(&format!("release:{id}:"))
+        .unwrap_or(&release.repository)
+}
+
+pub(crate) fn release_deferred(
+    document: &SourcedDocument,
+    kind: ReferenceKind,
+    spelling: &str,
+) -> bool {
+    semantic_target(document, kind, spelling).is_some()
+        || (kind == ReferenceKind::Link
+            && spelling.starts_with("@ref ")
+            && matches!(
+                document.source_format,
+                DocumentFormat::Authored {
+                    format: crate::documents::AuthoredFormat::Documenter
+                }
+            ))
+}
+
 /// A document's semantic owner, independent of its rendered URL.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
@@ -120,6 +146,9 @@ pub enum ReferenceTarget {
         path: DiagnosticPath,
         /// Whether the target is a directory rather than a regular file.
         directory: bool,
+        /// Whether composition must resolve an absent file to a published page.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        deferred: bool,
         /// Decoded fragment delegated to the repository host.
         fragment: Option<String>,
     },
@@ -590,9 +619,93 @@ fn resolve(
             )
         })
         .collect();
+    let mut release_paths: BTreeMap<PathBuf, BTreeSet<String>> = BTreeMap::new();
+    let mut release_pages: BTreeMap<(String, DiagnosticPath), BTreeSet<String>> = BTreeMap::new();
+    if !workspace.package_releases.is_empty() {
+        for (id, page) in &workspace.pages {
+            let release = match &page.owner {
+                ContentOwner::Project => None,
+                ContentOwner::Package { package } => workspace
+                    .package_releases
+                    .get(package)
+                    .map(|release| (package, release)),
+            };
+            let mut index = |repository: &str, path: &DiagnosticPath| {
+                let logical = release.map_or(repository, |(owner, release)| {
+                    release_repository(owner, release, repository)
+                });
+                release_pages
+                    .entry((logical.to_owned(), path.clone()))
+                    .or_default()
+                    .insert(id.clone());
+                if let Some((owner, _)) = release
+                    && let Some(original) = crate::releases::with_import(owner, |import| {
+                        import.original_path(repository, path)
+                    })
+                    .flatten()
+                {
+                    release_paths
+                        .entry(original.clone())
+                        .or_default()
+                        .insert(id.clone());
+                    for live in &sources.paths().repositories {
+                        if let Ok(relative) = original.strip_prefix(&live.path)
+                            && let Ok(relative) = crate::paths::portable_relative_path(
+                                &live.path,
+                                "release page",
+                                relative,
+                            )
+                        {
+                            release_pages
+                                .entry((live.id.clone(), relative))
+                                .or_default()
+                                .insert(id.clone());
+                        }
+                    }
+                }
+            };
+            let generated = if page.document.source_location.is_none()
+                && let PageKind::Authored { collection } = &page.kind
+                && let Some(record) = sources
+                    .bundles
+                    .documents
+                    .get(&DocumentIdentity::Page { page: id.clone() })
+                && let Some(relative) = &record.collection_path
+            {
+                let collection = &workspace.content_collections[collection];
+                collection
+                    .path
+                    .as_ref()
+                    .filter(|path| path.as_str().rsplit('/').next() == Some(relative.as_str()))
+                    .map(|path| (&collection.repository, path))
+            } else {
+                None
+            };
+            if let Some((repository, path)) = page
+                .document
+                .source_location
+                .as_ref()
+                .map(|source| (&source.repository, &source.path))
+                .or(generated)
+            {
+                index(repository, path);
+            }
+            for provenance in &page.document.provenance {
+                if matches!(provenance.activity, ProvenanceActivity::Declaration)
+                    && let Some(DiagnosticSource::Repository { repository, path }) =
+                        &provenance.source
+                {
+                    index(repository, path);
+                }
+            }
+        }
+    }
     let mut resolution = Resolver {
         sources,
         pages,
+        release_pages,
+        release_paths,
+        release_roots: crate::releases::checkout_roots(),
         generated_pages,
         anchors,
         generated,
@@ -826,8 +939,11 @@ fn resolve(
         .map(|component| component.id.as_str())
         .collect();
     for context in documents {
-        if let Err(error) =
-            crate::components::validate_blocks(&context.document.document.blocks, &component_names)
+        if !workspace.release_capture
+            && let Err(error) = crate::components::validate_blocks(
+                &context.document.document.blocks,
+                &component_names,
+            )
         {
             let mut diagnostic = (*error).with_entity(context.entity.clone());
             diagnostic.source = context
@@ -846,30 +962,58 @@ fn resolve(
             }
             resolution.result.diagnostics.insert(diagnostic);
         }
-        let mut imported = sources
-            .bundles
-            .documents
-            .get(&context.identity)
-            .map(|record| record.references.iter());
+        let imported_document = sources.bundles.documents.get(&context.identity);
+        let mut imported = imported_document.map(|record| record.references.iter());
+        let release_import = context
+            .owner
+            .is_some_and(|owner| workspace.package_releases.contains_key(owner));
         let mut references = Vec::new();
         walk::references(
             &context.document.document.blocks,
             None,
             &mut |kind, spelling, span, generated| {
-                if semantic_target(context.document, kind, spelling).is_none() {
-                    if let Some(imported) = &mut imported {
-                        references.push(
-                            imported
-                                .next()
-                                .expect("validated bundle references")
-                                .clone(),
-                        );
-                        return;
+                let deferred = if release_import || workspace.release_capture {
+                    release_deferred(context.document, kind, spelling)
+                } else {
+                    semantic_target(context.document, kind, spelling).is_some()
+                };
+                let guide_output = release_import
+                    && kind == ReferenceKind::Image
+                    && spelling.starts_with("guide-assets/sha256/")
+                    && imported.as_ref().is_some_and(|records| {
+                        !records.as_slice().first().is_some_and(|record| {
+                            record.kind == kind && record.spelling == spelling
+                        })
+                    });
+                let result = if !deferred
+                    && !guide_output
+                    && let Some(imported) = &mut imported
+                {
+                    let reference = imported.next().expect("validated bundle references");
+                    if release_import
+                        && let ReferenceTarget::Repository {
+                            repository,
+                            path,
+                            directory: false,
+                            fragment,
+                            deferred,
+                            ..
+                        } = &reference.target
+                    {
+                        let owner = context.owner.expect("imported release owner");
+                        resolution
+                            .composed_release_link(owner, repository, path, fragment.as_deref())
+                            .or_else(|| (!*deferred).then(|| reference.target.clone()))
+                            .ok_or(DiagnosticCode::UnresolvedDocumentReference)
+                    } else {
+                        Ok(reference.target.clone())
                     }
-                } else if bundle_export {
+                } else if deferred && (bundle_export || workspace.release_capture) {
                     return;
-                }
-                match resolution.reference(&context, kind, spelling, generated) {
+                } else {
+                    resolution.reference(&context, kind, spelling, generated)
+                };
+                match result {
                     Ok(target) => references.push(ResolvedReference {
                         kind,
                         spelling: spelling.into(),
@@ -938,6 +1082,7 @@ fn resolve(
                     .prepared_pages()
                     .get(page)
                     .map(|p| p.source_ranges.clone())
+                    .or_else(|| imported_document.map(|record| record.source_ranges.clone()))
                     .unwrap_or_default(),
                 _ => Vec::new(),
             },
@@ -945,7 +1090,10 @@ fn resolve(
                 DocumentIdentity::Page { page } => sources
                     .prepared_pages()
                     .get(page)
-                    .map(|p| p.relative.clone()),
+                    .map(|p| p.relative.clone())
+                    .or_else(|| {
+                        imported_document.and_then(|record| record.collection_path.clone())
+                    }),
                 _ => None,
             },
             anchors: resolution
@@ -1001,6 +1149,9 @@ fn resolve(
 struct Resolver<'a> {
     sources: &'a WorkspaceSources,
     pages: BTreeMap<PathBuf, Vec<String>>,
+    release_pages: BTreeMap<(String, DiagnosticPath), BTreeSet<String>>,
+    release_paths: BTreeMap<PathBuf, BTreeSet<String>>,
+    release_roots: BTreeSet<PathBuf>,
     generated_pages: BTreeSet<PathBuf>,
     anchors: BTreeMap<DocumentIdentity, BTreeSet<String>>,
     generated: BTreeMap<DiagnosticPath, ContentAsset>,
@@ -1008,6 +1159,154 @@ struct Resolver<'a> {
 }
 
 impl Resolver<'_> {
+    fn repository_id<'a>(&'a self, context: &'a DocumentContext<'_>) -> Option<&'a str> {
+        context
+            .document
+            .source_location
+            .as_ref()
+            .map(|source| source.repository.as_str())
+            .or_else(|| {
+                let DocumentIdentity::Page { page } = &context.identity else {
+                    return None;
+                };
+                Some(&self.sources.prepared_pages().get(page)?.location.repository)
+            })
+    }
+
+    fn release_page(
+        &self,
+        repository: &str,
+        path: &DiagnosticPath,
+        fragment: Option<&str>,
+        include_archives: bool,
+    ) -> Option<ReferenceTarget> {
+        let pages = self.release_pages.get(&(repository.into(), path.clone()))?;
+        self.release_page_target(pages, fragment, include_archives)
+    }
+
+    fn release_page_target(
+        &self,
+        pages: &BTreeSet<String>,
+        fragment: Option<&str>,
+        include_archives: bool,
+    ) -> Option<ReferenceTarget> {
+        let workspace = self.sources.workspace();
+        let release_owner = |page: &String| match &workspace.pages[page].owner {
+            ContentOwner::Package { package } => workspace
+                .package_releases
+                .get(package)
+                .map(|release| (package.as_str(), release)),
+            ContentOwner::Project => None,
+        };
+        let has_anchor = |page: &String| {
+            fragment
+                .filter(|part| !part.is_empty())
+                .is_none_or(|anchor| {
+                    self.anchors
+                        .get(&DocumentIdentity::Page { page: page.clone() })
+                        .is_some_and(|anchors| anchors.contains(anchor))
+                })
+        };
+        let mut current = pages
+            .iter()
+            .filter(|page| release_owner(page).is_none_or(|(_, release)| release.latest));
+        let current_page = current.next();
+        if current.next().is_some() {
+            return None;
+        }
+        let page = if let Some(page) = current_page.filter(|page| has_anchor(page)) {
+            page
+        } else if include_archives {
+            // A sibling package may remove a page or anchor in a newer release.
+            // Prefer its newest archive that still publishes the authored target.
+            let mut candidates = pages.iter().filter_map(|page| {
+                let (owner, release) = release_owner(page)?;
+                (!release.latest && has_anchor(page)).then_some((page, owner, release))
+            });
+            let mut best = candidates.next()?;
+            let mut ambiguous = false;
+            for candidate in candidates {
+                if candidate.2.package != best.2.package {
+                    return None;
+                }
+                let ecosystem = &workspace.packages[best.1].ecosystem;
+                match crate::releases::compare_versions(
+                    ecosystem,
+                    &candidate.2.version,
+                    &best.2.version,
+                ) {
+                    std::cmp::Ordering::Greater => {
+                        best = candidate;
+                        ambiguous = false;
+                    }
+                    std::cmp::Ordering::Equal => ambiguous = true,
+                    std::cmp::Ordering::Less => {}
+                }
+            }
+            if ambiguous {
+                return None;
+            }
+            best.0
+        } else {
+            return None;
+        };
+        Some(ReferenceTarget::Page {
+            page: page.clone(),
+            fragment: fragment.map(str::to_owned),
+        })
+    }
+
+    fn composed_release_link(
+        &self,
+        owner: &str,
+        repository: &str,
+        path: &DiagnosticPath,
+        fragment: Option<&str>,
+    ) -> Option<ReferenceTarget> {
+        crate::releases::with_import(owner, |release| release.original_path(repository, path))
+            .flatten()
+            .and_then(|path| self.release_page_by_path(&path, fragment, true))
+            .or_else(|| {
+                if repository.starts_with("release-root:") {
+                    return None;
+                }
+                let release = &self.sources.workspace().package_releases[owner];
+                self.release_page(
+                    release_repository(owner, release, repository),
+                    path,
+                    fragment,
+                    true,
+                )
+            })
+    }
+
+    fn release_page_by_path(
+        &self,
+        path: &Path,
+        fragment: Option<&str>,
+        include_archives: bool,
+    ) -> Option<ReferenceTarget> {
+        if let Some(pages) = self.release_paths.get(path) {
+            return self.release_page_target(pages, fragment, include_archives);
+        }
+        if self.release_pages.is_empty() {
+            return None;
+        }
+        let mut targets = self
+            .sources
+            .paths()
+            .repositories
+            .iter()
+            .filter_map(|repository| {
+                let relative =
+                    DiagnosticPath::try_from(path.strip_prefix(&repository.path).ok()?.to_str()?)
+                        .ok()?;
+                self.release_page(&repository.id, &relative, fragment, include_archives)
+            });
+        let target = targets.next()?;
+        targets.all(|other| other == target).then_some(target)
+    }
+
     fn generated_origin(&self, context: &DocumentContext<'_>) -> Option<DiagnosticSource> {
         context
             .path
@@ -1209,8 +1508,61 @@ impl Resolver<'_> {
             (kind == ReferenceKind::Link)
                 .then(|| self.generated_link(&candidate, included_repository))
                 .flatten()
-        })
-        .ok_or(invalid)?;
+        });
+        let Some(canonical) = canonical else {
+            if kind == ReferenceKind::Link {
+                let repositories = &self.sources.paths().repositories;
+                if self.sources.workspace().release_capture {
+                    let source = self.repository_id(context);
+                    let scoped = repositories
+                        .iter()
+                        .filter(|repo| Some(repo.id.as_str()) == source);
+                    let siblings = repositories
+                        .iter()
+                        .filter(|repo| Some(repo.id.as_str()) != source);
+                    if let Some((repository, path)) = scoped.chain(siblings).find_map(|repo| {
+                        let path = missing_release_path(
+                            &repo.path,
+                            candidate.strip_prefix(&repo.path).ok()?,
+                        )?;
+                        Some((repo, path))
+                    }) {
+                        return Ok(ReferenceTarget::Repository {
+                            repository: repository.id.clone(),
+                            path,
+                            directory: false,
+                            deferred: true,
+                            fragment,
+                        });
+                    }
+                }
+                if !self.release_pages.is_empty() {
+                    for root in &self.release_roots {
+                        if source.starts_with(root)
+                            && let Ok(relative) = candidate.strip_prefix(root)
+                            && let Some(path) = missing_release_path(root, relative)
+                            && let Some(target) = self.release_page_by_path(
+                                &root.join(path.as_str()),
+                                fragment.as_deref(),
+                                false,
+                            )
+                        {
+                            return Ok(target);
+                        }
+                    }
+                    for repository in repositories {
+                        if let Ok(path) = candidate.strip_prefix(&repository.path)
+                            && let Some(path) = missing_release_path(&repository.path, path)
+                            && let Some(target) =
+                                self.release_page(&repository.id, &path, fragment.as_deref(), false)
+                        {
+                            return Ok(target);
+                        }
+                    }
+                }
+            }
+            return Err(invalid);
+        };
         if kind != ReferenceKind::Image
             && let Some(ids) = self.pages.get(&canonical)
         {
@@ -1230,6 +1582,11 @@ impl Resolver<'_> {
                 page: page.clone(),
                 fragment,
             });
+        }
+        if kind == ReferenceKind::Link
+            && let Some(target) = self.release_page_by_path(&canonical, fragment.as_deref(), false)
+        {
+            return Ok(target);
         }
         let boundary = self
             .sources
@@ -1321,6 +1678,34 @@ impl Resolver<'_> {
         }
         Ok(asset)
     }
+}
+
+// Keep absent paths within their declared repository. Refuse symlinks along
+// an unresolved traversal so normalization cannot hide an escape and reentry.
+fn missing_release_path(root: &Path, declared: &Path) -> Option<DiagnosticPath> {
+    let relative =
+        crate::paths::portable_relative_path(root, "release hyperlink", declared).ok()?;
+    let mut current = root.to_path_buf();
+    for component in declared.components() {
+        match component {
+            std::path::Component::Normal(name) => {
+                current.push(name);
+                match fs::symlink_metadata(&current) {
+                    Ok(metadata) if !metadata.file_type().is_symlink() => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    _ => return None,
+                }
+            }
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir if current != root => {
+                current.pop();
+            }
+            _ => return None,
+        }
+    }
+    fs::symlink_metadata(&current)
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        .then_some(relative)
 }
 
 fn insert_asset(

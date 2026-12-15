@@ -1,6 +1,7 @@
 local({
   staging <- commandArgs(trailingOnly = TRUE)[[1L]]
   request <- jsonlite::fromJSON(file.path(staging, "request.json"))
+  if (!is.null(request$working_directory)) setwd(request$working_directory)
   checkout <- load_checkout(request$root, request$name, request$version)
   env <- new.env(parent = globalenv())
   stopifnot(file.create(file.path(staging, "ready")))

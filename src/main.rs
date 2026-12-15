@@ -10,7 +10,7 @@ use std::sync::Arc;
 mod cli;
 mod terminal;
 
-use cli::{BundleCommand, Cli, Command, GenerateFormat};
+use cli::{BundleCommand, Cli, Command, GenerateFormat, ReleaseCommand};
 
 fn main() -> ExitCode {
     let arguments: Vec<_> = std::env::args_os().collect();
@@ -42,6 +42,12 @@ fn dispatch(cli: Cli, runner: &CommandRunner) -> Result<(), CommandError> {
         Command::Bundle {
             command: BundleCommand::Export { no_cache, .. },
         } => *no_cache,
+        Command::Release {
+            command: ReleaseCommand::Capture { no_cache, .. },
+        } => *no_cache,
+        Command::Release {
+            command: ReleaseCommand::Record { .. },
+        } => false,
     };
     let runner = runner.clone().with_cache_policy(if no_cache {
         diplodocus::incremental::CachePolicy::Bypass
@@ -49,10 +55,17 @@ fn dispatch(cli: Cli, runner: &CommandRunner) -> Result<(), CommandError> {
         diplodocus::incremental::CachePolicy::Auto
     });
     match cli.command {
-        Command::Build(args) => runner.build(BuildOptions {
-            config: workspace_config(args.config)?,
-            output: args.output,
-        }),
+        Command::Build(args) => {
+            let options = BuildOptions {
+                config: workspace_config(args.config)?,
+                output: args.output,
+            };
+            if args.releases {
+                runner.build_releases(options, args.release_index)
+            } else {
+                runner.build(options)
+            }
+        }
         Command::Check(args) => runner
             .check(CheckOptions {
                 config: workspace_config(args.config)?,
@@ -63,7 +76,9 @@ fn dispatch(cli: Cli, runner: &CommandRunner) -> Result<(), CommandError> {
                 config: workspace_config(args.config)?,
                 output: args.output,
             };
-            if args.watch {
+            if args.releases {
+                runner.extract_releases(options, args.release_index)
+            } else if args.watch {
                 runner.watch_extract(options)
             } else {
                 runner.extract(options)
@@ -72,6 +87,28 @@ fn dispatch(cli: Cli, runner: &CommandRunner) -> Result<(), CommandError> {
         Command::Bundle {
             command: BundleCommand::Export { config, output, .. },
         } => runner.export_bundle(BundleExportOptions { config, output }),
+        Command::Release {
+            command:
+                ReleaseCommand::Record {
+                    config,
+                    release_index,
+                    package,
+                    tag,
+                    revision,
+                },
+        } => runner.record_release(
+            &workspace_config(config)?,
+            release_index,
+            &package,
+            &tag,
+            revision.as_deref(),
+        ),
+        Command::Release {
+            command: ReleaseCommand::Capture { config, output, .. },
+        } => runner.capture_release(ExtractOptions {
+            config,
+            output: Some(output),
+        }),
         Command::Generate(args) => {
             if matches!(args.format, GenerateFormat::Inventory) {
                 if args.output.is_some()

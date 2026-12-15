@@ -136,18 +136,11 @@ fn git_command(repository: &ResolvedRepositoryPaths, args: &[&str]) -> Command {
             "GIT_CONFIG_GLOBAL",
             if cfg!(windows) { "NUL" } else { "/dev/null" },
         );
-    for name in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_COMMON_DIR",
-        "GIT_INDEX_FILE",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        "GIT_CONFIG",
-        "GIT_CONFIG_COUNT",
-        "GIT_CONFIG_PARAMETERS",
-    ] {
+    for name in crate::provenance::GIT_REPOSITORY_ENV {
         command.env_remove(name);
+    }
+    if crate::releases::capturing() {
+        command.env("GIT_NO_REPLACE_OBJECTS", "1");
     }
     command
 }

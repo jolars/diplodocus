@@ -29,6 +29,12 @@ Build a static documentation site
 
 ### Options
 
+`--releases`
+:   Build documentation for confirmed package releases
+
+`--release-index <RELEASE_INDEX>`
+:   Confirmed release index, defaulting to diplodocus.releases.json beside the configuration
+
 `--no-cache`
 :   Recompute results without reading or writing incremental caches
 
@@ -62,6 +68,12 @@ Extract a portable SQLite documentation snapshot
 
 ### Options
 
+`--releases`
+:   Extract documentation for confirmed package releases
+
+`--release-index <RELEASE_INDEX>`
+:   Confirmed release index, defaulting to diplodocus.releases.json beside the configuration
+
 `--no-cache`
 :   Recompute results without reading or writing incremental caches
 
@@ -69,7 +81,7 @@ Extract a portable SQLite documentation snapshot
 :   Path to the workspace configuration file. Omit to use diplodocus.yaml or discover a root R package
 
 `--output <PATH>`
-:   Snapshot destination (defaults to .diplodocus/documentation.sqlite beside the configuration)
+:   Snapshot destination beside the configuration. Defaults to .diplodocus/documentation.sqlite or .diplodocus/released-documentation.sqlite with --releases
 
 `--watch`
 :   Re-extract changed inputs and emit a JSON line after each published snapshot
@@ -98,6 +110,35 @@ Extract and export one package API bundle
 
 `--output <OUTPUT>`
 :   Destination SQLite artifact
+
+## `diplodocus release`
+
+Record package releases for a release-aware build
+
+**Usage:** `diplodocus release <COMMAND>`
+
+### `diplodocus release record`
+
+Confirm a published package tag and its exact source commit
+
+**Usage:** `diplodocus release record [OPTIONS] --package <PACKAGE> --tag <TAG>`
+
+#### Options
+
+`--config <CONFIG>`
+:
+
+`--release-index <RELEASE_INDEX>`
+:
+
+`--package <PACKAGE>`
+:
+
+`--tag <TAG>`
+:
+
+`--revision <REVISION>`
+:
 
 ## `diplodocus generate`
 

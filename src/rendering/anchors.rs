@@ -105,7 +105,18 @@ pub(super) fn heading_id(
 
 pub(crate) fn resolve(site: &Site<'_>) -> Result<BTreeMap<String, PageAliases>, SiteError> {
     let mut pages = BTreeMap::new();
-    for (route, declarations) in &site.presentation.fragment_aliases {
+    let mut by_route = site.presentation.fragment_aliases.clone();
+    for (alias, route) in &site.release_aliases {
+        if let Some(declarations) = site.presentation.fragment_aliases.get(alias) {
+            let canonical = by_route.entry(route.clone()).or_default();
+            for (name, target) in declarations {
+                canonical
+                    .entry(name.clone())
+                    .or_insert_with(|| target.clone());
+            }
+        }
+    }
+    for (route, declarations) in &by_route {
         let invalid = |message: String| {
             SiteError::Presentation(format!(
                 "presentation.fragment-aliases[{route:?}]: {message}"

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::ir::*;
 
+#[derive(Clone)]
 pub(crate) struct JuliaSection {
     pub title: &'static str,
     pub anchor: &'static str,

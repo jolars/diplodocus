@@ -12,6 +12,7 @@ pub(crate) use references::resolve_rd_help;
 pub(crate) use relationships::r_versions_equal;
 pub(crate) use workspace::document_references;
 pub(crate) use workspace::external_url_allowed;
+pub(crate) use workspace::release_deferred;
 pub use workspace::*;
 
 use crate::configuration::{ContentConfiguration, ExecutionConfigurationError, ExecutionMode};

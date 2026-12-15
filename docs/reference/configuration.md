@@ -62,10 +62,11 @@ Diplodocus does not guess a default branch.
 For other hosts, set `source-link-template`. It requires `{revision}` and
 `{path}` placeholders. The optional `{kind}` expands to `blob` or `tree` and
 is required for directory links. The revision is encoded as one URL segment,
-and each path component is encoded separately. Unknown placeholders are errors
-when the template is used. `{line}` uses `1`; a template fragment is replaced
-with the authored fragment or removed for a whole-file link. The resulting URL
-must use HTTP or HTTPS without credentials.
+and each path component is encoded separately. In a release archive, `{path}`
+starts at the Git checkout root of the tagged revision. Unknown placeholders
+cause an error when the template is used. `{line}` uses `1`. The authored
+fragment replaces the template fragment, and whole-file links omit the
+fragment. The resulting URL must use HTTP or HTTPS without credentials.
 
 ```yaml
 repositories:
@@ -102,6 +103,7 @@ boundaries.
 | `r` | mapping | Automatic documentation selection | R generation settings; valid only for an R package. |
 | `incremental` | mapping | Automatic reuse | Tracked dependencies and extra inputs, described below. |
 | `targets` | list | Required | Explicit extraction targets. Use `[]` for no API extraction. |
+| `releases` | mapping | Unset | Confirmed tags to use in [release builds](../guide/releases.md). |
 
 `visibility` accepts:
 
@@ -113,6 +115,15 @@ The conventional metadata files are `pyproject.toml`, `DESCRIPTION`,
 `Project.toml`, `Cargo.toml`, and `Doxyfile`. See [API
 extraction](../guide/extraction.md) for language-specific setup and [package landing
 pages](../guide/authoring.md#package-landing-pages) for overview precedence.
+
+### Release builds
+
+`releases.tag` is a Git tag template with one `{version}` placeholder.
+`releases.runner` is an optional command prefix. Diplodocus appends the
+extraction command and its arguments, then starts the runner in the tagged
+checkout. Resolve explicit runner paths from the configuration directory.
+`releases.runner-inputs` lists additional files, relative to the configuration
+directory, whose contents affect the release extraction cache.
 
 ### Incremental preparation {#incremental-preparation}
 
