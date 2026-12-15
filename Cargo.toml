@@ -73,7 +73,7 @@ rustdoc-types = "=0.61.0"
 serde = { version = "1.0", features = ["derive"] }
 semver = "=1.0.28"
 serde_json = "1.0"
-serde-saphyr = { version = "=3.0.0", default-features = false, features = [
+serde-saphyr = { version = "=3.1.0", default-features = false, features = [
   "deserialize",
   "serialize",
 ] }
@@ -104,7 +104,7 @@ two-face = { version = "=0.5.3", default-features = false, features = [
 url = "=2.5.9"
 zune-core = "=0.5.4"
 zune-jpeg = "=0.5.15"
-tree-sitter = "=0.27.2"
+tree-sitter = "=0.27.3"
 tree-sitter-typescript = "=0.23.2"
 tree-sitter-javascript = "=0.25.0"
 
