@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.23.0](https://github.com/jolars/diplodocus/compare/v0.22.1...v0.23.0) (2026-12-16)
+
+### Features
+
+- build documentation for confirmed package releases ([`5075846`](https://github.com/jolars/diplodocus/commit/5075846afd7b41bc0f9b6b68d1ac7004d5955c11))
+
+### Bug Fixes
+
+- **deps:** update rust crate arity-parser to v1 (#77) ([`c151e37`](https://github.com/jolars/diplodocus/commit/c151e37c9b838110fca7ca9ffc5ea5e4a102b48a))
+- **deps:** update rust crate zune-core to v0.5.5 (#78) ([`eb3ce12`](https://github.com/jolars/diplodocus/commit/eb3ce124e99f7580f69260aad303dec8efbb5e3b))
+- **deps:** update rust crate panache-parser to v0.38.0 (#57) ([`dd26f84`](https://github.com/jolars/diplodocus/commit/dd26f84c116d2f743f64a22b8cbb37196424c4d1))
+- **deps:** update cargo dependencies (#76) ([`f03dd04`](https://github.com/jolars/diplodocus/commit/f03dd049e60c6c2cd6efc658742d0babbf40ad6e))
+- **deps:** update rust crate katex to v0.4.1 (#75) ([`8d7d13f`](https://github.com/jolars/diplodocus/commit/8d7d13f611ffa9b309671706806beb1899829d6c))
+- **deps:** update cargo dependencies (#74) ([`ad1b3c7`](https://github.com/jolars/diplodocus/commit/ad1b3c71fa36e5b403ded68be9143da4e3c21c73))
+- **deps:** update rust crate rusqlite to v0.44.0 (#72) ([`340e2b3`](https://github.com/jolars/diplodocus/commit/340e2b360ab8cfb8a8d8d6e6a9c430b1b6e3e9fb))
+- **deps:** update rust crate pyproject-toml to v0.14.0 (#71) ([`d7e2319`](https://github.com/jolars/diplodocus/commit/d7e23198aa9a785e57b866247b6a1439ad163029))
+- derive Python parser versions from `Cargo.lock` ([`57ea385`](https://github.com/jolars/diplodocus/commit/57ea385627e87125c6c910859d8015188772cb7e)), refs [#71](https://github.com/jolars/diplodocus/issues/71)
+- **deps:** update Ruff Python crates to 0.0.24 ([`bc15b13`](https://github.com/jolars/diplodocus/commit/bc15b13690e42476cbf5adcb97e34b72f8c6758d))
+
 ## [0.22.1](https://github.com/jolars/diplodocus/compare/v0.22.0...v0.22.1) (2026-12-10)
 
 ### Bug Fixes
