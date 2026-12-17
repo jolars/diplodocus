@@ -295,6 +295,68 @@ pub(crate) fn render_with_image_cache(
     reporting: &Reporting,
     image_cache: Option<&mut super::images::ImageCache>,
 ) -> Result<RenderedSite, SiteError> {
+    render_generation(site, standalone, reporting, image_cache, None)
+}
+
+pub(crate) fn render_preview_addition(
+    site: &Site<'_>,
+    retained: PreviewAdditionInputs<'_>,
+    reporting: &Reporting,
+    images: &mut super::images::ImageCache,
+) -> Result<RenderedSite, SiteError> {
+    render_generation(site, true, reporting, Some(images), Some(retained))
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct PreviewAdditionInputs<'a> {
+    pub assets: &'a RenderedSite,
+    pub pages: &'a RenderedSite,
+    pub search: &'a RenderedFile,
+    pub home: &'a RenderedFile,
+    pub project_page: bool,
+}
+
+fn retained_package_search(
+    site: &Site<'_>,
+    retained: PreviewAdditionInputs<'_>,
+) -> Option<BTreeMap<String, Vec<serde_json::Value>>> {
+    if !retained.project_page {
+        return None;
+    }
+    let mut routes: BTreeMap<_, _> = site
+        .pages
+        .iter()
+        .filter(|(_, page)| page.owner.is_some())
+        .map(|(route, _)| (site.url("index.html", route), (route.clone(), Vec::new())))
+        .collect();
+    let entries: Vec<serde_json::Value> = serde_json::from_slice(&retained.search.bytes).ok()?;
+    for entry in entries {
+        if entry
+            .get("package")
+            .is_some_and(|package| !package.is_null())
+        {
+            let path = entry["path"].as_str()?.split('#').next()?;
+            routes.get_mut(path)?.1.push(entry);
+        }
+    }
+    Some(routes.into_values().collect())
+}
+
+fn preview_shell(file: &RenderedFile) -> Option<&str> {
+    std::str::from_utf8(&file.bytes)
+        .ok()?
+        .split_once("data-diplodocus-shell=\"")?
+        .1
+        .get(..SHELL_PLACEHOLDER.len())
+}
+
+fn render_generation(
+    site: &Site<'_>,
+    standalone: bool,
+    reporting: &Reporting,
+    image_cache: Option<&mut super::images::ImageCache>,
+    retained: Option<PreviewAdditionInputs<'_>>,
+) -> Result<RenderedSite, SiteError> {
     let page_count = if standalone {
         site.pages.len()
     } else {
@@ -319,6 +381,7 @@ pub(crate) fn render_with_image_cache(
         );
     }
     let mut search = Vec::new();
+    let mut package_search = retained.and_then(|retained| retained_package_search(site, retained));
     let mut documents = Vec::new();
     let mut uses_math = false;
     let math_context = katex::KatexContext::default();
@@ -332,6 +395,18 @@ pub(crate) fn render_with_image_cache(
     };
     for (route, page) in &site.pages {
         if !standalone && !site.exports_fragment(route) {
+            continue;
+        }
+        if let Some(entries) = package_search
+            .as_mut()
+            .and_then(|search| search.remove(route))
+        {
+            if let Some(icons) = retained.and_then(|old| old.pages.preview_icons.get(route)) {
+                tab_icons.extend(icons.iter().cloned());
+                preview_icons.insert(route.clone(), icons.clone());
+            }
+            search.extend(entries);
+            progress.advance();
             continue;
         }
         progress.item(route);
@@ -354,6 +429,15 @@ pub(crate) fn render_with_image_cache(
     if standalone {
         // The shared shell includes the icons collected from every rendered page.
         let fingerprint = navigation_shell_fingerprint(site, &images, &tab_icon_style)?;
+        if package_search.is_some()
+            && let Some(mut old) = retained
+            && preview_shell(old.home) != Some(fingerprint.as_str())
+        {
+            // A global navigation or stylesheet change affects the package
+            // shells too. Reuse their assets while rendering those pages.
+            old.project_page = false;
+            return render_generation(site, standalone, reporting, image_cache, Some(old));
+        }
         for (route, offset) in shell_positions {
             let html = &mut files.get_mut(route).expect("rendered page").bytes;
             html[offset..offset + SHELL_PLACEHOLDER.len()].copy_from_slice(fingerprint.as_bytes());
@@ -367,10 +451,11 @@ pub(crate) fn render_with_image_cache(
     }
     for (digest, asset) in site.published_assets() {
         assets.item(digest);
-        files.insert(
-            site.asset_route(digest)?,
-            file(asset.bytes.clone(), &asset.media_type),
-        );
+        let route = site.asset_route(digest)?;
+        if retained.is_some_and(|old| old.assets.files.contains_key(&route)) {
+            continue;
+        }
+        files.insert(route, file(asset.bytes.clone(), &asset.media_type));
     }
     assets.item("stylesheets and browser scripts");
     let mut style = if standalone {
@@ -417,13 +502,12 @@ pub(crate) fn render_with_image_cache(
             assets.item(id);
             let prefix = bundle.prefix(id);
             for (path, digest) in &bundle.files {
-                files.insert(
-                    format!("{prefix}{path}"),
-                    file(
-                        site.assets[digest].bytes.clone(),
-                        crate::components::media_type(path),
-                    ),
-                );
+                let path = format!("{prefix}{path}");
+                if retained.is_some_and(|old| old.assets.files.contains_key(&path)) {
+                    continue;
+                }
+                let media_type = crate::components::media_type(&path);
+                files.insert(path, file(site.assets[digest].bytes.clone(), media_type));
             }
         }
     }
@@ -511,6 +595,9 @@ pub(crate) fn render_with_image_cache(
                 "public asset {path:?} conflicts with generated output"
             )));
         }
+        if retained.is_some_and(|old| old.assets.files.contains_key(path)) {
+            continue;
+        }
         let asset = site.assets.get(digest).ok_or(SiteError::Evidence)?;
         files.insert(
             path.clone(),
@@ -518,7 +605,10 @@ pub(crate) fn render_with_image_cache(
         );
     }
     let mut local_not_found = None;
-    if standalone && !files.contains_key(NOT_FOUND_PATH) {
+    if standalone
+        && !files.contains_key(NOT_FOUND_PATH)
+        && !site.public_assets.contains_key(NOT_FOUND_PATH)
+    {
         if let Some((path, _)) = files.range("404.html/".to_owned()..).next()
             && path.starts_with("404.html/")
         {
@@ -545,6 +635,9 @@ pub(crate) fn render_with_image_cache(
         files.extend(
             images
                 .files()
+                .filter(|(path, _)| {
+                    retained.is_none_or(|old| !old.assets.files.contains_key(*path))
+                })
                 .map(|(path, file)| (path.to_owned(), file.clone())),
         );
         *cache = images;
@@ -1428,6 +1521,7 @@ pub(crate) fn render_preview_page(
     route: &str,
     page: &PageModel<'_>,
     baseline: &RenderedSite,
+    current: &RenderedFile,
     cache: &super::ImageCache,
 ) -> Result<Option<PreviewPage>, SiteError> {
     let previous = &site.pages[route];
@@ -1453,12 +1547,7 @@ pub(crate) fn render_preview_page(
     {
         return Ok(None);
     }
-    let marker = "data-diplodocus-shell=\"";
-    let shell = std::str::from_utf8(&baseline.files[route].bytes)
-        .ok()
-        .and_then(|html| html.split_once(marker))
-        .and_then(|(_, rest)| rest.get(..SHELL_PLACEHOLDER.len()))
-        .ok_or(SiteError::Evidence)?;
+    let shell = preview_shell(current).ok_or(SiteError::Evidence)?;
     let offset = rendered.shell_position.expect("standalone page");
     rendered.html.bytes[offset..offset + shell.len()].copy_from_slice(shell.as_bytes());
     Ok(Some(PreviewPage {

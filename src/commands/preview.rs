@@ -17,7 +17,7 @@ use crate::provenance::fingerprint_bytes;
 use crate::rendering::{ImageCache, RenderedFile, RenderedSite};
 use crate::site::Site;
 
-use super::preview_edits::{PreviewSources, SearchEntries};
+use super::preview_edits::{PreviewSources, SEARCH_PATH, SearchEntries};
 use super::watching::{FileEvents, PreviewChange, Watcher, cancelled, clean_cancellation};
 use crate::reporting::{Event, Reporting};
 
@@ -101,27 +101,26 @@ async fn run(
             false,
         )
         .await;
-        let sources = attempt.preview.take();
+        let mut sources = attempt.preview.take();
         if let Some(watcher) = &mut watcher {
             watcher.acknowledge(attempt);
         }
-        let owned;
-        let rendered = match snapshot {
-            Ok((snapshot_path, snapshot)) => {
-                owned = snapshot;
-                options
-                    .output
-                    .as_deref()
-                    .map_or(Ok(()), |output| {
-                        pipeline::reject_overlap(output, &snapshot_path)
-                    })
-                    .and_then(|()| {
-                        render_full(&owned, options.output.as_deref(), &mut images, reporting)
-                    })
+        let (mut owned, error) = match snapshot.and_then(|(path, snapshot)| {
+            if let Some(output) = &options.output {
+                pipeline::reject_overlap(output, &path)?;
             }
-            Err(error) => Err(error),
+            Ok(snapshot)
+        }) {
+            Ok(snapshot) => (Some(snapshot), None),
+            Err(error) => (None, Some(error)),
         };
-        let (site, rendered) = match rendered {
+        let rendered = match owned.as_ref() {
+            Some(snapshot) => {
+                render_full(snapshot, options.output.as_deref(), &mut images, reporting)
+            }
+            None => Err(error.expect("snapshot preparation failed")),
+        };
+        let (mut site, rendered) = match rendered {
             Ok(success) => success,
             Err(error) => {
                 drop(command);
@@ -161,13 +160,13 @@ async fn run(
             }
             return Ok(());
         }
-        let pages = rendered.page_count();
+        let mut pages = rendered.page_count();
         let base = Arc::new(rendered);
         let mut events = watcher
             .as_mut()
             .and_then(|watcher| watcher.file_events(sources.as_ref()));
         if let Some(server) = &mut server {
-            server.advance(base.clone(), BTreeMap::new(), None);
+            server.advance(base.clone(), BTreeMap::new(), None, None);
             command.finish(options.output.as_deref(), Some(pages));
             reporting.emit(Event::Rebuilt);
         } else {
@@ -189,6 +188,8 @@ async fn run(
         }
         let server = server.as_mut().expect("preview started");
         let mut search = None;
+        let mut edited_documents = BTreeMap::new();
+        let mut added_pages = None;
 
         loop {
             let Some(change) = server
@@ -197,18 +198,141 @@ async fn run(
             else {
                 return Ok(());
             };
-            let PreviewChange::Page(path) = change else {
-                break;
+            let path = match change {
+                PreviewChange::Full => break,
+                PreviewChange::Page(path) => path,
+                PreviewChange::AddPage(path) => {
+                    let Some(sources) = sources.as_mut() else {
+                        break;
+                    };
+                    let Ok(source) = fs::read_to_string(&path) else {
+                        break;
+                    };
+                    let Some((new, page, record)) =
+                        sources.prepare_addition(&site, &path, source.clone())
+                    else {
+                        break;
+                    };
+                    let command = reporting.command("rebuild");
+                    let identity = record.document.clone();
+                    let project_page = matches!(page.owner, crate::ir::ContentOwner::Project);
+                    let current = server.current.borrow().clone();
+                    let previous_routes = site.routes.clone();
+                    let previous_pages: Vec<_> = site.pages.keys().cloned().collect();
+                    // Only the working snapshot changes here. The server keeps
+                    // the last rendered generation until the new one commits.
+                    drop(site);
+                    let snapshot = owned.as_mut().expect("active preview snapshot");
+                    snapshot.update_preview_documents(std::mem::take(&mut edited_documents));
+                    if snapshot.add_preview_page(page, record).is_err() {
+                        watcher.as_mut().expect("watching additions").reconcile();
+                        break;
+                    }
+                    let staged = (|| -> Result<_, CommandError> {
+                        let site = preview_site(snapshot, reporting)?;
+                        let route = &site.routes[&identity];
+                        if base.files().contains_key(route)
+                            || previous_routes
+                                .iter()
+                                .any(|(id, route)| site.routes.get(id) != Some(route))
+                            || previous_pages
+                                .iter()
+                                .any(|route| !site.pages.contains_key(route))
+                        {
+                            return Ok(None);
+                        }
+                        let mut rendered = crate::rendering::render_preview_addition(
+                            &site,
+                            crate::rendering::PreviewAdditionInputs {
+                                assets: &base,
+                                pages: added_pages.as_ref().unwrap_or(&base),
+                                search: current
+                                    .file(SEARCH_PATH)
+                                    .ok_or(crate::site::SiteError::Evidence)?,
+                                home: current
+                                    .file("index.html")
+                                    .ok_or(crate::site::SiteError::Evidence)?,
+                                project_page,
+                            },
+                            reporting,
+                            &mut images,
+                        )?;
+                        if rendered.redirects() != base.redirects()
+                            || *stop.borrow()
+                            || !watcher
+                                .as_mut()
+                                .expect("watching additions")
+                                .can_commit_page(
+                                    events.as_mut().expect("event watcher"),
+                                    &path,
+                                    source.as_bytes(),
+                                )
+                        {
+                            return Ok(None);
+                        }
+                        let mut changes = current.changes.clone();
+                        for (route, file) in rendered.take_files() {
+                            if base.files().get(&route).is_some_and(|old| {
+                                old.bytes == file.bytes && old.media_type == file.media_type
+                            }) {
+                                changes.remove(&route);
+                            } else {
+                                changes.insert(route, Arc::new(file));
+                            }
+                        }
+                        if let Some(output) = &options.output {
+                            base.publish_with(output, reporting, &changes)?;
+                        }
+                        Ok(Some((site, rendered, changes)))
+                    })();
+
+                    let Ok(Some((updated_site, mut rendered, changes))) = staged else {
+                        if *stop.borrow() {
+                            server.stop().await;
+                            return Ok(());
+                        }
+                        watcher.as_mut().expect("watching additions").reconcile();
+                        break;
+                    };
+                    sources.acknowledge_addition(path.clone(), new);
+                    watcher
+                        .as_mut()
+                        .expect("watching additions")
+                        .acknowledge_page(path, fingerprint_bytes(source.as_bytes()).value);
+                    pages = rendered.page_count();
+                    server.advance(
+                        base.clone(),
+                        changes,
+                        None,
+                        rendered.local_not_found.take().map(Arc::new),
+                    );
+                    site = updated_site;
+                    added_pages = Some(rendered);
+                    search = None;
+                    command.finish(options.output.as_deref(), Some(pages));
+                    reporting.emit(Event::Rebuilt);
+                    reporting.emit(Event::Watching {
+                        retained_previous: false,
+                    });
+                    continue;
+                }
             };
             let watcher = watcher.as_mut().expect("watching page edits");
             let command = reporting.command("rebuild");
             let update = (|| -> Result<bool, CommandError> {
                 let source = fs::read_to_string(&path)?;
-                let Some((route, page)) = sources.as_ref().expect("known page").render(
+                let current = server.current.borrow().clone();
+                let preview_sources = sources.as_ref().expect("known page");
+                let route = preview_sources.route(&site, &path);
+                let current_page = current
+                    .file(route)
+                    .ok_or(crate::site::SiteError::Evidence)?;
+                let Some((route, page, document)) = preview_sources.render(
                     &site,
                     &path,
                     source.clone(),
-                    &base,
+                    added_pages.as_ref().unwrap_or(&base),
+                    current_page,
                     &images,
                 )?
                 else {
@@ -228,7 +352,10 @@ async fn run(
                 changes.insert(page.markdown.0, Arc::new(page.markdown.1));
                 if let Some(entry) = page.search {
                     if search.is_none() {
-                        search = Some(SearchEntries::load(&base)?);
+                        let file = current
+                            .file(SEARCH_PATH)
+                            .ok_or(crate::site::SiteError::Evidence)?;
+                        search = Some(SearchEntries::load(file)?);
                     }
                     search
                         .as_mut()
@@ -238,8 +365,14 @@ async fn run(
                 if let Some(output) = &options.output {
                     base.publish_with(output, reporting, &changes)?;
                 }
+                edited_documents.insert(preview_sources.page_id(&path), document);
                 watcher.acknowledge_page(path, fingerprint_bytes(source.as_bytes()).value);
-                server.advance(base.clone(), changes, Some(format!("/{route}")));
+                server.advance(
+                    base.clone(),
+                    changes,
+                    Some(format!("/{route}")),
+                    current.local_not_found.clone(),
+                );
                 Ok(true)
             })();
             if matches!(update, Ok(true)) {
@@ -268,12 +401,7 @@ fn render_full<'a>(
     reporting: &Reporting,
 ) -> Result<(Site<'a>, RenderedSite), CommandError> {
     use crate::reporting::Phase;
-    let site = reporting
-        .run_phase(Phase::SitePreparation, "Preparing site", || {
-            Site::preview(snapshot)
-        })?
-        .with_components(true)
-        .with_site_scripts(true);
+    let site = preview_site(snapshot, reporting)?;
     let rendering = reporting.phase(Phase::Rendering, None, None);
     let rendered = crate::rendering::render_with_image_cache(&site, true, reporting, Some(images))?;
     rendering.finish();
@@ -283,6 +411,20 @@ fn render_full<'a>(
         publication.finish();
     }
     Ok((site, rendered))
+}
+
+fn preview_site<'a>(
+    snapshot: &'a crate::snapshots::Snapshot,
+    reporting: &Reporting,
+) -> Result<Site<'a>, CommandError> {
+    Ok(reporting
+        .run_phase(
+            crate::reporting::Phase::SitePreparation,
+            "Preparing site",
+            || Site::preview(snapshot),
+        )?
+        .with_components(true)
+        .with_site_scripts(true))
 }
 
 struct PreviewServer {
@@ -305,6 +447,7 @@ impl PreviewServer {
             site,
             changes: BTreeMap::new(),
             changed_route: None,
+            local_not_found: None,
             revision: getrandom::u64().map_err(std::io::Error::other)?,
         }));
         let http = AbortOnDrop(tokio::spawn(http(listener, generations, live_reload, stop)));
@@ -331,6 +474,7 @@ impl PreviewServer {
         site: Arc<RenderedSite>,
         changes: BTreeMap<String, Arc<RenderedFile>>,
         changed_route: Option<String>,
+        local_not_found: Option<Arc<RenderedFile>>,
     ) {
         let revision = self.current.borrow().revision.wrapping_add(1);
         self.current.send_replace(Arc::new(ServedGeneration {
@@ -338,6 +482,7 @@ impl PreviewServer {
             changes,
             revision,
             changed_route,
+            local_not_found,
         }));
     }
 
@@ -419,12 +564,16 @@ struct ServedGeneration {
     changes: BTreeMap<String, Arc<RenderedFile>>,
     revision: u64,
     changed_route: Option<String>,
+    local_not_found: Option<Arc<RenderedFile>>,
 }
 
 impl ServedGeneration {
     fn file(&self, path: &str) -> Option<&RenderedFile> {
         if path == crate::rendering::NOT_FOUND_PATH
-            && let Some(file) = &self.site.local_not_found
+            && let Some(file) = self
+                .local_not_found
+                .as_deref()
+                .or(self.site.local_not_found.as_ref())
         {
             return Some(file);
         }
@@ -525,9 +674,9 @@ async fn response(
         });
     let path = path.map(|path| {
         let clean = format!("{path}.html");
-        if !generation.site.files().contains_key(&path)
+        if generation.file(&path).is_none()
             && !path.ends_with(".html")
-            && generation.site.files().contains_key(&clean)
+            && generation.file(&clean).is_some()
         {
             clean
         } else {
@@ -555,7 +704,7 @@ async fn response(
     let negotiable = file.is_some_and(|file| file.media_type.starts_with("text/html"))
         && markdown_path
             .as_ref()
-            .is_some_and(|p| generation.site.files().contains_key(p));
+            .is_some_and(|p| generation.file(p).is_some());
     let file = if negotiable && markdown {
         markdown_path.as_ref().and_then(|p| generation.file(p))
     } else {
@@ -746,6 +895,7 @@ mod tests {
             site: Arc::new(crate::rendering::render_site(&site).unwrap()),
             changes: BTreeMap::new(),
             changed_route: None,
+            local_not_found: None,
             revision: 7,
         }));
         for (method, target, accept, media) in [
@@ -862,6 +1012,7 @@ mod tests {
             site: rendered.into(),
             changes: BTreeMap::new(),
             changed_route: None,
+            local_not_found: None,
             revision: 1,
         }));
         for (method, target, expected_status, destination) in [

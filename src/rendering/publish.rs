@@ -27,6 +27,10 @@ pub struct RenderedSite {
     pub(crate) local_not_found: Option<RenderedFile>,
 }
 impl RenderedSite {
+    pub(crate) fn take_files(&mut self) -> BTreeMap<String, RenderedFile> {
+        std::mem::take(&mut self.files)
+    }
+
     /// Number of rendered documentation pages, excluding assets, redirects, and the built-in error page.
     pub fn page_count(&self) -> usize {
         self.page_count
@@ -73,7 +77,9 @@ impl RenderedSite {
         before_replace: impl FnOnce() -> std::io::Result<T>,
     ) -> Result<(), crate::site::SiteError> {
         use crate::site::SiteError;
-        let mut progress = reporting.stage("Publishing site", Some(self.files.len()));
+        let paths: std::collections::BTreeSet<_> =
+            self.files.keys().chain(overrides.keys()).collect();
+        let mut progress = reporting.stage("Publishing site", Some(paths.len()));
         let parent = output
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
@@ -91,9 +97,12 @@ impl RenderedSite {
         let stage = tempfile::Builder::new()
             .prefix(".diplodocus-site-")
             .tempdir_in(parent)?;
-        for (path, file) in &self.files {
+        for path in paths {
             progress.item(path);
-            let file = overrides.get(path).map(Arc::as_ref).unwrap_or(file);
+            let file = overrides
+                .get(path)
+                .map(Arc::as_ref)
+                .unwrap_or_else(|| &self.files[path]);
             let path = stage.path().join(path);
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent)?;

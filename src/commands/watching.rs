@@ -279,18 +279,26 @@ impl Watcher {
 
 pub(super) enum PreviewChange {
     Page(PathBuf),
+    AddPage(PathBuf),
     Full,
 }
 
 fn single_preview_page(
     mut paths: BTreeSet<PathBuf>,
     sources: Option<&super::preview_edits::PreviewSources>,
-) -> Option<PathBuf> {
+) -> Option<PreviewChange> {
     if paths.len() != 1 {
         return None;
     }
     let path = paths.pop_first()?;
-    sources?.contains(&path).then_some(path)
+    let sources = sources?;
+    if sources.contains(&path) {
+        Some(PreviewChange::Page(path))
+    } else {
+        sources
+            .can_add(&path)
+            .then_some(PreviewChange::AddPage(path))
+    }
 }
 
 pub(super) struct FileEvents {
@@ -384,16 +392,15 @@ impl Watcher {
                         }
                         continue;
                     }
-                    if let Some(path) = single_preview_page(paths, sources) {
-                        return PreviewChange::Page(path);
+                    if let Some(change) = single_preview_page(paths, sources) {
+                        return change;
                     }
                     self.reconcile();
                     return PreviewChange::Full;
                 }
                 _ = self.interval.tick() => {
                     if let Some(paths) = self.scan_for_changes() {
-                        return single_preview_page(paths, sources)
-                            .map_or(PreviewChange::Full, PreviewChange::Page);
+                        return single_preview_page(paths, sources).unwrap_or(PreviewChange::Full);
                     }
                     native.sync_directories(&self.observer.directories);
                 }

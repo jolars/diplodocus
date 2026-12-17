@@ -314,14 +314,7 @@ pub(super) async fn assemble(
                 super::includes::remap(diagnostic, &expanded.ranges);
             }
             workspace.diagnostics.extend(parsed.diagnostics);
-            // Length prefixes keep collection/path punctuation from aliasing another page.
-            let id = format!(
-                "page1:{}:{}:{}:{}",
-                collection.id.len(),
-                collection.id,
-                relative.as_str().len(),
-                relative.as_str()
-            );
+            let id = super::authored_page_id(&collection.id, relative.as_str());
             let title =
                 document_title(&parsed.document).unwrap_or_else(|| relative.as_str().to_owned());
             let mut tools = builtin_tools();

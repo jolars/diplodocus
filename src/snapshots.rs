@@ -80,6 +80,39 @@ pub enum SnapshotError {
 }
 
 impl Snapshot {
+    // The preview has already validated the new source and retains the
+    // verified API, execution records, and asset bytes from its last snapshot.
+    pub(crate) fn add_preview_page(
+        &mut self,
+        page: crate::ir::Page,
+        record: ResolvedDocument,
+    ) -> Result<(), SnapshotError> {
+        let crate::validation::DocumentIdentity::Page { page: id } = &record.document else {
+            return Err(SnapshotError::Invalid("preview page identity"));
+        };
+        let std::collections::btree_map::Entry::Vacant(entry) =
+            self.workspace.pages.entry(id.clone())
+        else {
+            return Err(SnapshotError::Invalid("duplicate preview page"));
+        };
+        entry.insert(page);
+        self.documents.push(record);
+        Ok(())
+    }
+
+    pub(crate) fn update_preview_documents(
+        &mut self,
+        edits: BTreeMap<String, crate::ir::SourcedDocument>,
+    ) {
+        for (page, document) in edits {
+            self.workspace
+                .pages
+                .get_mut(&page)
+                .expect("edited preview page")
+                .document = document;
+        }
+    }
+
     /// Copy statically assembled and resolved records while rechecking inputs.
     ///
     /// This operation does not execute eligible cells. Commands that authorize

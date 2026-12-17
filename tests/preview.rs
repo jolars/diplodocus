@@ -559,10 +559,13 @@ async fn page_revision_through_failure_and_recovery(with_package: bool) {
     use diplodocus::commands::CommandRunner;
     use diplodocus::reporting::{Event, Reporter};
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     #[derive(Default)]
-    struct Reports(AtomicBool);
+    struct Reports {
+        retained: AtomicBool,
+        assemblies: AtomicUsize,
+    }
     impl Reporter for Reports {
         fn report(&self, event: Event<'_>) {
             if matches!(
@@ -571,7 +574,16 @@ async fn page_revision_through_failure_and_recovery(with_package: bool) {
                     retained_previous: true
                 }
             ) {
-                self.0.store(true, Ordering::Relaxed);
+                self.retained.store(true, Ordering::Relaxed);
+            }
+            if matches!(
+                event,
+                Event::StageStarted {
+                    label: "Loading workspace",
+                    ..
+                }
+            ) {
+                self.assemblies.fetch_add(1, Ordering::Relaxed);
             }
         }
     }
@@ -712,7 +724,7 @@ Replacement marker.
 [Broken link](missing.md)
 ",
     );
-    until(async || reports.0.load(Ordering::Relaxed)).await;
+    until(async || reports.retained.load(Ordering::Relaxed)).await;
     assert_eq!(revision(port).await, edited);
     assert_eq!(files(&output), published);
     assert!(
@@ -758,6 +770,55 @@ Another save.
             .contains("Another save.")
     );
     if with_package {
+        let assemblies = reports.assemblies.load(Ordering::Relaxed);
+        root.write("docs/new.md", "# Added page\n\n[First page](index.md).\n");
+        until(async || {
+            request(port, "/new")
+                .await
+                .is_some_and(|html| html.starts_with("HTTP/1.1 200") && html.contains("Added page"))
+        })
+        .await;
+        assert_eq!(reports.assemblies.load(Ordering::Relaxed), assemblies);
+        let html = request(port, "/new.html").await.unwrap();
+        assert!(html.contains("href=\"index.html\">First page</a>"));
+        let home = request(port, "/").await.unwrap();
+        assert!(home.contains("Recovered marker."));
+        assert!(home.contains("Added page"));
+        let markdown = request_as(port, "/new", "text/markdown").await.unwrap();
+        assert!(markdown.contains("# Added page"));
+        assert!(output.join("new.html").is_file());
+        assert!(output.join("new.md").is_file());
+
+        root.write(
+            "docs/new.md",
+            "# Added page\n\n[First page](index.md). Updated addition.\n",
+        );
+        until(async || {
+            request(port, "/new")
+                .await
+                .is_some_and(|html| html.contains("Updated addition."))
+        })
+        .await;
+        root.write(
+            "docs/other.md",
+            "# Next addition\n\n[Added page](new.md).\n",
+        );
+        until(async || {
+            request(port, "/other")
+                .await
+                .is_some_and(|html| html.contains("Next addition"))
+        })
+        .await;
+        assert!(
+            request(port, "/new")
+                .await
+                .unwrap()
+                .contains("Updated addition.")
+        );
+        let search = request(port, "/assets/search.json").await.unwrap();
+        assert!(search.contains("Next addition") && search.contains("firstApi"));
+        assert_eq!(reports.assemblies.load(Ordering::Relaxed), assemblies);
+
         let before = revision(port).await;
         // Declared package inputs must invalidate the assembled API generation,
         // even if the same file also renders as a guide page.
@@ -781,6 +842,22 @@ Another save.
                 .is_some_and(|json| json.contains("updatedApi") && !json.contains("firstApi"))
         })
         .await;
+
+        let before = revision(port).await;
+        reports.retained.store(false, Ordering::Relaxed);
+        root.write(
+            "docs/broken.md",
+            "# Broken addition\n\n[Missing](missing.md).\n",
+        );
+        until(async || reports.retained.load(Ordering::Relaxed)).await;
+        assert_eq!(revision(port).await, before);
+        assert!(!output.join("broken.html").exists());
+        assert!(
+            request(port, "/other")
+                .await
+                .unwrap()
+                .contains("Next addition")
+        );
     }
     let _ = stop.send(());
     task.await.unwrap().unwrap();

@@ -6,13 +6,18 @@ use std::sync::Arc;
 use crate::assembly::WorkspaceSources;
 use crate::configuration::{ContentConfiguration, ExecutionMode};
 use crate::documents::{document_title, includes, prepare_collection_document};
+use crate::ir::SourcedDocument;
 use crate::paths::ResolvedRepositoryPaths;
 use crate::rendering::{self, ImageCache, RenderedFile, RenderedSite};
 use crate::site::{Site, SiteError};
 use crate::validation::{self, DocumentIdentity, ResolvedWorkspace};
 
+mod addition;
+
 pub(super) struct PreviewSources {
     pages: BTreeMap<PathBuf, SourcePage>,
+    collections: Vec<(PathBuf, ContentConfiguration, ResolvedRepositoryPaths)>,
+    blocked: BTreeSet<PathBuf>,
     pub roots: BTreeSet<PathBuf>,
     pub has_packages: bool,
 }
@@ -96,7 +101,31 @@ impl PreviewSources {
                 );
             }
         }
-        if pages.is_empty() {
+        let collections: Vec<_> = sources
+            .configuration()
+            .content
+            .iter()
+            .zip(&sources.paths().content)
+            .filter(|(_, paths)| paths.path.is_dir())
+            .map(|(collection, paths)| {
+                (
+                    paths.path.clone(),
+                    collection.clone(),
+                    sources.paths().repositories[paths.repository_index].clone(),
+                )
+            })
+            .collect();
+        let allow_additions = sources
+            .configuration()
+            .content
+            .iter()
+            .all(|collection| collection.incremental.extra_inputs.is_empty());
+        let collections = if allow_additions {
+            collections
+        } else {
+            Vec::new()
+        };
+        if pages.is_empty() && collections.is_empty() {
             return None;
         }
         let roots = sources
@@ -110,6 +139,13 @@ impl PreviewSources {
             .collect();
         Some(Self {
             pages,
+            collections,
+            blocked: seen
+                .into_iter()
+                .chain(shared)
+                .chain(dependencies)
+                .chain(shared_targets.into_iter().map(Path::to_owned))
+                .collect(),
             roots,
             has_packages: !sources.workspace().packages.is_empty(),
         })
@@ -119,14 +155,26 @@ impl PreviewSources {
         self.pages.contains_key(path)
     }
 
+    pub(super) fn route<'a>(&self, site: &'a Site<'_>, path: &Path) -> &'a str {
+        &site.routes[&self.pages[path].identity]
+    }
+
+    pub(super) fn page_id(&self, path: &Path) -> String {
+        let DocumentIdentity::Page { page } = &self.pages[path].identity else {
+            unreachable!("authored preview page")
+        };
+        page.clone()
+    }
+
     pub(super) fn render(
         &self,
         site: &Site<'_>,
         path: &Path,
         source: String,
         baseline: &RenderedSite,
+        current: &RenderedFile,
         images: &ImageCache,
-    ) -> Result<Option<(String, rendering::PreviewPage)>, SiteError> {
+    ) -> Result<Option<(String, rendering::PreviewPage, SourcedDocument)>, SiteError> {
         let Some(input) = self.pages.get(path) else {
             return Ok(None);
         };
@@ -187,13 +235,13 @@ impl PreviewSources {
         let mut page = page.with_authored_document(&document, record);
         page.cells = prepared.preparation.map(|p| p.cells).unwrap_or_default();
         Ok(
-            rendering::render_preview_page(site, route, &page, baseline, images)?
-                .map(|page| (route.clone(), page)),
+            rendering::render_preview_page(site, route, &page, baseline, current, images)?
+                .map(|page| (route.clone(), page, document)),
         )
     }
 }
 
-const SEARCH_PATH: &str = "assets/search.json";
+pub(super) const SEARCH_PATH: &str = "assets/search.json";
 
 /// Keep serialized entries so a save only indexes one document.
 #[derive(Default)]
@@ -203,11 +251,10 @@ pub(super) struct SearchEntries {
 }
 
 impl SearchEntries {
-    pub(super) fn load(baseline: &RenderedSite) -> Result<Self, SiteError> {
+    pub(super) fn load(file: &RenderedFile) -> Result<Self, SiteError> {
         let mut index = Self::default();
         let entries: Vec<serde_json::Value> =
-            serde_json::from_slice(&baseline.files()[SEARCH_PATH].bytes)
-                .map_err(|_| SiteError::Evidence)?;
+            serde_json::from_slice(&file.bytes).map_err(|_| SiteError::Evidence)?;
         for entry in entries {
             if entry.get("api").and_then(|value| value.as_bool()) == Some(false)
                 && let Some(path) = entry.get("path").and_then(|value| value.as_str())

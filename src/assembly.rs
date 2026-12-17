@@ -1174,6 +1174,15 @@ fn relative(path: &Path, base: &Path) -> Result<Option<DiagnosticPath>, Assembly
     }
 }
 
+pub(crate) fn authored_page_id(collection: &str, relative: &str) -> String {
+    // Length prefixes keep collection/path punctuation from aliasing another page.
+    format!(
+        "page1:{}:{collection}:{}:{relative}",
+        collection.len(),
+        relative.len()
+    )
+}
+
 fn source(source: &SourceLocation) -> DiagnosticSource {
     DiagnosticSource::Repository {
         repository: source.repository.clone(),
