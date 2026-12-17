@@ -2118,6 +2118,19 @@ impl Renderer<'_, '_> {
                         .unwrap_or_default()
                 )
                 .unwrap(),
+                Inline::CrossReference {
+                    key, number_only, ..
+                } => write!(
+                    html,
+                    "<a class=\"cross-reference\" href=\"{}\">{}</a>",
+                    escape(&self.reference(ReferenceKind::CrossReference, key)?),
+                    escape(
+                        &self
+                            .site
+                            .cross_reference_label(self.resolved, key, *number_only)?
+                    ),
+                )
+                .unwrap(),
                 Inline::SemanticReference { target, .. } => write!(
                     html,
                     "<a href=\"{}\"><code>{}</code></a>",
@@ -2206,9 +2219,12 @@ impl Renderer<'_, '_> {
             }
             write!(
                 html,
-                ">{}{}</h{heading_level}>",
+                ">{}{}{}</h{heading_level}>",
                 self.site
                     .heading_aliases(self.route, Some(&identifier), &label, false),
+                self.cross_reference_prefix(
+                    attributes.identifier.as_ref().map(|id| id.value.as_str())
+                ),
                 self.inlines(inlines)?
             )
             .unwrap();
@@ -2319,6 +2335,7 @@ impl Renderer<'_, '_> {
                     ..
                 } => {
                     let (tag, class) = match kind {
+                        DocumentContainerKind::CrossReference => ("div", "cross-reference-target"),
                         DocumentContainerKind::Disclosure { .. } => ("details", "disclosure"),
                         DocumentContainerKind::DefinitionList => ("dl", "definition-list"),
                         DocumentContainerKind::DefinitionTerm => ("dt", "definition-term"),
@@ -2344,6 +2361,33 @@ impl Renderer<'_, '_> {
                         }
                     )
                     .unwrap();
+                    let number = self
+                        .site
+                        .local_cross_reference_label(self.resolved, identifier.as_deref());
+                    if *kind == DocumentContainerKind::CrossReference
+                        && let [
+                            Block::Table {
+                                caption,
+                                rows,
+                                alignments,
+                                ..
+                            },
+                        ] = blocks.as_slice()
+                    {
+                        self.table(&mut html, caption, rows, alignments, number.as_deref())?;
+                        write!(html, "</{tag}>").unwrap();
+                        continue;
+                    }
+                    if *kind != DocumentContainerKind::Figure
+                        && let Some(number) = &number
+                    {
+                        write!(
+                            html,
+                            "<p class=\"cross-reference-label\">{}</p>",
+                            escape(number)
+                        )
+                        .unwrap();
+                    }
                     if *kind == DocumentContainerKind::Footnotes {
                         html.push_str("<h2>Notes</h2>");
                     }
@@ -2387,16 +2431,33 @@ impl Renderer<'_, '_> {
                             }
                         }
                     } else if *kind == DocumentContainerKind::Figure {
-                        if let Some(first) = blocks.first() {
-                            html.push_str(&self.blocks(std::slice::from_ref(first))?);
-                        }
-                        if blocks.len() > 1 {
-                            write!(
-                                html,
-                                "<figcaption>{}</figcaption>",
-                                self.blocks(&blocks[1..])?
-                            )
-                            .unwrap();
+                        if let Some(number) = number {
+                            let (body, caption) = match blocks.split_last() {
+                                Some((Block::Paragraph { inlines, .. }, body))
+                                    if !body.is_empty() =>
+                                {
+                                    (body, Some(inlines))
+                                }
+                                _ => (blocks.as_slice(), None),
+                            };
+                            html.push_str(&self.blocks(body)?);
+                            write!(html, "<figcaption>{}", escape(&number)).unwrap();
+                            if let Some(caption) = caption {
+                                write!(html, ": {}", self.inlines(caption)?).unwrap();
+                            }
+                            html.push_str("</figcaption>");
+                        } else {
+                            if let Some(first) = blocks.first() {
+                                html.push_str(&self.blocks(std::slice::from_ref(first))?);
+                            }
+                            if blocks.len() > 1 {
+                                write!(
+                                    html,
+                                    "<figcaption>{}</figcaption>",
+                                    self.blocks(&blocks[1..])?
+                                )
+                                .unwrap();
+                            }
                         }
                     } else {
                         html.push_str(&self.blocks(blocks)?);
@@ -2446,7 +2507,8 @@ impl Renderer<'_, '_> {
                     };
                     write!(
                         html,
-                        "<h{level}{identifier}>{aliases}{}</h{level}>",
+                        "<h{level}{identifier}>{aliases}{}{}</h{level}>",
+                        self.cross_reference_prefix(anchor.as_deref()),
                         self.inlines(inlines)?
                     )
                     .unwrap();
@@ -2525,30 +2587,7 @@ impl Renderer<'_, '_> {
                     alignments,
                     ..
                 } => {
-                    html.push_str("<table class=\"document-table\" tabindex=\"0\">");
-                    if !caption.is_empty() {
-                        write!(html, "<caption>{}</caption>", self.inlines(caption)?).unwrap();
-                    }
-                    for row in rows {
-                        html.push_str("<tr>");
-                        let tag = if row.header { "th" } else { "td" };
-                        for (column, cell) in row.cells.iter().enumerate() {
-                            let alignment = match alignments.get(column) {
-                                Some(TableAlignment::Left) => " class=\"align-left\"",
-                                Some(TableAlignment::Center) => " class=\"align-center\"",
-                                Some(TableAlignment::Right) => " class=\"align-right\"",
-                                _ => "",
-                            };
-                            write!(
-                                html,
-                                "<{tag}{alignment}>{}</{tag}>",
-                                self.blocks(&cell.blocks)?
-                            )
-                            .unwrap();
-                        }
-                        html.push_str("</tr>");
-                    }
-                    html.push_str("</table>");
+                    self.table(&mut html, caption, rows, alignments, None)?;
                 }
                 Block::Callout {
                     kind,
@@ -2557,9 +2596,17 @@ impl Renderer<'_, '_> {
                     ..
                 } => write!(
                     html,
-                    "<aside class=\"callout\"{}><p><strong>{:?}</strong></p>{}</aside>",
+                    "<aside class=\"callout\"{}><p><strong>{}</strong></p>{}</aside>",
                     id(attributes),
-                    kind,
+                    escape(
+                        &self
+                            .site
+                            .local_cross_reference_label(
+                                self.resolved,
+                                attributes.identifier.as_ref().map(|id| id.value.as_str())
+                            )
+                            .unwrap_or_else(|| format!("{kind:?}"))
+                    ),
                     self.blocks(blocks)?
                 )
                 .unwrap(),
@@ -2579,6 +2626,55 @@ impl Renderer<'_, '_> {
         }
         Ok(html)
     }
+    fn table(
+        &mut self,
+        html: &mut String,
+        caption: &[Inline],
+        rows: &[TableRow],
+        alignments: &[TableAlignment],
+        label: Option<&str>,
+    ) -> Result<(), SiteError> {
+        html.push_str("<table class=\"document-table\" tabindex=\"0\">");
+        if !caption.is_empty() || label.is_some() {
+            html.push_str("<caption>");
+            if let Some(label) = label {
+                html.push_str(&escape(label));
+                if !caption.is_empty() {
+                    html.push_str(": ");
+                }
+            }
+            html.push_str(&self.inlines(caption)?);
+            html.push_str("</caption>");
+        }
+        for row in rows {
+            html.push_str("<tr>");
+            let tag = if row.header { "th" } else { "td" };
+            for (column, cell) in row.cells.iter().enumerate() {
+                let alignment = match alignments.get(column) {
+                    Some(TableAlignment::Left) => " class=\"align-left\"",
+                    Some(TableAlignment::Center) => " class=\"align-center\"",
+                    Some(TableAlignment::Right) => " class=\"align-right\"",
+                    _ => "",
+                };
+                write!(
+                    html,
+                    "<{tag}{alignment}>{}</{tag}>",
+                    self.blocks(&cell.blocks)?
+                )
+                .unwrap();
+            }
+            html.push_str("</tr>");
+        }
+        html.push_str("</table>");
+        Ok(())
+    }
+
+    fn cross_reference_prefix(&self, id: Option<&str>) -> String {
+        self.site
+            .local_cross_reference_label(self.resolved, id)
+            .map_or_else(String::new, |label| format!("{}: ", escape(&label)))
+    }
+
     fn code_cell(&mut self, cell: &CodeCell) -> Result<String, SiteError> {
         let ordinal = self.cell;
         self.cell += 1;
@@ -2618,6 +2714,17 @@ impl Renderer<'_, '_> {
                 .unwrap_or_default()
         )
         .unwrap();
+        if let Some(number) = self
+            .site
+            .local_cross_reference_label(self.resolved, label.map(String::as_str))
+        {
+            write!(
+                html,
+                "<p class=\"cross-reference-label\">{}</p>",
+                escape(&number)
+            )
+            .unwrap();
+        }
         if let Some(source) = view.source {
             html.push_str(&self.highlighter.render(
                 &source.iter().map(|s| s.text.as_str()).collect::<String>(),
@@ -2770,6 +2877,7 @@ pub(super) fn plain(nodes: &[Inline]) -> String {
             } => fallback.as_ref().unwrap_or(latex).clone(),
             Inline::Text { value, .. } | Inline::Code { value, .. } => value.clone(),
             Inline::SemanticReference { target, .. } => target.clone(),
+            Inline::CrossReference { key, .. } => format!("@{key}"),
             Inline::Emphasis { inlines, .. }
             | Inline::Strong { inlines, .. }
             | Inline::Styled { inlines, .. }

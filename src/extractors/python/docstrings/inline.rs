@@ -232,7 +232,8 @@ fn shift_inline(inline: &mut Inline, offset: usize) {
         | Inline::NonbreakingSpace { span }
         | Inline::Code { span, .. }
         | Inline::AutoLink { span, .. }
-        | Inline::Unsupported { span, .. } => shift(span, offset),
+        | Inline::Unsupported { span, .. }
+        | Inline::CrossReference { span, .. } => shift(span, offset),
         Inline::Emphasis { inlines, span }
         | Inline::Strong { inlines, span }
         | Inline::Styled { inlines, span, .. }

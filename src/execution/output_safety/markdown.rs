@@ -425,7 +425,10 @@ impl Live<'_> {
             .map(|node| {
                 Ok(match node {
                     Inline::Text { value, span } => FragmentInline::Text { value, span },
-                    Inline::Styled { .. } | Inline::Citation { .. } | Inline::Math { .. } => {
+                    Inline::Styled { .. }
+                    | Inline::Citation { .. }
+                    | Inline::CrossReference { .. }
+                    | Inline::Math { .. } => {
                         return Err(LiveError::Policy(MarkdownRejectionReason::Structure));
                     }
                     Inline::Space { span } => FragmentInline::Space { span },

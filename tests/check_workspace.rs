@@ -21,7 +21,7 @@ fn default_quarto_guides_resolve_and_validate_citations() {
     );
     root.write(
         "docs/numbered.qmd",
-        "---\nbibliography: [references.bib]\ncsl: numeric.csl\n---\n# Numbered\n\nSee [@smith]. See also @fig-study.\n",
+        "---\nbibliography: [references.bib]\ncsl: numeric.csl\n---\n# Numbered\n\nSee [@smith]. See also @sec-study.\n\n## Study {#sec-study}\n",
     );
     root.write(
         "docs/numeric.csl",
@@ -41,6 +41,7 @@ fn default_quarto_guides_resolve_and_validate_citations() {
     assert!(!html.contains("@smith"));
     let numbered = root.read("site/guide/numbered.html");
     assert!(numbered.contains("NUMBER1"), "{numbered}");
+    assert!(numbered.contains("href=\"#sec-study\">Section 1</a>"));
     assert!(numbered.contains("A Useful Study"));
 
     root.write("docs/references.bib", "");
@@ -51,6 +52,43 @@ fn default_quarto_guides_resolve_and_validate_citations() {
         .unwrap();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("Unknown bibliography key: smith"));
+}
+
+#[test]
+fn quarto_cross_references_reject_missing_and_ambiguous_targets() {
+    let root = support::TestWorkspace::new();
+    root.write(
+        "diplodocus.yaml",
+        "project: {name: Cross-references}\ncontent: [{path: docs, mount: guide}]\n",
+    );
+    root.write(
+        "docs/index.qmd",
+        "# Guide\n\nSee @sec-duplicate and @eq-missing.\n",
+    );
+    root.write("docs/one.qmd", "## One {#sec-duplicate}\n");
+    root.write("docs/two.qmd", "## Two {#sec-duplicate}\n");
+    let result = std::process::Command::new(cargo_bin("diplodocus"))
+        .current_dir(root.path())
+        .arg("check")
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    for key in ["sec-duplicate", "eq-missing"] {
+        assert!(
+            stderr.contains(&format!("Cannot resolve Quarto cross-reference `@{key}`")),
+            "{stderr}"
+        );
+    }
+    root.write(
+        "docs/index.qmd",
+        "# Guide\n\nSee @sec-duplicate.\n\n## Local {#sec-duplicate}\n",
+    );
+    Command::new(cargo_bin("diplodocus"))
+        .current_dir(root.path())
+        .arg("check")
+        .assert()
+        .success();
 }
 
 #[test]

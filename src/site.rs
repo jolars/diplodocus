@@ -66,6 +66,7 @@ pub struct Site<'a> {
     pub(crate) pages: BTreeMap<String, PageModel<'a>>,
     pub(crate) embedded_pages: BTreeMap<ItemReference, PageModel<'a>>,
     pub(crate) routes: BTreeMap<DocumentIdentity, String>,
+    pub(crate) cross_references: crate::validation::CrossReferences<'a>,
     pub(crate) overload_anchors: BTreeMap<ItemReference, String>,
     pub(crate) assets: &'a BTreeMap<String, ContentAsset>,
     unpublished_guide_assets: BTreeSet<&'a str>,
@@ -325,6 +326,7 @@ impl<'a> Site<'a> {
             pages: BTreeMap::new(),
             embedded_pages: BTreeMap::new(),
             routes: BTreeMap::new(),
+            cross_references: crate::validation::CrossReferences::new(workspace),
             overload_anchors: BTreeMap::new(),
             assets: inputs.assets,
             unpublished_guide_assets: BTreeSet::new(),
@@ -1218,6 +1220,36 @@ impl<'a> Site<'a> {
         self.pages.insert(route, page);
         Ok(())
     }
+    pub(crate) fn cross_reference_label(
+        &self,
+        document: Option<&ResolvedDocument>,
+        key: &str,
+        number_only: bool,
+    ) -> Result<String, SiteError> {
+        let document = document.ok_or(SiteError::Evidence)?;
+        let reference = document
+            .references
+            .iter()
+            .find(|reference| {
+                reference.kind == crate::validation::ReferenceKind::CrossReference
+                    && reference.spelling == key
+            })
+            .ok_or(SiteError::Evidence)?;
+        self.cross_references
+            .label(&document.document, &reference.target, number_only)
+            .ok_or(SiteError::Evidence)
+    }
+
+    pub(crate) fn local_cross_reference_label(
+        &self,
+        document: Option<&ResolvedDocument>,
+        identifier: Option<&str>,
+    ) -> Option<String> {
+        self.cross_references
+            .local(&document?.document, identifier?)
+            .map(|number| number.label(false))
+    }
+
     pub(crate) fn target(&self, from: &str, target: &ReferenceTarget) -> Result<String, SiteError> {
         let (route, fragment) = match target {
             ReferenceTarget::External { url } => return Ok(url.clone()),

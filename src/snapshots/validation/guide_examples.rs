@@ -51,6 +51,7 @@ pub(super) fn validate(
             collection,
             source,
             &resolved.source_ranges,
+            &page.document.document.blocks,
         )
         .map_err(|_| SnapshotError::Invalid("guide execution configuration"))?;
         require(

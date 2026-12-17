@@ -54,6 +54,12 @@ fn inlines_references(
 ) {
     for inline in inlines {
         match inline {
+            Inline::CrossReference { key, span, .. } => visit(
+                ReferenceKind::CrossReference,
+                key,
+                generated.unwrap_or(*span),
+                generated.is_some(),
+            ),
             Inline::SemanticReference { target, span, .. } => visit(
                 ReferenceKind::Semantic,
                 target,
@@ -191,14 +197,7 @@ fn collect_anchors(blocks: &[Block], anchors: &mut BTreeSet<String>, effective_l
                 }
             }
             Block::CodeCell(cell) => {
-                let label = cell.resolved_options.iter().find_map(|option| {
-                    if option.key == "label"
-                        && let CellOptionResolution::Resolved { declaration } = option.resolution
-                    {
-                        return cell.options[declaration].cooked_value.as_ref();
-                    }
-                    None
-                });
+                let label = cell.label();
                 let identifier = cell.identifier.as_ref().map(|id| &id.value);
                 if effective_labels {
                     anchors.extend(label.or(identifier).cloned());

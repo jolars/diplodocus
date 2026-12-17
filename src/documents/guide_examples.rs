@@ -194,6 +194,7 @@ pub(crate) fn prepare_retained(
     collection: &ContentCollection,
     source: &SourceLocation,
     ranges: &[IncludeSourceRange],
+    blocks: &[Block],
 ) -> Result<super::PreparedDocument, crate::configuration::ExecutionConfigurationError> {
     use crate::configuration::{ContentConfiguration, ExecutionConfiguration};
 
@@ -222,10 +223,15 @@ pub(crate) fn prepare_retained(
             declared_environment_inputs: Vec::new(),
         },
     };
-    super::prepare_collection_document_with_resources(raw, &configuration, &|target, span| {
-        super::includes::resource_target(target, span, source, ranges)
-            .unwrap_or_else(|| target.to_owned())
-    })
+    super::prepare_document_with_resources(
+        raw,
+        &configuration,
+        &|target, span| {
+            super::includes::resource_target(target, span, source, ranges)
+                .unwrap_or_else(|| target.to_owned())
+        },
+        super::cross_references::retained_mode(blocks),
+    )
 }
 
 pub(crate) fn needs_composition(workspace: &Workspace, examples: &[Example]) -> bool {

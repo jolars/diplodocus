@@ -75,13 +75,18 @@ pub(crate) fn prepare_collection_document_with_resources(
     collection: &ContentConfiguration,
     resource_target: &dyn Fn(&str, SourceSpan) -> String,
 ) -> Result<PreparedDocument, ExecutionConfigurationError> {
+    prepare_document_with_resources(source, collection, resource_target, ParseMode::Collection)
+}
+
+pub(crate) fn prepare_document_with_resources(
+    source: &str,
+    collection: &ContentConfiguration,
+    resource_target: &dyn Fn(&str, SourceSpan) -> String,
+    mode: ParseMode,
+) -> Result<PreparedDocument, ExecutionConfigurationError> {
     collection.validate_execution()?;
-    let mut parsed = parse_document_with_resources(
-        source,
-        collection.format,
-        ParseMode::Collection,
-        resource_target,
-    );
+    let mut parsed =
+        parse_document_with_resources(source, collection.format, mode, resource_target);
     if collection.format == AuthoredFormat::Documenter
         && collection.execution.mode == ExecutionMode::Execute
         && let Err(diagnostics) = super::documenter::examples(source)
@@ -125,7 +130,7 @@ pub(crate) fn prepare_collection_document_with_resources(
         context.diagnostics,
     );
     context.blocks(&parsed.document.blocks, &defaults);
-    context.check_anchors();
+    context.check_anchors(mode == ParseMode::Collection);
     let authored_anchors = context.anchors.into_keys().collect();
     let cells = context.cells;
     let execution_eligible = collection.execution.mode == ExecutionMode::Execute
@@ -167,9 +172,18 @@ impl PreparationContext<'_> {
         for block in blocks {
             match block {
                 Block::CodeCell(cell) => self.cell(cell, defaults),
-                Block::BlockQuote { blocks, .. } | Block::Container { blocks, .. } => {
-                    self.blocks(blocks, defaults)
+                Block::Container {
+                    identifier,
+                    blocks,
+                    span,
+                    ..
+                } => {
+                    if let Some(id) = identifier {
+                        self.anchor(id, *span);
+                    }
+                    self.blocks(blocks, defaults);
                 }
+                Block::BlockQuote { blocks, .. } => self.blocks(blocks, defaults),
                 Block::Callout {
                     attributes, blocks, ..
                 }
@@ -242,14 +256,15 @@ impl PreparationContext<'_> {
 
     fn attributes(&mut self, attributes: &Attributes) {
         if let Some(id) = &attributes.identifier {
-            self.anchors
-                .entry(id.value.clone())
-                .or_default()
-                .push(Anchor {
-                    span: id.span,
-                    cell: false,
-                });
+            self.anchor(&id.value, id.span);
         }
+    }
+
+    fn anchor(&mut self, id: &str, span: SourceSpan) {
+        self.anchors
+            .entry(id.into())
+            .or_default()
+            .push(Anchor { span, cell: false });
     }
 
     fn cell(&mut self, cell: &CodeCell, defaults: &ExecutionDefaults) {
@@ -302,15 +317,26 @@ impl PreparationContext<'_> {
         });
     }
 
-    fn check_anchors(&mut self) {
-        for anchors in self.anchors.values_mut() {
-            if anchors.len() < 2 || !anchors.iter().any(|a| a.cell) {
+    fn check_anchors(&mut self, typed: bool) {
+        for (id, anchors) in &mut self.anchors {
+            let cell = anchors.iter().any(|anchor| anchor.cell);
+            if anchors.len() < 2
+                || !cell && !(typed && super::cross_references::Kind::of(id).is_some())
+            {
                 continue;
             }
             anchors.sort_by_key(|a| (a.span.start, a.span.end));
             let mut diagnostic = error(
-                DiagnosticCode::InvalidCellOption,
-                "A cell label conflicts with another authored anchor on this page.",
+                if cell {
+                    DiagnosticCode::InvalidCellOption
+                } else {
+                    DiagnosticCode::UnresolvedDocumentReference
+                },
+                if cell {
+                    "A cell label conflicts with another authored anchor on this page."
+                } else {
+                    "A Quarto cross-reference ID conflicts with another authored anchor on this page."
+                },
                 anchors[0].span,
             );
             diagnostic

@@ -587,8 +587,14 @@ impl Markdown<'_, '_> {
         }
         writeln!(
             output,
-            "{} {}\n",
+            "{} {}{}\n",
             "#".repeat((level + self.heading_offset).clamp(1, 6)),
+            self.site
+                .local_cross_reference_label(
+                    self.resolved,
+                    attributes.identifier.as_ref().map(|id| id.value.as_str())
+                )
+                .map_or_else(String::new, |label| format!("{}: ", escape(&label))),
             self.inlines(inlines)?
         )
         .unwrap();
@@ -781,6 +787,19 @@ impl Markdown<'_, '_> {
                     link_url(&self.reference(ReferenceKind::Semantic, target)?)
                 )
                 .unwrap(),
+                Inline::CrossReference {
+                    key, number_only, ..
+                } => write!(
+                    output,
+                    "[{}]({})",
+                    escape(
+                        &self
+                            .site
+                            .cross_reference_label(self.resolved, key, *number_only)?
+                    ),
+                    link_url(&self.reference(ReferenceKind::CrossReference, key)?),
+                )
+                .unwrap(),
                 Inline::Unsupported { raw, .. } => output.push_str(&code(raw)),
             }
         }
@@ -870,6 +889,12 @@ impl Markdown<'_, '_> {
                     if let Some(identifier) = identifier {
                         anchor(&mut output, identifier);
                     }
+                    if let Some(label) = self
+                        .site
+                        .local_cross_reference_label(self.resolved, identifier.as_deref())
+                    {
+                        writeln!(output, "**{}**\n", escape(&label)).unwrap();
+                    }
                     output.push_str(&self.blocks(blocks)?);
                 }
                 Block::DisplayMath { latex, .. } => write!(output, "$$\n{latex}\n$$\n\n").unwrap(),
@@ -886,6 +911,15 @@ impl Markdown<'_, '_> {
                     output.push_str(&self.heading(*level, attributes, inlines, false)?);
                 }
                 Block::BlockQuote { blocks, .. } | Block::Callout { blocks, .. } => {
+                    if let Block::Callout { attributes, .. } = node
+                        && let Some(id) = &attributes.identifier
+                        && let Some(label) = self
+                            .site
+                            .local_cross_reference_label(self.resolved, Some(&id.value))
+                    {
+                        anchor(&mut output, &id.value);
+                        writeln!(output, "> **{}**\n>", escape(&label)).unwrap();
+                    }
                     for line in self.blocks(blocks)?.trim_end().lines() {
                         writeln!(output, "> {line}").unwrap();
                     }
@@ -969,6 +1003,17 @@ impl Markdown<'_, '_> {
             return Ok(fence(&cell.source, cell.language.as_deref().unwrap_or("")));
         };
         let mut output = String::new();
+        let label = options
+            .and_then(|options| options.label.value.as_ref())
+            .or_else(|| cell.identifier.as_ref().map(|id| &id.value));
+        if let Some(label) = label
+            && let Some(number) = self
+                .site
+                .local_cross_reference_label(self.resolved, Some(label))
+        {
+            anchor(&mut output, label);
+            writeln!(output, "**{}**\n", escape(&number)).unwrap();
+        }
         if let Some(source) = view.source {
             output.push_str(&fence(
                 &source.iter().map(|s| s.text.as_str()).collect::<String>(),

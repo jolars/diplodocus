@@ -86,6 +86,7 @@ pub(super) fn deferred_pages(
             collection,
             location,
             &record.source_ranges,
+            &page.document.document.blocks,
         )
         .map_err(std::io::Error::other)?;
         let examples = guide_examples::plan(

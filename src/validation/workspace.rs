@@ -43,7 +43,7 @@ pub(crate) fn external_url_allowed(kind: ReferenceKind, spelling: &str, generate
         ReferenceKind::Image => {
             !generated && matches!(url.scheme(), "https" | "http") && url.host_str().is_some()
         }
-        ReferenceKind::Semantic => false,
+        ReferenceKind::Semantic | ReferenceKind::CrossReference => false,
     }
 }
 
@@ -78,7 +78,8 @@ pub(crate) fn release_deferred(
     kind: ReferenceKind,
     spelling: &str,
 ) -> bool {
-    semantic_target(document, kind, spelling).is_some()
+    kind == ReferenceKind::CrossReference
+        || semantic_target(document, kind, spelling).is_some()
         || (kind == ReferenceKind::Link
             && spelling.starts_with("@ref ")
             && matches!(
@@ -163,6 +164,8 @@ pub enum ReferenceTarget {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ReferenceKind {
+    /// Quarto-style reference to a numbered authored anchor.
+    CrossReference,
     /// Code-only semantic reference.
     Semantic,
     /// Ordinary or automatic hyperlink.
@@ -701,6 +704,7 @@ fn resolve(
         }
     }
     let mut resolution = Resolver {
+        cross_references: super::CrossReferences::new(workspace),
         sources,
         pages,
         release_pages,
@@ -972,7 +976,10 @@ fn resolve(
             &context.document.document.blocks,
             None,
             &mut |kind, spelling, span, generated| {
-                let deferred = if release_import || workspace.release_capture {
+                let deferred = if kind == ReferenceKind::CrossReference
+                    || release_import
+                    || workspace.release_capture
+                {
                     release_deferred(context.document, kind, spelling)
                 } else {
                     semantic_target(context.document, kind, spelling).is_some()
@@ -1027,6 +1034,8 @@ fn resolve(
                             format!(
                                 "Image asset `{spelling}` failed validation. PNG and JPEG must decode completely; SVG must satisfy the inert image policy, which excludes DTDs, styles, definitions, references, and clipping paths. Convert static Matplotlib SVGs to PNG before linking them; see the SVG conversion recipe in the authoring guide."
                             )
+                        } else if kind == ReferenceKind::CrossReference {
+                            format!("Cannot resolve Quarto cross-reference `@{spelling}`. Give the target a matching typed ID and use a unique label across guides.")
                         } else {
                             format!(
                                 "Cannot resolve {kind:?} target `{spelling}` unambiguously and safely."
@@ -1147,6 +1156,7 @@ fn resolve(
 }
 
 struct Resolver<'a> {
+    cross_references: super::CrossReferences<'a>,
     sources: &'a WorkspaceSources,
     pages: BTreeMap<PathBuf, Vec<String>>,
     release_pages: BTreeMap<(String, DiagnosticPath), BTreeSet<String>>,
@@ -1348,6 +1358,12 @@ impl Resolver<'_> {
         generated: bool,
     ) -> Result<ReferenceTarget, DiagnosticCode> {
         let invalid = DiagnosticCode::UnresolvedDocumentReference;
+        if kind == ReferenceKind::CrossReference {
+            return self
+                .cross_references
+                .resolve(&context.identity, spelling)
+                .ok_or(invalid);
+        }
         if kind == ReferenceKind::Link
             && let Some(target) = super::documenter_reference(
                 self.sources.workspace(),

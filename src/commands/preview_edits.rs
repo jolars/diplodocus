@@ -204,6 +204,8 @@ impl PreviewSources {
                 != page.title
             || parsed.document.frontmatter != old.document.frontmatter
             || validation::document_anchors(&parsed.document.blocks) != record.anchors
+            || crate::documents::cross_references::numbers(&parsed.document.blocks)
+                != crate::documents::cross_references::numbers(&old.document.blocks)
         {
             return Ok(None);
         }

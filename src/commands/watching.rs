@@ -1271,7 +1271,12 @@ fn authored_assets(
 
 fn document_paths(document: &crate::ir::Document, mut visit: impl FnMut(&str)) {
     crate::validation::document_references(&document.blocks, None, &mut |kind, spelling, _, _| {
-        if kind == crate::validation::ReferenceKind::Semantic || url::Url::parse(spelling).is_ok() {
+        if matches!(
+            kind,
+            crate::validation::ReferenceKind::Semantic
+                | crate::validation::ReferenceKind::CrossReference
+        ) || url::Url::parse(spelling).is_ok()
+        {
             return;
         }
         let file = spelling.split('#').next().unwrap_or("");

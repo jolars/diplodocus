@@ -308,6 +308,97 @@ fn python_overloads_share_one_page_navigation_entry_and_search_result() {
 }
 
 #[test]
+fn quarto_cross_references_survive_snapshot_generation_without_sources() {
+    let root = support::TestWorkspace::new();
+    root.write(
+        "diplodocus.yaml",
+        "project: {name: Cross-references}\ncontent: [{path: docs, mount: guide}]\n",
+    );
+    root.write(
+        "docs/index.qmd",
+        "# Guide\n\nSee @fig-plot, @sec-analysis, and [@eq-loss; -@tbl-results].\n",
+    );
+    root.write(
+        "docs/results.qmd",
+        r##"# Results
+
+## Analysis {#sec-analysis}
+
+See @tip-example, @lst-setup, @lst-sample, and @Fig-plot.
+
+::: {#tip-example .callout-tip}
+Check the result.
+:::
+
+![First plot](https://example.com/first.png){#fig-first}
+
+![Loss plot](https://example.com/loss.png){#fig-plot}
+
+$$
+L = x^2
+$$ {#eq-loss}
+
+| Input | Loss |
+|-------|------|
+| 2     | 4    |
+
+: Calculated results {#tbl-results}
+
+```{#lst-setup .python lst-cap="Define the input"}
+x = 2
+```
+
+```{python}
+#| label: lst-sample
+print(x)
+```
+"##,
+    );
+    let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+    let snapshot = Snapshot::from_sources(&sources, &resolve_workspace(&sources).unwrap()).unwrap();
+    let artifact = tempfile::tempdir().unwrap();
+    let path = artifact.path().join("snapshot.sqlite");
+    snapshot.publish(&path).unwrap();
+    drop(sources);
+    drop(root);
+
+    let loaded = Snapshot::load(&path).unwrap();
+    let rendered =
+        diplodocus::rendering::render_site(&diplodocus::site::Site::new(&loaded).unwrap()).unwrap();
+    let file = |path: &str| std::str::from_utf8(&rendered.files()[path].bytes).unwrap();
+    let guide = file("guide/index.html");
+    let results = file("guide/results.html");
+    for (id, label) in [
+        ("fig-plot", "Figure 2"),
+        ("sec-analysis", "Section 1"),
+        ("eq-loss", "Equation 1"),
+        ("tbl-results", "1"),
+    ] {
+        assert!(
+            guide.contains(&format!("href=\"results.html#{id}\">{label}</a>")),
+            "{id}"
+        );
+        assert_eq!(results.matches(&format!("id=\"{id}\"")).count(), 1, "{id}");
+    }
+    for (id, label) in [
+        ("tip-example", "Tip 1"),
+        ("lst-setup", "Listing 1"),
+        ("lst-sample", "Listing 2"),
+    ] {
+        assert!(
+            results.contains(&format!("href=\"#{id}\">{label}</a>")),
+            "{id}"
+        );
+        assert_eq!(results.matches(&format!("id=\"{id}\"")).count(), 1, "{id}");
+    }
+    assert!(results.contains("<figcaption>Figure 2: Loss plot</figcaption>"));
+    assert!(results.contains("<caption>Table 1: Calculated results"));
+    assert!(results.contains("Define the input"));
+    assert!(file("guide/index.md").contains("[Figure 2](<results.html#fig-plot>)"));
+    assert!(file("guide/results.md").contains("<a id=\"tip-example\"></a>"));
+}
+
+#[test]
 fn highlighting_survives_snapshot_generation_without_sources() {
     let root = support::TestWorkspace::new();
     root.write(

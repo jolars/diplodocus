@@ -378,6 +378,7 @@ impl Snapshot {
                 (a.reference.path.clone(), a)
             })
             .collect();
+        let cross_references = crate::validation::CrossReferences::new(workspace);
         for (identity, (document, owner)) in expected_documents {
             if !workspace.release_capture {
                 crate::components::validate_blocks(&document.document.blocks, &known_components)
@@ -411,8 +412,9 @@ impl Snapshot {
                     if !(workspace.release_capture
                         && crate::validation::release_deferred(document, kind, spelling)
                         || self.bundle
-                            && crate::validation::semantic_target(document, kind, spelling)
-                                .is_some())
+                            && (kind == ReferenceKind::CrossReference
+                                || crate::validation::semantic_target(document, kind, spelling)
+                                    .is_some()))
                     {
                         references.push((kind, spelling.to_owned(), generated));
                     }
@@ -429,6 +431,15 @@ impl Snapshot {
                     kind == reference.kind && spelling == reference.spelling,
                     "reference association",
                 )?;
+                if kind == ReferenceKind::CrossReference {
+                    require(
+                        !generated_output
+                            && cross_references.resolve(&identity, &spelling).as_ref()
+                                == Some(&reference.target),
+                        "Quarto cross-reference target",
+                    )?;
+                    continue;
+                }
                 let rd_help = kind == ReferenceKind::Link
                     && matches!(&document.source_format, DocumentFormat::Extracted { name } if name == "rd")
                     && spelling.starts_with("@ref ");

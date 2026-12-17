@@ -1,0 +1,319 @@
+//! Typed identifiers shared by the QMD parser and the workspace reference index.
+
+use std::collections::BTreeMap;
+
+use super::span;
+use panache_parser::syntax::{
+    AstNode, AttributeNode, CodeInfo, DisplayMath, SyntaxKind, SyntaxNode,
+};
+
+use crate::ir::{Block, CalloutKind, DocumentContainerKind, Inline, SourceSpan};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Kind {
+    Figure,
+    Table,
+    Equation,
+    Listing,
+    Section,
+    Note,
+    Tip,
+    Warning,
+    Important,
+    Caution,
+}
+
+impl Kind {
+    pub(crate) fn of(key: &str) -> Option<Self> {
+        let (prefix, identifier) = key.split_once('-')?;
+        if identifier.is_empty()
+            || identifier
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control())
+        {
+            return None;
+        }
+        Some(match prefix.to_ascii_lowercase().as_str() {
+            "fig" => Self::Figure,
+            "tbl" => Self::Table,
+            "eq" => Self::Equation,
+            "lst" => Self::Listing,
+            "sec" => Self::Section,
+            "nte" => Self::Note,
+            "tip" => Self::Tip,
+            "wrn" => Self::Warning,
+            "imp" => Self::Important,
+            "cau" => Self::Caution,
+            _ => return None,
+        })
+    }
+
+    fn callout(kind: CalloutKind) -> Self {
+        match kind {
+            CalloutKind::Note => Self::Note,
+            CalloutKind::Tip => Self::Tip,
+            CalloutKind::Warning => Self::Warning,
+            CalloutKind::Important => Self::Important,
+            CalloutKind::Caution => Self::Caution,
+        }
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Figure => "Figure",
+            Self::Table => "Table",
+            Self::Equation => "Equation",
+            Self::Listing => "Listing",
+            Self::Section => "Section",
+            Self::Note => "Note",
+            Self::Tip => "Tip",
+            Self::Warning => "Warning",
+            Self::Important => "Important",
+            Self::Caution => "Caution",
+        }
+    }
+}
+
+pub(super) fn equation(paragraph: &SyntaxNode) -> Option<Block> {
+    let equation = paragraph.children().find_map(DisplayMath::cast)?;
+    let attribute = paragraph.children().find_map(AttributeNode::cast)?;
+    let source = paragraph.text().to_string();
+    let math = equation.syntax().text().to_string();
+    let trailing = source.trim().strip_prefix(math.trim())?.trim();
+    if attribute.syntax().text() != trailing {
+        return None;
+    }
+    let id = attribute
+        .id()
+        .filter(|id| Kind::of(id) == Some(Kind::Equation))?;
+    let range = span(paragraph.text_range());
+    Some(wrap(
+        DocumentContainerKind::CrossReference,
+        id,
+        vec![Block::DisplayMath {
+            latex: equation.content(),
+            fallback: None,
+            span: span(equation.syntax().text_range()),
+        }],
+        range,
+    ))
+}
+
+pub(super) fn listing(block: Block, info: &CodeInfo, range: SourceSpan) -> Block {
+    let Some(id) = info
+        .syntax()
+        .children_with_tokens()
+        .filter_map(|element| element.into_token())
+        .find(|token| token.kind() == SyntaxKind::ATTR_ID)
+        .and_then(|id| id.text().strip_prefix('#').map(str::to_owned))
+        .filter(|id| Kind::of(id) == Some(Kind::Listing))
+    else {
+        return block;
+    };
+
+    let mut blocks = vec![block];
+    let caption = info.syntax().children().find_map(|node| {
+        if node.kind() != SyntaxKind::ATTR_KEY_VALUE {
+            return None;
+        }
+        let mut tokens = node
+            .children_with_tokens()
+            .filter_map(|child| child.into_token());
+        let key = tokens.find(|token| token.kind() == SyntaxKind::ATTR_KEY)?;
+        if key.text() != "lst-cap" {
+            return None;
+        }
+        tokens.find(|token| token.kind() == SyntaxKind::ATTR_VALUE)
+    });
+    if let Some(caption) = caption {
+        let raw = caption.text();
+        let value = raw
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .or_else(|| raw.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+            .unwrap_or(raw)
+            .to_owned();
+        let span = span(caption.text_range());
+        blocks.push(Block::Paragraph {
+            inlines: vec![Inline::Text { value, span }],
+            span,
+        });
+    }
+    wrap(DocumentContainerKind::CrossReference, id, blocks, range)
+}
+
+pub(super) fn reference(raw: &str, span: SourceSpan) -> Option<Inline> {
+    let (number_only, key) = raw.strip_prefix("-@").map_or_else(
+        || raw.strip_prefix('@').map(|key| (false, key)),
+        |key| Some((true, key)),
+    )?;
+    let key = key
+        .strip_prefix('{')
+        .and_then(|key| key.strip_suffix('}'))
+        .unwrap_or(key);
+    Kind::of(key)?;
+    let (prefix, identifier) = key.split_once('-')?;
+    Some(Inline::CrossReference {
+        key: format!("{}-{identifier}", prefix.to_ascii_lowercase()),
+        number_only,
+        span,
+    })
+}
+
+pub(super) fn reference_group(raw: &str, span: SourceSpan) -> Option<Vec<Inline>> {
+    let inner = raw.strip_prefix('[')?.strip_suffix(']')?;
+    let mut inlines = Vec::new();
+    for part in inner.split(';') {
+        let part = part.trim();
+        // Leave ordinary citations and citation affixes to the bibliography resolver.
+        if part.chars().any(char::is_whitespace) {
+            return None;
+        }
+        if !inlines.is_empty() {
+            inlines.push(Inline::Text {
+                value: "; ".into(),
+                span,
+            });
+        }
+        inlines.push(reference(part, span)?);
+    }
+    Some(inlines)
+}
+
+pub(super) fn wrap(
+    kind: DocumentContainerKind,
+    identifier: String,
+    blocks: Vec<Block>,
+    span: SourceSpan,
+) -> Block {
+    Block::Container {
+        kind,
+        identifier: Some(identifier),
+        blocks,
+        span,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Number {
+    kind: Kind,
+    ordinal: usize,
+}
+
+impl Number {
+    pub(crate) fn label(self, number_only: bool) -> String {
+        if number_only {
+            return self.ordinal.to_string();
+        }
+        format!("{} {}", self.kind.name(), self.ordinal)
+    }
+}
+
+/// Number typed anchors independently by type, in authored order on each page.
+pub(crate) fn numbers(blocks: &[Block]) -> BTreeMap<String, Number> {
+    let mut next = BTreeMap::<_, usize>::new();
+    let mut result = BTreeMap::new();
+    walk(blocks, &mut |block| {
+        let target = match block {
+            Block::Container {
+                kind: DocumentContainerKind::CrossReference | DocumentContainerKind::Figure,
+                identifier: Some(id),
+                ..
+            } => Kind::of(id).map(|kind| (id, kind)),
+            Block::Container {
+                kind: DocumentContainerKind::GeneratedChunk,
+                identifier: Some(id),
+                ..
+            } => cell_kind(id).map(|kind| (id, kind)),
+            Block::Heading { attributes, .. } => attributes
+                .identifier
+                .as_ref()
+                .filter(|id| Kind::of(&id.value) == Some(Kind::Section))
+                .map(|id| (&id.value, Kind::Section)),
+            Block::Callout {
+                kind, attributes, ..
+            } => attributes
+                .identifier
+                .as_ref()
+                .filter(|id| Kind::of(&id.value) == Some(Kind::callout(*kind)))
+                .map(|id| (&id.value, Kind::callout(*kind))),
+            Block::CodeCell(cell) => cell
+                .label()
+                .or(cell.identifier.as_ref().map(|id| &id.value))
+                .and_then(|id| cell_kind(id).map(|kind| (id, kind))),
+            _ => None,
+        };
+        if let Some((id, kind)) = target {
+            let ordinal = next.entry(kind).or_default();
+            *ordinal += 1;
+            result.insert(
+                id.clone(),
+                Number {
+                    kind,
+                    ordinal: *ordinal,
+                },
+            );
+        }
+    });
+    result
+}
+
+/// Reparse old execution evidence with the same treatment of unsupported
+/// syntax it had at extraction time. An unchanged document works in either mode.
+pub(crate) fn retained_mode(blocks: &[Block]) -> super::ParseMode {
+    let mut typed = false;
+    walk(blocks, &mut |block| {
+        typed |= matches!(
+            block,
+            Block::Container {
+                kind: DocumentContainerKind::CrossReference | DocumentContainerKind::Figure,
+                identifier: Some(_),
+                ..
+            }
+        );
+    });
+    if !typed {
+        crate::validation::document_references(blocks, None, &mut |kind, _, _, _| {
+            typed |= kind == crate::validation::ReferenceKind::CrossReference;
+        });
+    }
+    if typed {
+        super::ParseMode::Collection
+    } else {
+        super::ParseMode::LegacyCollection
+    }
+}
+
+fn walk(blocks: &[Block], visit: &mut impl FnMut(&Block)) {
+    for block in blocks {
+        visit(block);
+        match block {
+            Block::Container {
+                kind: DocumentContainerKind::GeneratedChunk | DocumentContainerKind::GeneratedOutput,
+                ..
+            } => {}
+            Block::Container { blocks, .. }
+            | Block::BlockQuote { blocks, .. }
+            | Block::Callout { blocks, .. }
+            | Block::Component { blocks, .. }
+            | Block::Tabset { blocks, .. } => walk(blocks, visit),
+            Block::List { items, .. } => {
+                for item in items {
+                    walk(&item.blocks, visit);
+                }
+            }
+            Block::Table { rows, .. } => {
+                for row in rows {
+                    for cell in &row.cells {
+                        walk(&cell.blocks, visit);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn cell_kind(id: &str) -> Option<Kind> {
+    Kind::of(id).filter(|kind| matches!(kind, Kind::Figure | Kind::Table | Kind::Listing))
+}

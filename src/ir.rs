@@ -313,6 +313,8 @@ impl Block {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DocumentContainerKind {
+    /// An authored block with a typed Quarto cross-reference identifier.
+    CrossReference,
     /// A disclosure whose first paragraph is its summary and remaining blocks are its body.
     Disclosure {
         /// Whether the disclosure is initially expanded in HTML.
@@ -396,6 +398,19 @@ pub struct CodeCell {
     pub code_span: Option<SourceSpan>,
     /// Full fenced-cell range.
     pub span: SourceSpan,
+}
+
+impl CodeCell {
+    pub(crate) fn label(&self) -> Option<&String> {
+        self.resolved_options.iter().find_map(|option| {
+            if option.key == "label"
+                && let CellOptionResolution::Resolved { declaration } = option.resolution
+            {
+                return self.options.get(declaration)?.cooked_value.as_ref();
+            }
+            None
+        })
+    }
 }
 
 /// Origin of a cell-option declaration.
@@ -510,6 +525,15 @@ pub enum CalloutKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Inline {
+    /// A Quarto reference to a numbered block in an authored guide.
+    CrossReference {
+        /// Target identifier including its type prefix.
+        key: String,
+        /// Whether to omit the type name from the rendered link.
+        number_only: bool,
+        /// Full source range in the enclosing document.
+        span: SourceSpan,
+    },
     /// Additional semantic inline formatting.
     Styled {
         /// Requested formatting.

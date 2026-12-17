@@ -221,6 +221,40 @@ Add a language label such as `python` to a code fence for syntax highlighting.
 Use `text` for plain output. Run `diplodocus check` to see diagnostics for
 unsupported markup, including raw HTML and unrecognized directives.
 
+## Numbered cross-references
+
+Give a figure, table, display equation, listing, section, or callout a typed ID
+in a QMD page. Refer to it with `@fig-loss` or the corresponding ID. For
+example, this renders the image with a numbered caption and links to it as
+**Figure 1**.
+
+```markdown
+The training loss falls steadily in @fig-loss.
+
+![Training loss by iteration](plots/loss.png){#fig-loss}
+```
+
+  | Target   | Where to put the ID                                                                   |
+  | ------   | -------------------                                                                   |
+  | Figure   | On a standalone image, or on a fenced div with a final caption paragraph              |
+  | Table    | At the end of a pipe table caption, as in `: Results {#tbl-results}`                  |
+  | Equation | After the closing math delimiters, as in `$$ {#eq-loss}`                              |
+  | Listing  | On a display fence, as in `{#lst-setup .python lst-cap="Setup"}`                      |
+  | Section  | At the end of a heading, as in `## Installation {#sec-install}`                       |
+  | Callout  | On the callout div, using `nte-`, `tip-`, `wrn-`, `imp-`, or `cau-` to match its type |
+
+You can also use a fenced div with a `tbl-` or `lst-` ID around a table or
+listing. For a fenced executable cell, use its `label` option with a `fig-`,
+`tbl-`, or `lst-` prefix to reference the cell.
+
+Numbering starts at 1 for each target type on each page and follows the order of
+the labeled targets. Use `[-@fig-loss]` to link with just the number, or
+`[@fig-loss; @tbl-results]` for a group of links.
+
+References look for a target on the current page first. To link to a target in
+another guide, use an ID that identifies one target across the published guides.
+`diplodocus check` reports missing and ambiguous targets.
+
 ## Citations
 
 In a Quarto Markdown page, list a local BibTeX file in the page front matter.

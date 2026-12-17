@@ -51,6 +51,7 @@ impl PreviewSources {
             .parsed;
         if !parsed.diagnostics.is_empty()
             || citations::needs_resolution(collection.format, &mut parsed.document)
+            || !crate::documents::cross_references::numbers(&parsed.document.blocks).is_empty()
         {
             return None;
         }

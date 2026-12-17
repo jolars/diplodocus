@@ -2,7 +2,7 @@ use super::*;
 use serde::{Deserialize, Serialize};
 
 use crate::assembly::ExecutedWorkspace;
-use crate::documents::{includes, prepare_collection_document_with_resources};
+use crate::documents::{cross_references, includes, prepare_document_with_resources};
 use crate::execution::output_safety::*;
 use crate::execution::validated::{
     DiagnosticEvidence, OutputProducer, OwnedRepresentation, SlotEvidence,
@@ -224,12 +224,16 @@ impl Snapshot {
                 },
             };
             let ranges = source_maps.get(id).copied().unwrap_or_default();
-            let parsed =
-                prepare_collection_document_with_resources(raw, &configuration, &|target, span| {
+            let parsed = prepare_document_with_resources(
+                raw,
+                &configuration,
+                &|target, span| {
                     includes::resource_target(target, span, &stored.record.page.source, ranges)
                         .unwrap_or_else(|| target.to_owned())
-                })
-                .map_err(|_| SnapshotError::Invalid("execution configuration"))?;
+                },
+                cross_references::retained_mode(&page.document.document.blocks),
+            )
+            .map_err(|_| SnapshotError::Invalid("execution configuration"))?;
             let preparation = parsed
                 .preparation
                 .ok_or(SnapshotError::Invalid("authored preparation"))?;

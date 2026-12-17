@@ -576,7 +576,7 @@ fn jupyter_snapshot_reloads_citations_without_the_bibliography_file() {
     let root = executable_workspace();
     root.write(
         "core/docs/index.qmd",
-        "---\nbibliography: references.bib\n---\n# Study\n\nSee [@smith].\n\n```{python}\nprint('cell output')\n```\n",
+        "---\nbibliography: references.bib\n---\n# Study\n\nSee [@smith] and @lst-output.\n\n```{python}\n#| label: lst-output\nprint('cell output')\n```\n",
     );
     root.write(
         "core/docs/references.bib",
@@ -590,6 +590,10 @@ fn jupyter_snapshot_reloads_citations_without_the_bibliography_file() {
     let content = loaded.canonical_export().unwrap();
     assert!(content.contains("A Useful Study"));
     assert!(content.contains("cell output"));
+    let site = diplodocus::site::Site::new(&loaded).unwrap();
+    let rendered = diplodocus::rendering::render_site(&site).unwrap();
+    let html = std::str::from_utf8(&rendered.files()["index.html"].bytes).unwrap();
+    assert!(html.contains("href=\"#lst-output\">Listing 1</a>"));
 }
 
 #[cfg(target_os = "linux")]

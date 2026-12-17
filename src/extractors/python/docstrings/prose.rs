@@ -216,7 +216,8 @@ fn remap_inlines(inlines: &mut [Inline], offsets: &[usize]) {
             | Inline::Code { span, .. }
             | Inline::AutoLink { span, .. }
             | Inline::Math { span, .. }
-            | Inline::Unsupported { span, .. } => remap(span, offsets),
+            | Inline::Unsupported { span, .. }
+            | Inline::CrossReference { span, .. } => remap(span, offsets),
         }
     }
 }

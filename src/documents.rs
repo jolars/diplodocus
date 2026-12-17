@@ -19,9 +19,11 @@ use crate::diagnostics::{
 };
 use crate::ir::{
     AttributeKeyValue, Attributes, Block, CalloutKind, CellOption, CellOptionResolution, CodeCell,
-    Document, Inline, ListItem, MetadataEntry, MetadataValue, ResolvedCellOption, SourceSegment,
-    SourceSpan, SpannedString, TableAlignment, TableCell, TableRow,
+    Document, DocumentContainerKind, Inline, ListItem, MetadataEntry, MetadataValue,
+    ResolvedCellOption, SourceSegment, SourceSpan, SpannedString, TableAlignment, TableCell,
+    TableRow,
 };
+pub(crate) mod cross_references;
 pub(crate) mod documenter;
 mod fragments;
 pub(crate) mod guide_examples;
@@ -33,6 +35,7 @@ mod rmarkdown;
 pub use fragments::{MarkdownFragmentOrigin, MarkdownFragmentParse, parse_markdown_fragment};
 pub(crate) use layout::PageLayout;
 pub(crate) use preparation::prepare_collection_document_with_resources;
+pub(crate) use preparation::prepare_document_with_resources;
 pub use preparation::{PreparedDocument, QmdPreparation, prepare_collection_document};
 pub use rmarkdown::{RmdPreparation, parse_evaluated_rmd, prepare_rmd_document};
 
@@ -104,6 +107,7 @@ pub(crate) enum ParseMode {
     Fragment,
     JsDoc,
     Collection,
+    LegacyCollection,
     Evaluated,
 }
 
@@ -180,6 +184,8 @@ pub(crate) fn parse_document_with_resources(
         .collect();
     let mut context = AdapterContext {
         format,
+        cross_references: matches!(mode, ParseMode::Collection | ParseMode::Authored)
+            && format == AuthoredFormat::Qmd,
         resource_target,
         fragment,
         fragment_sources,
@@ -237,7 +243,9 @@ pub(crate) fn parse_document_with_resources(
             span: span(parsed.document().syntax().text_range()),
         });
     }
-    if mode == ParseMode::Collection && format == AuthoredFormat::Qmd {
+    if matches!(mode, ParseMode::Collection | ParseMode::LegacyCollection)
+        && format == AuthoredFormat::Qmd
+    {
         context
             .diagnostics
             .extend(preparation::syntax_diagnostics(parsed.document().syntax()));
@@ -281,6 +289,7 @@ pub fn parse_collection_document(
 struct AdapterContext<'a> {
     resource_target: &'a dyn Fn(&str, SourceSpan) -> String,
     format: AuthoredFormat,
+    cross_references: bool,
     fragment: bool,
     jsdoc: bool,
     fragment_sources: HashMap<TextRange, Vec<SourceSegment>>,
@@ -306,6 +315,11 @@ impl AdapterContext<'_> {
             | BlockNode::ReferenceDefinition(_)
             | BlockNode::Trivia(_) => None,
             BlockNode::Paragraph(paragraph) => {
+                if self.cross_references
+                    && let Some(equation) = cross_references::equation(paragraph.syntax())
+                {
+                    return Some(equation);
+                }
                 // Panache retains GFM dollar display equations inside paragraphs.
                 if self.format == AuthoredFormat::Gfm
                     && let Some(math) = paragraph
@@ -411,6 +425,28 @@ impl AdapterContext<'_> {
                     }
                 }
                 let Some(callout) = div.quarto_callout() else {
+                    if self.cross_references
+                        && let Some(id) = div.attributes().and_then(|attributes| attributes.id())
+                        && let Some(kind) = cross_references::Kind::of(&id)
+                        && matches!(
+                            kind,
+                            cross_references::Kind::Figure
+                                | cross_references::Kind::Table
+                                | cross_references::Kind::Listing
+                        )
+                    {
+                        let kind = if kind == cross_references::Kind::Figure {
+                            DocumentContainerKind::Figure
+                        } else {
+                            DocumentContainerKind::CrossReference
+                        };
+                        return Some(cross_references::wrap(
+                            kind,
+                            id,
+                            div.block_nodes().filter_map(|b| self.block(b)).collect(),
+                            span(div.syntax().text_range()),
+                        ));
+                    }
                     return Some(self.unsupported(
                         format!("{:?}", div.syntax().kind()),
                         div.syntax().text().to_string(),
@@ -455,10 +491,48 @@ impl AdapterContext<'_> {
                         span: range,
                     })
                 }
-                Some(image) => Some(Block::Paragraph {
-                    inlines: vec![self.image(image)],
-                    span: span(figure.syntax().text_range()),
-                }),
+                Some(image) => {
+                    let range = span(figure.syntax().text_range());
+                    let mut image = self.image(image);
+                    if self.cross_references
+                        && let Inline::Image {
+                            attributes, alt, ..
+                        } = &mut image
+                        && attributes.identifier.as_ref().is_some_and(|id| {
+                            cross_references::Kind::of(&id.value)
+                                == Some(cross_references::Kind::Figure)
+                        })
+                    {
+                        let id = attributes
+                            .identifier
+                            .take()
+                            .expect("figure identifier")
+                            .value;
+                        let caption = alt.clone();
+                        let mut blocks = vec![Block::Paragraph {
+                            inlines: vec![image],
+                            span: range,
+                        }];
+                        if !caption.is_empty() {
+                            // The caption renders the author markup, while the image consumes
+                            // the same content as plain text.
+                            blocks.push(Block::Paragraph {
+                                inlines: caption,
+                                span: range,
+                            });
+                        }
+                        return Some(cross_references::wrap(
+                            DocumentContainerKind::Figure,
+                            id,
+                            blocks,
+                            range,
+                        ));
+                    }
+                    Some(Block::Paragraph {
+                        inlines: vec![image],
+                        span: range,
+                    })
+                }
                 None => Some(self.unsupported(
                     format!("{:?}", figure.syntax().kind()),
                     figure.syntax().text().to_string(),
@@ -669,12 +743,19 @@ impl AdapterContext<'_> {
             });
         }
 
-        Block::CodeBlock {
+        let range = span(code.syntax().text_range());
+        let block = Block::CodeBlock {
             language: code.language(),
             source: code.code_source(),
             source_segments: source_segments(code.code_source_segments()),
-            span: span(code.syntax().text_range()),
+            span: range,
+        };
+        if self.cross_references
+            && let Some(info) = code.info()
+        {
+            return cross_references::listing(block, &info, range);
         }
+        block
     }
 
     fn table(&mut self, table: PanacheTable) -> Block {
@@ -684,9 +765,28 @@ impl AdapterContext<'_> {
         let PanacheTable::Pipe(table) = table else {
             return self.unsupported_syntax(table.syntax());
         };
-        let caption = table
-            .caption()
-            .map(|caption| self.inlines(caption.inline_nodes()))
+        let caption_node = table.caption();
+        let identifier = caption_node
+            .as_ref()
+            .filter(|_| self.cross_references)
+            .and_then(|caption| {
+                caption
+                    .syntax()
+                    .children()
+                    .find_map(panache_parser::syntax::AttributeNode::cast)
+            })
+            .and_then(|attribute| attribute.id())
+            .filter(|id| cross_references::Kind::of(id) == Some(cross_references::Kind::Table));
+        let caption = caption_node
+            .map(|caption| {
+                self.inlines(caption.inline_nodes().filter(|node| {
+                    identifier.is_none()
+                        || !matches!(
+                            node.syntax_kind(),
+                            SyntaxKind::ATTRIBUTE | SyntaxKind::TABLE_CAPTION_PREFIX
+                        )
+                }))
+            })
             .unwrap_or_default();
         let alignments = table
             .alignments()
@@ -732,28 +832,48 @@ impl AdapterContext<'_> {
                 span: span(row.syntax().text_range()),
             })
             .collect();
-        Block::Table {
+        let range = span(table.syntax().text_range());
+        let block = Block::Table {
             caption,
             alignments,
             rows,
-            span: span(table.syntax().text_range()),
+            span: range,
+        };
+        if let Some(id) = identifier {
+            return cross_references::wrap(
+                DocumentContainerKind::CrossReference,
+                id,
+                vec![block],
+                range,
+            );
         }
+        block
     }
 
     fn inlines(&mut self, nodes: impl Iterator<Item = InlineNode>) -> Vec<Inline> {
         // Container prefixes retain source indentation and quote markers. The
         // parser emits separate breaks, which preserve continuation spacing.
-        nodes
-            .filter(|node| node.syntax_kind() != SyntaxKind::LINE_PREFIX)
-            .filter(|node| {
-                !matches!(node, InlineNode::Unknown(node) if node.syntax_element()
-                    .as_node()
-                    .cloned()
-                    .and_then(InlineHtml::cast)
-                    .is_some_and(|html| html.is_comment()))
-            })
-            .map(|node| self.inline(node))
-            .collect()
+        let mut inlines = Vec::new();
+        for node in nodes.filter(|node| node.syntax_kind() != SyntaxKind::LINE_PREFIX) {
+            if matches!(&node, InlineNode::Unknown(node) if node.syntax_element()
+                .as_node()
+                .cloned()
+                .and_then(InlineHtml::cast)
+                .is_some_and(|html| html.is_comment()))
+            {
+                continue;
+            }
+            if self.cross_references
+                && node.syntax_kind() == SyntaxKind::CITATION
+                && let Some(group) =
+                    cross_references::reference_group(&node.source_text(), span(node.text_range()))
+            {
+                inlines.extend(group);
+            } else {
+                inlines.push(self.inline(node));
+            }
+        }
+        inlines
     }
 
     fn inline(&mut self, inline: InlineNode) -> Inline {
@@ -862,6 +982,16 @@ impl AdapterContext<'_> {
                 span: span(code.syntax().text_range()),
             },
             InlineNode::Unknown(node) => {
+                if self.cross_references
+                    && matches!(
+                        node.syntax_kind(),
+                        SyntaxKind::CROSSREF | SyntaxKind::CITATION
+                    )
+                    && let Some(reference) =
+                        cross_references::reference(&fallback_raw, span(fallback_range))
+                {
+                    return reference;
+                }
                 if (self.format == AuthoredFormat::Rmd
                     || (self.format == AuthoredFormat::Qmd && !self.fragment))
                     && let Some(syntax) = node.syntax_element().as_node()
@@ -1304,6 +1434,7 @@ pub(crate) fn inline_text(inlines: &[Inline]) -> String {
                 target.clone()
             }
             Inline::Unsupported { raw, .. } => raw.clone(),
+            Inline::CrossReference { key, .. } => format!("@{key}"),
             Inline::Math {
                 latex, fallback, ..
             } => fallback.as_ref().unwrap_or(latex).clone(),

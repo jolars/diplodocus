@@ -34,7 +34,7 @@ raise AssertionError("illustrative fence ran")
 
 const QMD_GUIDE: &str = r#"# Shared guide
 
-[Jump to the result](#result).
+[Jump to the result](#result) and see @fig-r-result.
 
 ```{python}
 #| package: demo
@@ -53,6 +53,7 @@ print("Python result:", value)
 ```
 
 ```{r}
+#| label: fig-r-result
 stopifnot(readLines("executed", warn = FALSE) == "python")
 writeLines("r", "executed")
 value <- answer()
@@ -150,6 +151,8 @@ fn assert_shared_guide(extension: &str, guide: &str, format: &str, failure: &str
     if extension == "qmd" {
         assert!(html.contains("href=\"#result\""));
         assert!(html.contains("id=\"result\""));
+        assert!(html.contains("href=\"#fig-r-result\">Figure 1</a>"));
+        assert!(html.contains("id=\"fig-r-result\""));
         assert!(html.contains("illustrative fence ran"));
         assert!(!html.contains("hidden setup output"));
         assert!(!html.contains("hidden figure output"));
