@@ -228,9 +228,7 @@ async fn prepare_snapshot_inner(
             Snapshot::from_sources(&sources, &resolved)
         })?;
         if attempt.watch_sources {
-            attempt.preview = Some(super::preview_edits::PreviewSources::new(
-                &sources, &resolved,
-            ));
+            attempt.preview = super::preview_edits::PreviewSources::new(&sources, &resolved);
         }
         return Ok((output, snapshot));
     }
@@ -284,6 +282,10 @@ async fn prepare_snapshot_inner(
                 .map_err(crate::snapshots::SnapshotError::Io)?;
             Ok::<_, crate::snapshots::SnapshotError>(snapshot)
         })?;
+        if attempt.watch_sources && !publish_snapshot {
+            attempt.preview =
+                super::preview_edits::PreviewSources::new(executed.sources(), &resolved);
+        }
         executed.discard()?;
         snapshot
     };
@@ -298,12 +300,16 @@ async fn prepare_snapshot_inner(
             return Err(CommandError::UnsupportedExecution);
         }
         let resolved = resolve_workspace(&sources)?;
-        reporting.run("Preparing snapshot", || {
+        let snapshot = reporting.run("Preparing snapshot", || {
             let snapshot = Snapshot::from_sources(&sources, &resolved)?;
             crate::releases::finish_capture(&sources, &attempt.writes)
                 .map_err(crate::snapshots::SnapshotError::Io)?;
             Ok::<_, crate::snapshots::SnapshotError>(snapshot)
-        })?
+        })?;
+        if attempt.watch_sources && !publish_snapshot {
+            attempt.preview = super::preview_edits::PreviewSources::new(&sources, &resolved);
+        }
+        snapshot
     };
     Ok((output, snapshot))
 }

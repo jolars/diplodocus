@@ -681,6 +681,15 @@ impl Manifest {
     pub(crate) fn paths(&self) -> impl Iterator<Item = &PathBuf> {
         self.inputs.keys()
     }
+
+    pub(crate) fn preview_dependencies(&self) -> impl Iterator<Item = &PathBuf> {
+        self.inputs
+            .iter()
+            .filter(|(_, input)| {
+                !input.directory && !matches!(self.selection, Selection::RustSources { .. })
+            })
+            .flat_map(|(path, input)| std::iter::once(path).chain(input.target.as_ref()))
+    }
     pub(crate) fn verify_file(
         &self,
         check: &'static str,

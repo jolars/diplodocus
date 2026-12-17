@@ -9,7 +9,7 @@
 //! needs document-reference, relationship-version, and asset validation before
 //! publication; assembly is not a rendering trust token.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -258,6 +258,7 @@ pub struct WorkspaceSources {
     doxygen_observations: Vec<doxygen_native::DoxygenObservation>,
     r_observations: Vec<r_native::RObservation>,
     cache_observations: CacheObservations,
+    package_preview_dependencies: BTreeSet<PathBuf>,
     python_interpreter: Option<PathBuf>,
     python_doctests: BTreeMap<String, crate::extractors::python::native::DoctestPlans>,
     python_environments: BTreeMap<
@@ -324,6 +325,72 @@ impl WorkspaceSources {
     /// Runtime boundaries for later declared-input watching and asset collection.
     pub fn paths(&self) -> &ResolvedWorkspacePaths {
         &self.paths
+    }
+
+    pub(crate) fn preview_dependencies(&self) -> BTreeSet<PathBuf> {
+        let mut inputs = self.package_preview_dependencies.clone();
+        inputs.extend(
+            self.selections
+                .extraction
+                .iter()
+                .flat_map(|(target, inputs)| {
+                    let index = self
+                        .configuration
+                        .packages
+                        .iter()
+                        .position(|package| package.id == target.package)
+                        .expect("extracted package");
+                    let package = &self.paths.packages[index];
+                    // Rust's verification inventory covers the entire crate. For a
+                    // preview, use compiler-discovered inputs and opaque local roots.
+                    let rust =
+                        self.configuration.packages[index]
+                            .targets
+                            .iter()
+                            .any(|declaration| {
+                                declaration.id == target.target && declaration.extractor == "rust"
+                            });
+                    inputs
+                        .iter()
+                        .filter(move |_| !rust)
+                        .map(|path| package.path.join(path))
+                }),
+        );
+        inputs.extend(
+            self.package_files
+                .values()
+                .flat_map(|files| files.paths().cloned()),
+        );
+        for (declared, package) in self.configuration.packages.iter().zip(&self.paths.packages) {
+            let repository = &self.paths.repositories[package.repository_index];
+            inputs.extend(
+                declared
+                    .incremental
+                    .extra_inputs
+                    .iter()
+                    .map(|path| repository.path.join(path)),
+            );
+            inputs.extend(
+                declared
+                    .r
+                    .iter()
+                    .flat_map(|settings| &settings.extra_inputs)
+                    .map(|path| package.path.join(path)),
+            );
+        }
+        inputs.extend(self.paths.content.iter().flat_map(|content| {
+            content
+                .declared_environment_inputs
+                .iter()
+                .chain(&content.julia_environment_inputs)
+                .cloned()
+        }));
+        inputs.extend(
+            self.r_observations
+                .iter()
+                .flat_map(|observation| observation.paths().cloned()),
+        );
+        inputs
     }
 
     /// Exact selected source files, metadata, and declared environment inputs.
@@ -831,6 +898,11 @@ async fn assemble_with_native(
     let mut selections = DeclaredSourceInputs::default();
     let mut observed = BTreeMap::new();
     let mut cache_observations = CacheObservations::default();
+    let mut package_preview_dependencies: BTreeSet<_> = native
+        .rust
+        .values()
+        .flat_map(|result| result.preview_dependencies.iter().cloned())
+        .collect();
     cache_observations.extend(
         native
             .rust
@@ -856,6 +928,11 @@ async fn assemble_with_native(
             package,
         )?);
     }
+    package_preview_dependencies.extend(
+        cache_observations
+            .iter()
+            .flat_map(|manifest| manifest.preview_dependencies().cloned()),
+    );
     for (index, collection) in configuration.content.iter().enumerate() {
         let repository = &paths.repositories[paths.content[index].repository_index];
         let inputs = collection
@@ -932,6 +1009,12 @@ async fn assemble_with_native(
         &mut native,
         reporting,
     )?;
+    for repository in &paths.repositories {
+        if let Some(inputs) = selections.package_documentation.get(&repository.id) {
+            package_preview_dependencies
+                .extend(inputs.iter().map(|path| repository.path.join(path)));
+        }
+    }
     let package_files = package_docs::discover(&paths, &workspace)?;
     let package_document_count = package_files
         .values()
@@ -1006,6 +1089,7 @@ async fn assemble_with_native(
         doxygen_observations,
         r_observations,
         cache_observations,
+        package_preview_dependencies,
         python_interpreter,
         python_doctests,
         python_environments,

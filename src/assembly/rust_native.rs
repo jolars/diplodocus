@@ -22,6 +22,7 @@ pub(crate) struct RustNativeExtraction {
     pub provenance: Provenance,
     pub doctests: Option<Provenance>,
     pub observation: Option<crate::incremental::Manifest>,
+    pub preview_dependencies: BTreeSet<PathBuf>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -869,6 +870,25 @@ pub(super) async fn extract_target_cached(
     if let Some((_, _, supplemental)) = cache {
         supplemental.verify_input("Rust supplemental cache input verification")?;
     }
+    let mut preview_dependencies = extra;
+    // Rustdoc records this crate's includes in dep-info. Preserve the source
+    // boundaries for dependencies and local build scripts or proc macros.
+    preview_dependencies.extend(
+        metadata
+            .packages
+            .iter()
+            .filter(|package| package.source.is_none() && reached.contains(package.id.as_str()))
+            .filter(|package| {
+                package.id != selected.id
+                    || package.targets.iter().any(|target| {
+                        target
+                            .kind
+                            .iter()
+                            .any(|kind| matches!(kind.as_str(), "custom-build" | "proc-macro"))
+                    })
+            })
+            .filter_map(|package| package.manifest_path.parent().map(Path::to_owned)),
+    );
     Ok(RustNativeExtraction {
         extraction,
         metadata: RustMetadata {
@@ -890,6 +910,7 @@ pub(super) async fn extract_target_cached(
         provenance,
         doctests,
         observation,
+        preview_dependencies,
     })
 }
 

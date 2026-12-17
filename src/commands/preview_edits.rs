@@ -14,6 +14,7 @@ use crate::validation::{self, DocumentIdentity, ResolvedWorkspace};
 pub(super) struct PreviewSources {
     pages: BTreeMap<PathBuf, SourcePage>,
     pub roots: BTreeSet<PathBuf>,
+    pub has_packages: bool,
 }
 
 struct SourcePage {
@@ -24,7 +25,16 @@ struct SourcePage {
 }
 
 impl PreviewSources {
-    pub(super) fn new(sources: &WorkspaceSources, resolved: &ResolvedWorkspace) -> Self {
+    pub(super) fn new(sources: &WorkspaceSources, resolved: &ResolvedWorkspace) -> Option<Self> {
+        // A generator can read files outside its own collection.
+        if sources
+            .configuration()
+            .content
+            .iter()
+            .any(|content| content.generate.is_some())
+        {
+            return None;
+        }
         let mut seen = BTreeSet::new();
         let mut pages = BTreeMap::new();
         let mut shared = BTreeSet::new();
@@ -47,6 +57,7 @@ impl PreviewSources {
             }
         }
         let shared_targets: BTreeSet<_> = resolved.shared_file_targets().collect();
+        let dependencies = sources.preview_dependencies();
         for (id, prepared) in sources.prepared_pages() {
             let collection = &sources.configuration().content[prepared.collection];
             let paths = &sources.paths().content[prepared.collection];
@@ -61,6 +72,10 @@ impl PreviewSources {
                 && paths.source_root.join(prepared.relative.as_str()) == prepared.path
                 && !shared.contains(&prepared.path)
                 && !shared_targets.contains(prepared.path.as_path())
+                && !prepared
+                    .path
+                    .ancestors()
+                    .any(|path| dependencies.contains(path))
                 && !resolved
                     .public_directory_paths()
                     .any(|dir| prepared.path.starts_with(dir))
@@ -81,6 +96,9 @@ impl PreviewSources {
                 );
             }
         }
+        if pages.is_empty() {
+            return None;
+        }
         let roots = sources
             .paths()
             .content
@@ -90,7 +108,11 @@ impl PreviewSources {
             .chain(resolved.public_directory_paths())
             .map(Path::to_path_buf)
             .collect();
-        Self { pages, roots }
+        Some(Self {
+            pages,
+            roots,
+            has_packages: !sources.workspace().packages.is_empty(),
+        })
     }
 
     pub(super) fn contains(&self, path: &Path) -> bool {

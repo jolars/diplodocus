@@ -282,6 +282,17 @@ pub(super) enum PreviewChange {
     Full,
 }
 
+fn single_preview_page(
+    mut paths: BTreeSet<PathBuf>,
+    sources: Option<&super::preview_edits::PreviewSources>,
+) -> Option<PathBuf> {
+    if paths.len() != 1 {
+        return None;
+    }
+    let path = paths.pop_first()?;
+    sources?.contains(&path).then_some(path)
+}
+
 pub(super) struct FileEvents {
     watcher: notify::RecommendedWatcher,
     roots: BTreeSet<PathBuf>,
@@ -302,11 +313,11 @@ impl Watcher {
             &self.observer.directories,
         );
         self.interval = tokio::time::interval(match (&events, sources) {
-            (Some(_), Some(_)) => Duration::from_secs(1),
+            (Some(_), Some(sources)) if !sources.has_packages => Duration::from_secs(1),
             // Notifications wake the full scanner for ordinary edits. Still
             // reconcile paths beyond the watches, such as new files under
             // directories that previously contained no observed inputs.
-            (Some(_), None) => WATCH_RECONCILE_INTERVAL,
+            (Some(_), _) => WATCH_RECONCILE_INTERVAL,
             (None, _) => WATCH_POLL_INTERVAL,
         });
         events
@@ -324,7 +335,10 @@ impl Watcher {
             };
             tokio::select! {
                 biased;
-                batch = native.batch() => {
+                first = native.events.recv() => {
+                    // Finish the batch once recv wins. Polling can interrupt a
+                    // timer, but must never consume part of a save notification.
+                    let batch = native.batch(first, sources).await;
                     let Some(batch) = batch else {
                         self.observer.asset_fingerprints.files.clear();
                         if native.events.is_closed() {
@@ -355,27 +369,33 @@ impl Watcher {
                         }
                         continue;
                     }
-                    let paths = self.changed_paths(batch, &native.roots);
+                    let paths = self.changed_paths(&batch, &native.roots);
                     if paths.is_empty() {
+                        if self.pending.is_none()
+                            && sources.is_some_and(|sources| sources.has_packages)
+                            && batch.iter().any(|event| {
+                                self.may_change_inputs(event)
+                                    && event.paths.iter().any(|path| {
+                                        !native.roots.iter().any(|root| path.starts_with(root))
+                                    })
+                            })
+                        {
+                            self.interval.reset_at(self.next_discovery_scan.max(Instant::now()));
+                        }
                         continue;
                     }
-                    if paths.len() == 1 {
-                        let path = paths.into_iter().next().expect("one changed path");
-                        if sources.is_some_and(|sources| sources.contains(&path)) {
-                            return PreviewChange::Page(path);
-                        }
+                    if let Some(path) = single_preview_page(paths, sources) {
+                        return PreviewChange::Page(path);
                     }
                     self.reconcile();
                     return PreviewChange::Full;
                 }
                 _ = self.interval.tick() => {
-                    let change = self.scan_for_changes();
-                    if change.is_some() {
-                        return PreviewChange::Full;
+                    if let Some(paths) = self.scan_for_changes() {
+                        return single_preview_page(paths, sources)
+                            .map_or(PreviewChange::Full, PreviewChange::Page);
                     }
-                    if sources.is_none() {
-                        native.sync_directories(&self.observer.directories);
-                    }
+                    native.sync_directories(&self.observer.directories);
                 }
             }
         }
@@ -397,8 +417,16 @@ impl Watcher {
         path: &Path,
         source: &[u8],
     ) -> bool {
-        events.drain(Vec::new()).is_some_and(|batch| {
-            self.changed_paths(batch, &events.roots)
+        self.pending.as_ref().is_none_or(|(observed, _)| {
+            observed
+                .iter()
+                .filter(|(candidate, _)| candidate.as_path() != path)
+                .eq(self
+                    .attempted
+                    .iter()
+                    .filter(|(candidate, _)| candidate.as_path() != path))
+        }) && events.drain(Vec::new()).is_some_and(|batch| {
+            self.changed_paths(&batch, &events.roots)
                 .iter()
                 .all(|changed| changed == path)
         }) && fs::canonicalize(path).is_ok_and(|canonical| canonical == path)
@@ -436,26 +464,26 @@ impl Watcher {
     // Parent watches can report unrelated siblings of the inputs they cover.
     fn changed_paths(
         &self,
-        events: Vec<notify::Event>,
+        events: &[notify::Event],
         roots: &BTreeSet<PathBuf>,
     ) -> BTreeSet<PathBuf> {
         let mut changed = BTreeSet::new();
         for event in events {
-            for path in event.paths {
-                if self.ignored_event_path(&path) {
+            for path in &event.paths {
+                if self.ignored_event_path(path) {
                     continue;
                 }
-                if let Some(previous) = self.attempted.get(&path) {
+                if let Some(previous) = self.attempted.get(path) {
                     let mut observed = Observation::new();
-                    observe(&path, &mut observed);
-                    if observed.get(&path) != Some(previous)
+                    observe(path, &mut observed);
+                    if observed.get(path) != Some(previous)
                         || (path.is_symlink()
                             && matches!(
                                 event.kind,
                                 notify::EventKind::Modify(notify::event::ModifyKind::Name(_))
                             ))
                     {
-                        changed.insert(path);
+                        changed.insert(path.clone());
                     }
                 } else if (path.exists()
                     && ((roots.iter().any(|root| path.starts_with(root))
@@ -472,9 +500,9 @@ impl Watcher {
                         .attempted
                         .range(path.clone()..)
                         .next()
-                        .is_some_and(|(known, _)| known.starts_with(&path))
+                        .is_some_and(|(known, _)| known.starts_with(path))
                 {
-                    changed.insert(path);
+                    changed.insert(path.clone());
                 }
             }
         }
@@ -520,18 +548,22 @@ impl FileEvents {
             .keys()
             .chain(&roots)
             .filter_map(|path| path.ancestors().skip(1).find(|dir| dir.is_dir()))
-            .filter(|parent| !roots.iter().any(|root| parent.starts_with(root)))
             .map(Path::to_owned)
             .collect();
-        if recursive_roots.is_none() {
-            parents.extend(paths.keys().filter(|path| path.is_dir()).cloned());
-            parents.extend(
-                paths
-                    .keys()
-                    .filter(|path| path.is_symlink())
-                    .filter_map(|path| fs::canonicalize(path).ok()?.parent().map(Path::to_owned)),
-            );
-        }
+        parents.extend(paths.keys().filter(|path| path.is_dir()).cloned());
+        parents.extend(
+            paths
+                .keys()
+                .filter(|path| path.is_symlink())
+                .filter_map(|path| fs::canonicalize(path).ok()?.parent().map(Path::to_owned)),
+        );
+        // Compiler dep-info can spell a path as `src/../docs/file.md`.
+        // The same directory must not report both spellings of a save.
+        let parents = parents
+            .into_iter()
+            .filter_map(|path| fs::canonicalize(path).ok())
+            .filter(|parent| !roots.iter().any(|root| parent.starts_with(root)))
+            .collect::<BTreeSet<_>>();
         for parent in &parents {
             watcher.watch(parent, RecursiveMode::NonRecursive).ok()?;
         }
@@ -543,9 +575,7 @@ impl FileEvents {
             events,
             overflow,
         };
-        if recursive_roots.is_none() {
-            native.sync_directories(directories);
-        }
+        native.sync_directories(directories);
         Some(native)
     }
 
@@ -561,6 +591,7 @@ impl FileEvents {
         });
         for path in directories.difference(&self.parents) {
             if !self.discovered.contains(path)
+                && !self.roots.iter().any(|root| path.starts_with(root))
                 && self
                     .watcher
                     .watch(path, RecursiveMode::NonRecursive)
@@ -571,21 +602,47 @@ impl FileEvents {
         }
     }
 
-    async fn batch(&mut self) -> Option<Vec<notify::Event>> {
-        let first = self.events.recv().await?;
+    async fn batch(
+        &mut self,
+        first: Option<notify::Result<notify::Event>>,
+        sources: Option<&super::preview_edits::PreviewSources>,
+    ) -> Option<Vec<notify::Event>> {
+        use notify::EventKind;
+        use notify::event::{AccessKind, AccessMode, ModifyKind, RenameMode};
+
+        let first = first?.ok()?;
+        if first.need_rescan() {
+            return None;
+        }
+        let batch = self.drain(vec![first])?;
+        // Inotify reports completed writes and rename destinations. A page
+        // saved this way can render without waiting for another event.
+        if cfg!(target_os = "linux")
+            && sources.is_some_and(|sources| {
+                batch.iter().any(|event| {
+                    matches!(
+                        event.kind,
+                        EventKind::Access(AccessKind::Close(AccessMode::Write))
+                            | EventKind::Modify(ModifyKind::Name(
+                                RenameMode::To | RenameMode::Both
+                            ))
+                    ) && event.paths.iter().any(|path| sources.contains(path))
+                })
+            })
+        {
+            return Some(batch);
+        }
         // A save can generate several data, close, and rename notifications.
         tokio::time::sleep(Duration::from_millis(1)).await;
-        self.drain(vec![first])
+        self.drain(batch)
     }
 
-    fn drain(
-        &mut self,
-        mut batch: Vec<notify::Result<notify::Event>>,
-    ) -> Option<Vec<notify::Event>> {
+    fn drain(&mut self, mut batch: Vec<notify::Event>) -> Option<Vec<notify::Event>> {
         for _ in 0..self.events.max_capacity() {
             let Ok(event) = self.events.try_recv() else {
                 break;
             };
+            let event = event.ok().filter(|event| !event.need_rescan())?;
             batch.push(event);
         }
         if !self.events.is_empty() {
@@ -597,10 +654,7 @@ impl FileEvents {
         {
             return None;
         }
-        batch
-            .into_iter()
-            .map(|event| event.ok().filter(|event| !event.need_rescan()))
-            .collect()
+        Some(batch)
     }
 }
 
@@ -2198,6 +2252,26 @@ packages:
             fs::write(&path, "edited").unwrap();
             assert_ne!(observer.capture()[&path], initial[&path]);
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn compiler_path_aliases_do_not_duplicate_recursive_page_watches() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        fs::create_dir(root.join("src")).unwrap();
+        fs::create_dir(root.join("docs")).unwrap();
+        let page = root.join("docs/index.md");
+        fs::write(&page, "# Page\n").unwrap();
+        let mut observed = Observation::new();
+        observe(&page, &mut observed);
+        observe(&root.join("src/../docs/index.md"), &mut observed);
+        let roots = BTreeSet::from([root.join("docs")]);
+        let events = FileEvents::new(&observed, Some(&roots), &BTreeSet::new()).unwrap();
+        assert_eq!(
+            events.parents,
+            BTreeSet::from([root.canonicalize().unwrap()])
+        );
     }
 
     #[cfg(target_os = "linux")]

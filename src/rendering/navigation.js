@@ -358,16 +358,19 @@
     const finalUrl = new URL(response.url);
     if (finalUrl.origin !== location.origin) throw new Error('Destination is outside this site.');
     finalUrl.hash ||= hash;
-    const html = await response.text();
+    return { next: readHtml(await response.text(), finalUrl), finalUrl };
+  };
+
+  const readHtml = (html, url) => {
     const next = new DOMParser().parseFromString(html, 'text/html');
-    normalizeUrls(next, finalUrl);
+    normalizeUrls(next, url);
     if (next.body.dataset.diplodocusNavigation !== protocol || next.body.dataset.diplodocusShell !== shell
         || next.querySelector('.brand')?.href !== home || !next.querySelector('.contextual-nav')
         || !next.querySelector('.page-content main#main') || !next.querySelector('.desktop-sections')
         || !next.querySelector('.mobile-sections') || !next.querySelector('title')) {
       throw new Error('Destination has an incompatible site shell.');
     }
-    return { next, finalUrl };
+    return next;
   };
 
   const navigatePage = async (destination, traversal = false, state) => {
@@ -428,14 +431,19 @@
     return alternate && decodeURIComponent(new URL(alternate.href).pathname).replace(/\.md$/, '.html');
   };
 
-  async function updatePreview(route) {
+  async function updatePreview(route, html) {
     while (true) {
       if (navigation) await navigation;
       if (routeOf(document) !== route) return true;
       const request = sequence;
-      const response = await fetch(mountedUrl, { cache: 'no-store', headers: { Accept: 'text/html' } });
-      if (request !== sequence) continue;
-      const { next } = await readPage(response, mountedUrl.hash);
+      let next;
+      if (typeof html === 'string') {
+        next = readHtml(html, mountedUrl);
+      } else {
+        const response = await fetch(mountedUrl, { cache: 'no-store', headers: { Accept: 'text/html' } });
+        if (request !== sequence) continue;
+        ({ next } = await readPage(response, mountedUrl.hash));
+      }
       if (request !== sequence) continue;
       if (routeOf(next) !== route || next.title !== document.title) return false;
       const position = [scrollX, scrollY];
@@ -449,7 +457,7 @@
   }
 
   document.addEventListener('diplodocus:preview-update', ({ detail }) => {
-    detail.applied = updatePreview(detail.route).catch(() => false);
+    detail.applied = updatePreview(detail.route, detail.html).catch(() => false);
   });
 
   document.addEventListener('click', event => {

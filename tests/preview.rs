@@ -547,6 +547,15 @@ async fn preview_tracks_missing_assets_and_configuration_changes() {
 
 #[tokio::test]
 async fn page_revision_keeps_http_and_disk_consistent_through_failure_and_recovery() {
+    page_revision_through_failure_and_recovery(false).await;
+}
+
+#[tokio::test]
+async fn package_preview_reuses_api_for_page_edits_and_rebuilds_for_api_edits() {
+    page_revision_through_failure_and_recovery(true).await;
+}
+
+async fn page_revision_through_failure_and_recovery(with_package: bool) {
     use diplodocus::commands::CommandRunner;
     use diplodocus::reporting::{Event, Reporter};
     use std::sync::Arc;
@@ -570,15 +579,36 @@ async fn page_revision_keeps_http_and_disk_consistent_through_failure_and_recove
     let root = support::TestWorkspace::new();
     let config = root.path().join("diplodocus.yaml");
     let output = root.path().join("site");
-    root.write(
-        "diplodocus.yaml",
+    let mut declaration = String::from(
         "project:
   name: Preview
+repositories: [{id: repo, path: .}]
 content:
   - path: docs
     mount: ''
+    repository: repo
 ",
     );
+    if with_package {
+        declaration.push_str(
+            "packages:
+  - id: js
+    name: Example
+    slug: javascript
+    ecosystem: javascript
+    repository: repo
+    path: lib
+    metadata-path: package.json
+    incremental:
+      extra-inputs: [docs/next.md]
+    targets:
+      - {id: main, extractor: javascript, path: index.ts, role: public-api}
+",
+        );
+        root.write("lib/package.json", r#"{"name":"example"}"#);
+        root.write("lib/index.ts", "export function firstApi() {}\n");
+    }
+    root.write("diplodocus.yaml", declaration);
     root.write(
         "docs/index.md",
         "# First page
@@ -644,7 +674,7 @@ Replacement marker.
     assert_eq!(edited, first.wrapping_add(1));
     let notice = request_as(
         port,
-        &format!("/__diplodocus/revision?since={first}"),
+        &format!("/__diplodocus/revision?since={first}&page=%2Findex.html"),
         "application/json",
     )
     .await
@@ -653,6 +683,12 @@ Replacement marker.
         serde_json::from_str(notice.split_once("\r\n\r\n").unwrap().1).unwrap();
     assert_eq!(notice["route"], "/index.html");
     assert_eq!(notice["revision"], edited.to_string());
+    assert!(
+        notice["html"]
+            .as_str()
+            .unwrap()
+            .contains("Replacement marker.")
+    );
 
     let published = files(&output);
     assert!(
@@ -721,6 +757,31 @@ Another save.
             .unwrap()
             .contains("Another save.")
     );
+    if with_package {
+        let before = revision(port).await;
+        // Declared package inputs must invalidate the assembled API generation,
+        // even if the same file also renders as a guide page.
+        root.write("docs/next.md", "# Next page\n\nPackage input changed.\n");
+        until(async || revision(port).await != before).await;
+        let notice = request_as(
+            port,
+            &format!("/__diplodocus/revision?since={before}"),
+            "application/json",
+        )
+        .await
+        .unwrap();
+        let notice: serde_json::Value =
+            serde_json::from_str(notice.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert!(notice["route"].is_null());
+
+        root.write("lib/index.ts", "export function updatedApi() {}\n");
+        until(async || {
+            request(port, "/assets/search.json")
+                .await
+                .is_some_and(|json| json.contains("updatedApi") && !json.contains("firstApi"))
+        })
+        .await;
+    }
     let _ = stop.send(());
     task.await.unwrap().unwrap();
 }

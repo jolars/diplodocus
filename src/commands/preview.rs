@@ -481,7 +481,8 @@ async fn response(
     let method = parts.next().unwrap_or("");
     let target = parts.next().unwrap_or("");
     let (request_path, query) = target.split_once('?').unwrap_or((target, ""));
-    let since = query
+    let (revision_query, page_query) = query.split_once('&').unwrap_or((query, ""));
+    let since = revision_query
         .strip_prefix("since=")
         .and_then(|value| value.parse::<u64>().ok());
     if live_reload
@@ -573,9 +574,20 @@ async fn response(
                 .changed_route
                 .as_deref()
                 .filter(|_| since == Some(generation.revision.wrapping_sub(1)));
+            let html = route
+                .filter(|route| {
+                    page_query.strip_prefix("page=").is_some_and(|page| {
+                        percent_encoding::percent_decode_str(page)
+                            .decode_utf8()
+                            .is_ok_and(|page| page == *route)
+                    })
+                })
+                .and_then(|route| generation.file(route.strip_prefix('/')?))
+                .and_then(|file| std::str::from_utf8(&file.bytes).ok());
             let update = serde_json::json!({
                 "revision": generation.revision.to_string(),
                 "route": route,
+                "html": html,
             });
             (
                 "200 OK",
@@ -659,13 +671,17 @@ const LIVE_RELOAD: &str = r#"<script>
   async function check() {
     while (true) {
       try {
-        const response = await fetch('/__diplodocus/revision?since=' + revision, {
+        const source = document.querySelector('link[rel="alternate"][type="text/markdown"]');
+        const route = source
+          ? decodeURIComponent(new URL(source.href).pathname).replace(/\.md$/, '.html')
+          : '';
+        const response = await fetch('/__diplodocus/revision?since=' + revision + '&page=' + encodeURIComponent(route), {
           cache: 'no-store', headers: { Accept: 'application/json' },
         });
         if (response.ok) {
           const update = await response.json();
           if (update.revision === revision) continue;
-          const detail = { route: update.route, applied: null };
+          const detail = { route: update.route, html: update.html, applied: null };
           if (detail.route) document.dispatchEvent(new CustomEvent('diplodocus:preview-update', { detail }));
           if (!(await detail.applied)) {
             location.reload();
