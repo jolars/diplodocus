@@ -259,6 +259,7 @@ fn navigation_shell_fingerprint(
         SEARCH_DIALOG,
         include_str!("code.js"),
         include_str!("tabsets.js"),
+        include_str!("lightbox.js"),
         include_str!("components.js"),
         include_str!("markdown_worker.js"),
     ] {
@@ -535,6 +536,13 @@ fn render_generation(
         super::fragments::TABSETS.into(),
         file(
             include_str!("tabsets.js").as_bytes().to_vec(),
+            "text/javascript; charset=utf-8",
+        ),
+    );
+    files.insert(
+        super::fragments::LIGHTBOX.into(),
+        file(
+            include_str!("lightbox.js").as_bytes().to_vec(),
             "text/javascript; charset=utf-8",
         ),
     );
@@ -831,6 +839,12 @@ impl PageRenderer<'_, '_> {
             super::social::render(&mut html, site, route, &metadata)?;
             render_public_links(&mut html, site, route);
             write!(html, "<title>{}</title><link rel=\"stylesheet\" href=\"{}\"><script defer src=\"{}\"></script><script defer src=\"{}\"></script><script defer src=\"{}\"></script><script defer src=\"{}\"></script>", escape(&metadata.title), escape(&site.url(route, "assets/site.css")), escape(&site.url(route, "assets/search.js")), escape(&site.url(route, "assets/nav.js")), escape(&site.url(route, "assets/code.js")), escape(&site.url(route, super::fragments::TABSETS))).unwrap();
+            write!(
+                html,
+                "<script defer src=\"{}\"></script>",
+                escape(&site.url(route, super::fragments::LIGHTBOX))
+            )
+            .unwrap();
             if page_math {
                 write!(
                     html,
@@ -2032,6 +2046,168 @@ impl Renderer<'_, '_> {
             _ => Ok(String::new()),
         }
     }
+    fn image(&self, image: &Inline, sized: bool, lightbox: bool) -> Result<String, SiteError> {
+        let Inline::Image {
+            alt,
+            target,
+            attributes,
+            title,
+            ..
+        } = image
+        else {
+            return Err(SiteError::Evidence);
+        };
+        let url = escape(&self.reference(ReferenceKind::Image, target)?);
+        let description = plain(alt);
+        let mut html = String::new();
+        if lightbox {
+            let label = if description.is_empty() {
+                "Enlarge image".into()
+            } else {
+                format!("Enlarge image: {description}")
+            };
+            write!(html, "<a class=\"figure-lightbox-link\" data-figure-lightbox href=\"{url}\" aria-label=\"{}\">", escape(&label)).unwrap();
+        }
+        write!(
+            html,
+            "<img src=\"{url}\" alt=\"{}\"{}{}",
+            escape(&description),
+            self.image_attributes(target)?,
+            id(attributes)
+        )
+        .unwrap();
+        if let Some(title) = title {
+            write!(html, " title=\"{}\"", escape(title)).unwrap();
+        }
+        if sized {
+            let dimensions: String = ["width", "height"]
+                .into_iter()
+                .filter_map(|property| {
+                    let value = crate::documents::figures::attribute(attributes, property)?;
+                    let value = crate::documents::figures::dimension(value)?;
+                    Some(format!("{property}:{value};"))
+                })
+                .collect();
+            if !dimensions.is_empty() {
+                write!(html, " style=\"{}\"", escape(&dimensions)).unwrap();
+            }
+        }
+        html.push('>');
+        if lightbox {
+            html.push_str("</a>");
+        }
+        Ok(html)
+    }
+
+    fn figure_lightbox(&self, attributes: &Attributes) -> bool {
+        let setting = self.page.document.and_then(|document| {
+            crate::assembly::citations::metadata(&document.document, "lightbox")
+        });
+        let value = match setting {
+            Some(MetadataValue::Scalar { raw, .. }) if raw == "false" => return false,
+            Some(MetadataValue::Scalar { value, .. }) => Some(value.as_str()),
+            _ => None,
+        };
+        let has_class = |name| attributes.classes.iter().any(|class| class.value == name);
+        !has_class("nolightbox")
+            && (has_class("lightbox") || matches!(value, Some("true" | "auto")))
+    }
+
+    fn authored_figure(
+        &mut self,
+        identifier: Option<&str>,
+        alignment: FigureAlignment,
+        columns: Option<std::num::NonZeroU8>,
+        caption: bool,
+        blocks: &[Block],
+    ) -> Result<String, SiteError> {
+        let alignment = match alignment {
+            FigureAlignment::Left => "left",
+            FigureAlignment::Center => "center",
+            FigureAlignment::Right => "right",
+        };
+        let mut html =
+            format!("<figure class=\"article-figure authored-figure figure-{alignment}\"");
+        if let Some(id) = identifier {
+            write!(html, " id=\"{}\"", escape(id)).unwrap();
+        }
+        html.push('>');
+        let (body, caption) = if caption {
+            match blocks.split_last() {
+                Some((Block::Paragraph { inlines, .. }, body)) => (body, Some(inlines.as_slice())),
+                _ => return Err(SiteError::Evidence),
+            }
+        } else {
+            (blocks, None)
+        };
+        if let Some(columns) = columns {
+            write!(
+                html,
+                "<div class=\"figure-panel\" style=\"--figure-columns:{columns}\">"
+            )
+            .unwrap();
+        }
+        for block in body {
+            if let Block::Paragraph { inlines, .. } = block {
+                match inlines.as_slice() {
+                    [image @ Inline::Image { attributes, .. }] => {
+                        html.push_str(&self.image(
+                            image,
+                            true,
+                            self.figure_lightbox(attributes),
+                        )?);
+                        continue;
+                    }
+                    [
+                        Inline::Link {
+                            inlines,
+                            target,
+                            title,
+                            attributes,
+                            ..
+                        },
+                    ] if matches!(inlines.as_slice(), [Inline::Image { .. }]) => {
+                        write!(
+                            html,
+                            "<a href=\"{}\"{}",
+                            escape(&self.reference(ReferenceKind::Link, target)?),
+                            id(attributes)
+                        )
+                        .unwrap();
+                        if let Some(title) = title {
+                            write!(html, " title=\"{}\"", escape(title)).unwrap();
+                        }
+                        write!(html, ">{}</a>", self.image(&inlines[0], true, false)?).unwrap();
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            html.push_str(&self.blocks(std::slice::from_ref(block))?);
+        }
+        if columns.is_some() {
+            html.push_str("</div>");
+        }
+        let number = self
+            .site
+            .local_cross_reference_label(self.resolved, identifier);
+        if caption.is_some() || number.is_some() {
+            html.push_str("<figcaption>");
+            if let Some(number) = number {
+                html.push_str(&escape(&number));
+                if caption.is_some() {
+                    html.push_str(": ");
+                }
+            }
+            if let Some(caption) = caption {
+                html.push_str(self.inlines(caption)?.trim_end());
+            }
+            html.push_str("</figcaption>");
+        }
+        html.push_str("</figure>");
+        Ok(html)
+    }
+
     fn inlines(&self, inlines: &[Inline]) -> Result<String, SiteError> {
         let mut html = String::new();
         for inline in inlines {
@@ -2099,25 +2275,7 @@ impl Renderer<'_, '_> {
                     self.inlines(inlines)?
                 )
                 .unwrap(),
-                Inline::Image {
-                    alt,
-                    target,
-                    attributes,
-                    title,
-                    ..
-                } => write!(
-                    html,
-                    "<img src=\"{}\" alt=\"{}\"{}{}{}>",
-                    escape(&self.reference(ReferenceKind::Image, target)?),
-                    escape(&plain(alt)),
-                    self.image_attributes(target)?,
-                    id(attributes),
-                    title
-                        .as_ref()
-                        .map(|t| format!(" title=\"{}\"", escape(t)))
-                        .unwrap_or_default()
-                )
-                .unwrap(),
+                image @ Inline::Image { .. } => html.push_str(&self.image(image, false, false)?),
                 Inline::CrossReference {
                     key, number_only, ..
                 } => write!(
@@ -2329,6 +2487,23 @@ impl Renderer<'_, '_> {
                     html.push_str(&self.tabset(attributes, blocks)?);
                 }
                 Block::Container {
+                    kind:
+                        DocumentContainerKind::AuthoredFigure {
+                            columns,
+                            alignment,
+                            caption,
+                        },
+                    identifier,
+                    blocks,
+                    ..
+                } => html.push_str(&self.authored_figure(
+                    identifier.as_deref(),
+                    *alignment,
+                    *columns,
+                    *caption,
+                    blocks,
+                )?),
+                Block::Container {
                     kind,
                     identifier,
                     blocks,
@@ -2341,6 +2516,9 @@ impl Renderer<'_, '_> {
                         DocumentContainerKind::DefinitionTerm => ("dt", "definition-term"),
                         DocumentContainerKind::Definition => ("dd", "definition-body"),
                         DocumentContainerKind::Figure => ("figure", "article-figure"),
+                        DocumentContainerKind::AuthoredFigure { .. } => {
+                            unreachable!("authored figure rendered above")
+                        }
                         DocumentContainerKind::Footnotes => ("section", "footnotes"),
                         DocumentContainerKind::Footnote => ("div", "footnote"),
                         DocumentContainerKind::BibliographyEntry => ("div", "bibliography-entry"),

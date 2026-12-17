@@ -130,7 +130,7 @@ pub(crate) fn prepare_document_with_resources(
         context.diagnostics,
     );
     context.blocks(&parsed.document.blocks, &defaults);
-    context.check_anchors(mode == ParseMode::Collection);
+    context.check_anchors(mode != ParseMode::LegacyCollection);
     let authored_anchors = context.anchors.into_keys().collect();
     let cells = context.cells;
     let execution_eligible = collection.execution.mode == ExecutionMode::Execute

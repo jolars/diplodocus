@@ -328,6 +328,15 @@ pub enum DocumentContainerKind {
     Definition,
     /// An image or image group followed by caption content.
     Figure,
+    /// A QMD figure or panel with an optional final caption paragraph.
+    AuthoredFigure {
+        /// Explicit number of panel columns after applying layout options.
+        columns: Option<std::num::NonZeroU8>,
+        /// Figure alignment within the available column.
+        alignment: FigureAlignment,
+        /// Whether the last child is the caption.
+        caption: bool,
+    },
     /// The article's endnotes.
     Footnotes,
     /// One addressable endnote.
@@ -338,6 +347,18 @@ pub enum DocumentContainerKind {
     GeneratedChunk,
     /// Literal console output kept separate from its generating source.
     GeneratedOutput,
+}
+
+/// Horizontal alignment of a QMD figure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FigureAlignment {
+    /// Align to the left.
+    Left,
+    /// Center the figure.
+    Center,
+    /// Align to the right.
+    Right,
 }
 
 /// Inline formatting required by articles and citation styles.

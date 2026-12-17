@@ -202,7 +202,7 @@ pub(super) async fn assemble(
             let relative = portable(&relative)?;
             let cache_key = preparation_cache.as_ref().map(|(_, build, supplemental)| {
                 crate::incremental::key(&(
-                    "authored-preparation-v3",
+                    "authored-preparation-v2",
                     build,
                     collection,
                     &location,

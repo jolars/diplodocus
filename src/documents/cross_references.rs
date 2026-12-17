@@ -198,22 +198,84 @@ pub(super) fn wrap(
 pub(crate) struct Number {
     kind: Kind,
     ordinal: usize,
+    subfigure: Option<usize>,
 }
 
 impl Number {
     pub(crate) fn label(self, number_only: bool) -> String {
+        let ordinal = self.subfigure.map_or_else(
+            || self.ordinal.to_string(),
+            |part| format!("{} ({})", self.ordinal, panel_letter(part)),
+        );
         if number_only {
-            return self.ordinal.to_string();
+            return ordinal;
         }
-        format!("{} {}", self.kind.name(), self.ordinal)
+        format!("{} {ordinal}", self.kind.name())
+    }
+}
+
+fn panel_letter(mut index: usize) -> String {
+    let mut letters = Vec::new();
+    loop {
+        letters.push(char::from(b'a' + (index % 26) as u8));
+        if index < 26 {
+            return letters.into_iter().rev().collect();
+        }
+        index = index / 26 - 1;
     }
 }
 
 /// Number typed anchors independently by type, in authored order on each page.
 pub(crate) fn numbers(blocks: &[Block]) -> BTreeMap<String, Number> {
     let mut next = BTreeMap::<_, usize>::new();
-    let mut result = BTreeMap::new();
+    let mut result = BTreeMap::<String, Number>::new();
     walk(blocks, &mut |block| {
+        if let Block::Container {
+            kind: DocumentContainerKind::AuthoredFigure { .. },
+            identifier: Some(id),
+            blocks,
+            ..
+        } = block
+            && Kind::of(id) == Some(Kind::Figure)
+        {
+            if result.contains_key(id) {
+                return;
+            }
+            let ordinal = next.entry(Kind::Figure).or_default();
+            *ordinal += 1;
+            let number = Number {
+                kind: Kind::Figure,
+                ordinal: *ordinal,
+                subfigure: None,
+            };
+            result.insert(id.clone(), number);
+            let panels = blocks.iter().filter(|block| {
+                matches!(
+                    block,
+                    Block::Container {
+                        kind: DocumentContainerKind::AuthoredFigure { .. },
+                        ..
+                    }
+                )
+            });
+            for (index, panel) in panels.enumerate() {
+                if let Block::Container {
+                    identifier: Some(id),
+                    ..
+                } = panel
+                    && Kind::of(id) == Some(Kind::Figure)
+                {
+                    result.insert(
+                        id.clone(),
+                        Number {
+                            subfigure: Some(index),
+                            ..number
+                        },
+                    );
+                }
+            }
+            return;
+        }
         let target = match block {
             Block::Container {
                 kind: DocumentContainerKind::CrossReference | DocumentContainerKind::Figure,
@@ -251,6 +313,7 @@ pub(crate) fn numbers(blocks: &[Block]) -> BTreeMap<String, Number> {
                 Number {
                     kind,
                     ordinal: *ordinal,
+                    subfigure: None,
                 },
             );
         }
@@ -262,7 +325,15 @@ pub(crate) fn numbers(blocks: &[Block]) -> BTreeMap<String, Number> {
 /// syntax it had at extraction time. An unchanged document works in either mode.
 pub(crate) fn retained_mode(blocks: &[Block]) -> super::ParseMode {
     let mut typed = false;
+    let mut figures = false;
     walk(blocks, &mut |block| {
+        figures |= matches!(
+            block,
+            Block::Container {
+                kind: DocumentContainerKind::AuthoredFigure { .. },
+                ..
+            }
+        );
         typed |= matches!(
             block,
             Block::Container {
@@ -272,13 +343,16 @@ pub(crate) fn retained_mode(blocks: &[Block]) -> super::ParseMode {
             }
         );
     });
+    if figures {
+        return super::ParseMode::Collection;
+    }
     if !typed {
         crate::validation::document_references(blocks, None, &mut |kind, _, _, _| {
             typed |= kind == crate::validation::ReferenceKind::CrossReference;
         });
     }
     if typed {
-        super::ParseMode::Collection
+        super::ParseMode::NumberedCollection
     } else {
         super::ParseMode::LegacyCollection
     }

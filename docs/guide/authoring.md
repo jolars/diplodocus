@@ -221,6 +221,47 @@ Add a language label such as `python` to a code fence for syntax highlighting.
 Use `text` for plain output. Run `diplodocus check` to see diagnostics for
 unsupported markup, including raw HTML and unrecognized directives.
 
+## Figures
+
+Put an image on its own line to display it as a figure. The text in brackets
+becomes the visible caption. Set `fig-alt` to give the image a separate
+description for screen readers. Use `fig-alt=""` when the image is decorative.
+
+```markdown
+![Training loss by iteration](plots/loss.png){fig-alt="Loss drops sharply before leveling off" width=65% fig-align=left}
+```
+
+Set `width` or `height` in pixels, percentages, or units such as `rem` and `cm`.
+A number without a unit is in pixels. Set `fig-align` to `left`, `center`, or
+`right`.
+
+Put figures in a fenced div with `layout-ncol` to arrange them in columns, or
+set `layout-nrow` to choose the number of rows. Panels stack on narrow screens.
+Give the panel and its figures `fig-` IDs to reference them as a group and as
+individual subfigures, such as **Figure 1 (a)**. Put the group caption in the
+last paragraph of the div.
+
+```markdown
+::: {#fig-loss layout-ncol=2}
+
+![Training](plots/training.png){#fig-loss-training}
+
+![Validation](plots/validation.png){#fig-loss-validation}
+
+Loss on the training and validation sets.
+
+:::
+
+See @fig-loss and @fig-loss-validation.
+```
+
+Add `.lightbox` to an image's attributes to let readers open it at a larger
+size. Set `lightbox: true` in the page front matter to opt in all standalone
+figures, and use `.nolightbox` to exempt individual images. Readers can close
+the lightbox with Escape. Without JavaScript, the image link opens the image
+directly. Images linked to another destination keep that link. Markdown exports
+preserve the images and captions in reading order.
+
 ## Numbered cross-references
 
 Give a figure, table, display equation, listing, section, or callout a typed ID

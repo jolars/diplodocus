@@ -29,6 +29,16 @@ pub(super) fn document_defaults(
         match entry.key.value.as_str() {
             // Shared page metadata is validated for every authored format.
             "layout" | "bibliography" | "csl" => {}
+            "lightbox" => {
+                let value = Value::Yaml(&entry.value, source);
+                if value.boolean().is_none() && value.string().as_deref() != Some("auto") {
+                    diagnostics.push(error(
+                        DiagnosticCode::InvalidQmdMetadata,
+                        "Document lightbox must be true, false, or auto.",
+                        entry.span,
+                    ));
+                }
+            }
             "title" => {
                 if Value::Yaml(&entry.value, source)
                     .string()

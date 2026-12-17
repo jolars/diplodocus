@@ -25,6 +25,7 @@ use crate::ir::{
 };
 pub(crate) mod cross_references;
 pub(crate) mod documenter;
+pub(crate) mod figures;
 mod fragments;
 pub(crate) mod guide_examples;
 pub(crate) mod includes;
@@ -107,6 +108,7 @@ pub(crate) enum ParseMode {
     Fragment,
     JsDoc,
     Collection,
+    NumberedCollection,
     LegacyCollection,
     Evaluated,
 }
@@ -184,7 +186,11 @@ pub(crate) fn parse_document_with_resources(
         .collect();
     let mut context = AdapterContext {
         format,
-        cross_references: matches!(mode, ParseMode::Collection | ParseMode::Authored)
+        cross_references: matches!(
+            mode,
+            ParseMode::Collection | ParseMode::NumberedCollection | ParseMode::Authored
+        ) && format == AuthoredFormat::Qmd,
+        authored_figures: matches!(mode, ParseMode::Collection | ParseMode::Authored)
             && format == AuthoredFormat::Qmd,
         resource_target,
         fragment,
@@ -243,8 +249,10 @@ pub(crate) fn parse_document_with_resources(
             span: span(parsed.document().syntax().text_range()),
         });
     }
-    if matches!(mode, ParseMode::Collection | ParseMode::LegacyCollection)
-        && format == AuthoredFormat::Qmd
+    if matches!(
+        mode,
+        ParseMode::Collection | ParseMode::NumberedCollection | ParseMode::LegacyCollection
+    ) && format == AuthoredFormat::Qmd
     {
         context
             .diagnostics
@@ -290,6 +298,7 @@ struct AdapterContext<'a> {
     resource_target: &'a dyn Fn(&str, SourceSpan) -> String,
     format: AuthoredFormat,
     cross_references: bool,
+    authored_figures: bool,
     fragment: bool,
     jsdoc: bool,
     fragment_sources: HashMap<TextRange, Vec<SourceSegment>>,
@@ -335,9 +344,14 @@ impl AdapterContext<'_> {
                         span: span(math.syntax().text_range()),
                     });
                 }
+                let range = span(paragraph.syntax().text_range());
+                let inlines = self.inlines(paragraph.inline_nodes());
+                if self.authored_figures && figures::standalone_image(&inlines) {
+                    return Some(figures::image(inlines, range));
+                }
                 Some(Block::Paragraph {
-                    inlines: self.inlines(paragraph.inline_nodes()),
-                    span: span(paragraph.syntax().text_range()),
+                    inlines,
+                    span: range,
                 })
             }
             BlockNode::Plain(plain) => Some(Block::Paragraph {
@@ -425,6 +439,18 @@ impl AdapterContext<'_> {
                     }
                 }
                 let Some(callout) = div.quarto_callout() else {
+                    if self.authored_figures
+                        && let Some(attributes) = div.attributes().map(attributes)
+                        && figures::is_panel(&attributes)
+                    {
+                        return Some(figures::panel(
+                            attributes,
+                            div.block_nodes()
+                                .filter_map(|block| self.block(block))
+                                .collect(),
+                            span(div.syntax().text_range()),
+                        ));
+                    }
                     if self.cross_references
                         && let Some(id) = div.attributes().and_then(|attributes| attributes.id())
                         && let Some(kind) = cross_references::Kind::of(&id)
@@ -494,6 +520,9 @@ impl AdapterContext<'_> {
                 Some(image) => {
                     let range = span(figure.syntax().text_range());
                     let mut image = self.image(image);
+                    if self.authored_figures {
+                        return Some(figures::image(vec![image], range));
+                    }
                     if self.cross_references
                         && let Inline::Image {
                             attributes, alt, ..

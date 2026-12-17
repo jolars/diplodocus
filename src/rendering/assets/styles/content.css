@@ -538,3 +538,67 @@ blockquote,
   > [data-component-fallback] {
   display: none;
 }
+
+.authored-figure {
+  min-width: 0;
+  text-align: center;
+}
+
+.authored-figure.figure-left {
+  text-align: left;
+}
+
+.authored-figure.figure-right {
+  text-align: right;
+}
+
+.authored-figure img {
+  max-width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+
+.figure-panel {
+  display: grid;
+  grid-template-columns: repeat(var(--figure-columns), minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+.figure-panel > .authored-figure {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .figure-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.figure-lightbox-link {
+  cursor: zoom-in;
+}
+
+.figure-lightbox {
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 2rem);
+  padding: .75rem;
+  border: 0;
+  border-radius: .5rem;
+}
+
+.figure-lightbox::backdrop {
+  background: rgb(0 0 0 / 75%);
+}
+
+.figure-lightbox button {
+  display: block;
+  margin: 0 0 .5rem auto;
+}
+
+.figure-lightbox img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100dvh - 6rem);
+  object-fit: contain;
+}

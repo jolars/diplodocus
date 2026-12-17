@@ -308,6 +308,71 @@ fn python_overloads_share_one_page_navigation_entry_and_search_result() {
 }
 
 #[test]
+fn qmd_figures_preserve_captions_alt_text_panels_and_lightbox_links() {
+    let root = support::TestWorkspace::new();
+    root.write(
+        "diplodocus.yaml",
+        "project: {name: Figures}\ncontent: [{path: docs, mount: guide}]\n",
+    );
+    root.write(
+        "docs/index.qmd",
+        r##"---
+lightbox: auto
+---
+# Figures
+
+See @fig-panel, @fig-right, and @fig-next.
+
+![An *unnumbered* caption](plot.svg){fig-alt="Two bars, one twice as tall" width=45% height=5rem fig-align=right}
+
+::: {#fig-panel layout-ncol=2}
+
+![First panel](plot.svg){.nolightbox}
+
+![Second panel](plot.svg){#fig-right fig-alt="" width="4px;display:none"}
+
+The grouped caption.
+
+:::
+
+![Next figure](plot.svg){#fig-next}
+"##,
+    );
+    root.write(
+        "docs/plot.svg",
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100"/></svg>"#,
+    );
+    let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+    let snapshot = Snapshot::from_sources(&sources, &resolve_workspace(&sources).unwrap()).unwrap();
+    let artifact = tempfile::tempdir().unwrap();
+    let database = artifact.path().join("figures.sqlite");
+    snapshot.publish(&database).unwrap();
+    drop(sources);
+    drop(root);
+    let loaded = Snapshot::load(&database).unwrap();
+    let site = diplodocus::site::Site::new(&loaded).unwrap();
+    let rendered = diplodocus::rendering::render_site(&site).unwrap();
+    let html = std::str::from_utf8(&rendered.files()["guide/index.html"].bytes).unwrap();
+    assert!(html.contains("authored-figure figure-right"));
+    assert!(html.contains("alt=\"Two bars, one twice as tall\""));
+    assert!(html.contains("style=\"width:45%;height:5rem;\""));
+    assert!(html.contains("<figcaption>An <em>unnumbered</em> caption</figcaption>"));
+    assert!(html.contains("style=\"--figure-columns:2\""));
+    assert!(html.contains("<figcaption>Figure 1: The grouped caption.</figcaption>"));
+    assert!(html.contains("href=\"#fig-right\">Figure 1 (b)</a>"));
+    assert!(html.contains("<figcaption>Figure 1 (b): Second panel</figcaption>"));
+    assert!(html.contains("href=\"#fig-next\">Figure 2</a>"));
+    assert!(html.contains("alt=\"\""));
+    assert!(!html.contains("display:none"));
+    assert_eq!(html.matches("data-figure-lightbox").count(), 3);
+    assert!(rendered.files().contains_key("assets/lightbox.js"));
+    let markdown = std::str::from_utf8(&rendered.files()["guide/index.md"].bytes).unwrap();
+    assert!(markdown.contains("![Two bars, one twice as tall]("));
+    assert!(markdown.contains("An *unnumbered* caption"));
+    assert!(markdown.contains("The grouped caption."));
+}
+
+#[test]
 fn quarto_cross_references_survive_snapshot_generation_without_sources() {
     let root = support::TestWorkspace::new();
     root.write(

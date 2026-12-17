@@ -161,8 +161,12 @@ pub fn fragment_inventory(site: &Site<'_>) -> Result<FragmentInventory, SiteErro
         .collect::<Result<_, SiteError>>()?;
     let images = super::images::Images::default();
     super::fragment_images::prepare(site, &images)?;
-    let mut assets =
-        std::collections::BTreeSet::from([CONTENT_CSS.into(), TABSETS.into(), SEARCH_INDEX.into()]);
+    let mut assets = std::collections::BTreeSet::from([
+        CONTENT_CSS.into(),
+        TABSETS.into(),
+        LIGHTBOX.into(),
+        SEARCH_INDEX.into(),
+    ]);
     assets.extend(images.into_cache().into_files().map(|(path, _)| path));
     for (digest, _) in site.published_assets() {
         assets.insert(site.asset_route(digest)?);
@@ -184,6 +188,7 @@ pub fn fragment_inventory(site: &Site<'_>) -> Result<FragmentInventory, SiteErro
 
 pub(super) const CONTENT_CSS: &str = "assets/content.css";
 pub(super) const TABSETS: &str = "assets/tabsets.js";
+pub(super) const LIGHTBOX: &str = "assets/lightbox.js";
 pub(super) const SEARCH_INDEX: &str = "assets/search.json";
 
 pub(super) fn markdown_path(route: &str) -> Result<String, SiteError> {

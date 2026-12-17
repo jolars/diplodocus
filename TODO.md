@@ -82,11 +82,10 @@ The gaps below concern writing and rendering guides for the web.
   figures, tables, equations, listings, sections, and callouts, and check
   targets across guides. [Quarto
   cross-references](https://quarto.org/docs/authoring/cross-references.html)
-- [ ] Render standalone QMD images as figures with a visible caption and
+- [x] Render standalone QMD images as figures with a visible caption and
   separate alternative text. Honor authored sizing and alignment, and
   support subfigures, panel layouts such as `layout-ncol`, and opt-in
-  lightboxes. Standalone images with a `fig-` ID now have numbered captions.
-  [Quarto
+  lightboxes. [Quarto
   figures](https://quarto.org/docs/authoring/figures.html)
 - [ ] Support grid and list tables in QMD and retain authored column widths via
   `tbl-colwidths`. Pipe tables already retain captions and alignment.
