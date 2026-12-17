@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.23.1](https://github.com/jolars/diplodocus/compare/v0.23.0...v0.23.1) (2026-12-17)
+
+### Bug Fixes
+
+- ship static CLI in all Linux PyPI wheels ([`baedc89`](https://github.com/jolars/diplodocus/commit/baedc89b2e9fdd6492a71b1d136130e449bcd392))
+- **deps:** update rust crate zune-jpeg to v0.5.17 (#79) ([`b2ccfed`](https://github.com/jolars/diplodocus/commit/b2ccfed3540c73726edac62b3d966f3015b1e998))
+- **deps:** update Vite to 6.4.6 ([`f4292c4`](https://github.com/jolars/diplodocus/commit/f4292c4d79920089ae4bc6eb92daa7a8edbdc644))
+
+### Performance Improvements
+
+- **serve:** add pages to the live preview generation ([`6dd67d7`](https://github.com/jolars/diplodocus/commit/6dd67d7bc516743b9dbf2dd7003fa6d70aa53f8f))
+- **serve:** update package guide pages in place ([`059ce6c`](https://github.com/jolars/diplodocus/commit/059ce6cbd14e0b2f7600202506c4434f6257960a))
+- **serve:** reduce watcher work under file churn ([`a90bd34`](https://github.com/jolars/diplodocus/commit/a90bd340ca877abe9362cd8a493da5a3561d911e))
+- **serve:** wake package previews on file changes ([`b676a05`](https://github.com/jolars/diplodocus/commit/b676a05eae3f84fa3c81ae4a3cbfcf875e7eed0a))
+
 ## [0.23.0](https://github.com/jolars/diplodocus/compare/v0.22.1...v0.23.0) (2026-12-16)
 
 ### Features
