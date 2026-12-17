@@ -112,6 +112,7 @@ pub(super) struct Watcher {
     attempted: Observation,
     pending: Option<(Observation, Instant)>,
     interval: tokio::time::Interval,
+    next_discovery_scan: Instant,
 }
 
 const WATCH_POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -134,12 +135,14 @@ impl Watcher {
             pending: None,
             attempted,
             interval: tokio::time::interval(WATCH_POLL_INTERVAL),
+            next_discovery_scan: Instant::now(),
         })
     }
 
     pub(super) fn acknowledge(&mut self, attempt: pipeline::AttemptState) {
         let timing = self.reporting.phase(Phase::WatchCapture, None, None);
         let previous_assets = self.observer.assets.clone();
+        self.observer.asset_fingerprints.files.clear();
         let previous_roots = self.observer.native_roots.clone();
         let previous_library_roots = self.observer.native_library_roots.clone();
         if let Some(inputs) = attempt.watch_inputs {
@@ -219,49 +222,58 @@ impl Watcher {
     pub(super) async fn next_change(&mut self) -> BTreeSet<PathBuf> {
         loop {
             self.interval.tick().await;
-            let poll_started = Instant::now();
-            let timing = self.reporting.phase(Phase::WatchPoll, None, None);
-            let observed = self.observer.capture();
-            timing.finish();
-            // Wait a full period after scanning. A build or a slow scan can
-            // leave ticks perpetually overdue and starve shutdown in select!.
-            if observed == self.attempted {
-                self.pending = None;
-                // Expensive idle scans need time between polls. Bound the
-                // delay so source edits still reach the usual debounce promptly.
-                let pause = (poll_started.elapsed() * 3)
-                    .min(Duration::from_secs(3))
-                    .max(self.interval.period());
-                self.interval.reset_after(pause);
-                continue;
+            if let Some(paths) = self.scan_for_changes() {
+                return paths;
             }
-            let Some((_, changed)) = self
-                .pending
-                .as_ref()
-                .filter(|(pending, _)| *pending == observed)
-            else {
-                self.pending = Some((observed, Instant::now()));
-                self.interval.reset_after(WATCH_DEBOUNCE);
-                continue;
-            };
-            if let Some(delay) = WATCH_DEBOUNCE.checked_sub(changed.elapsed())
-                && !delay.is_zero()
-            {
-                self.interval.reset_after(delay);
-                continue;
-            }
-            let paths = self
-                .attempted
-                .keys()
-                .chain(observed.keys())
-                .filter(|path| self.attempted.get(*path) != observed.get(*path))
-                .cloned()
-                .collect();
-            self.attempted = observed;
-            self.pending = None;
-            self.interval.reset();
-            return paths;
         }
+    }
+
+    fn scan_for_changes(&mut self) -> Option<BTreeSet<PathBuf>> {
+        let poll_started = Instant::now();
+        let timing = self.reporting.phase(Phase::WatchPoll, None, None);
+        let observed = self.observer.capture();
+        timing.finish();
+        let scan_cost = poll_started.elapsed();
+        self.next_discovery_scan = Instant::now()
+            + (scan_cost * 3).clamp(Duration::from_millis(100), Duration::from_secs(1));
+        // Wait a full period after scanning. A build or a slow scan can
+        // leave ticks perpetually overdue and starve shutdown in select!.
+        if observed == self.attempted {
+            self.pending = None;
+            // Expensive idle scans need time between polls. Bound the
+            // delay so source edits still reach the usual debounce promptly.
+            let pause = (scan_cost * 3)
+                .min(Duration::from_secs(3))
+                .max(self.interval.period());
+            self.interval.reset_after(pause);
+            return None;
+        }
+        let Some((_, changed)) = self
+            .pending
+            .as_ref()
+            .filter(|(pending, _)| *pending == observed)
+        else {
+            self.pending = Some((observed, Instant::now()));
+            self.interval.reset_after(WATCH_DEBOUNCE);
+            return None;
+        };
+        if let Some(delay) = WATCH_DEBOUNCE.checked_sub(changed.elapsed())
+            && !delay.is_zero()
+        {
+            self.interval.reset_after(delay);
+            return None;
+        }
+        let paths = self
+            .attempted
+            .keys()
+            .chain(observed.keys())
+            .filter(|path| self.attempted.get(*path) != observed.get(*path))
+            .cloned()
+            .collect();
+        self.attempted = observed;
+        self.pending = None;
+        self.interval.reset();
+        Some(paths)
     }
 }
 
@@ -271,8 +283,10 @@ pub(super) enum PreviewChange {
 }
 
 pub(super) struct FileEvents {
-    _watcher: notify::RecommendedWatcher,
+    watcher: notify::RecommendedWatcher,
     roots: BTreeSet<PathBuf>,
+    parents: BTreeSet<PathBuf>,
+    discovered: BTreeSet<PathBuf>,
     events: tokio::sync::mpsc::Receiver<notify::Result<notify::Event>>,
     overflow: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
@@ -282,7 +296,11 @@ impl Watcher {
         &mut self,
         sources: Option<&super::preview_edits::PreviewSources>,
     ) -> Option<FileEvents> {
-        let events = FileEvents::new(&self.attempted, sources.map(|sources| &sources.roots));
+        let events = FileEvents::new(
+            &self.attempted,
+            sources.map(|sources| &sources.roots),
+            &self.observer.directories,
+        );
         self.interval = tokio::time::interval(match (&events, sources) {
             (Some(_), Some(_)) => Duration::from_secs(1),
             // Notifications wake the full scanner for ordinary edits. Still
@@ -308,21 +326,32 @@ impl Watcher {
                 biased;
                 batch = native.batch() => {
                     let Some(batch) = batch else {
+                        self.observer.asset_fingerprints.files.clear();
                         if native.events.is_closed() {
                             *events = None;
                             self.interval = tokio::time::interval(WATCH_POLL_INTERVAL);
-                        } else {
+                        } else if self.pending.is_none() {
                             // A lost batch needs a full scan, but the watcher
                             // can still deliver subsequent notifications.
-                            self.interval.reset_immediately();
+                            self.interval.reset_at(self.next_discovery_scan.max(Instant::now()));
                         }
                         continue;
                     };
+                    for path in batch.iter().flat_map(|event| &event.paths) {
+                        self.observer.asset_fingerprints.files.remove(path);
+                    }
                     if sources.is_none() {
-                        if batch.iter().flat_map(|event| &event.paths)
-                            .any(|path| !self.ignored_event_path(path))
+                        if batch.iter().any(|event| self.may_change_inputs(event))
                         {
-                            self.interval.reset_immediately();
+                            if batch.iter().flat_map(|event| &event.paths)
+                                .any(|path| self.attempted.contains_key(path) && !self.ignored_event_path(path))
+                            {
+                                self.interval.reset_immediately();
+                            } else if self.pending.is_none() {
+                                // Atomic writes to untracked siblings can generate endless
+                                // create/rename events. Limit how often they trigger discovery.
+                                self.interval.reset_at(self.next_discovery_scan.max(Instant::now()));
+                            }
                         }
                         continue;
                     }
@@ -339,7 +368,15 @@ impl Watcher {
                     self.reconcile();
                     return PreviewChange::Full;
                 }
-                _ = self.next_change() => return PreviewChange::Full,
+                _ = self.interval.tick() => {
+                    let change = self.scan_for_changes();
+                    if change.is_some() {
+                        return PreviewChange::Full;
+                    }
+                    if sources.is_none() {
+                        native.sync_directories(&self.observer.directories);
+                    }
+                }
             }
         }
     }
@@ -366,6 +403,22 @@ impl Watcher {
                 .all(|changed| changed == path)
         }) && fs::canonicalize(path).is_ok_and(|canonical| canonical == path)
             && fs::read(path).is_ok_and(|bytes| bytes == source)
+    }
+
+    fn may_change_inputs(&self, event: &notify::Event) -> bool {
+        use notify::EventKind;
+        use notify::event::{AccessKind, ModifyKind};
+
+        // An existing unobserved file gaining new bytes cannot become a
+        // discovered input unless its path or type changes.
+        let content_only = matches!(
+            event.kind,
+            EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Metadata(_))
+                | EventKind::Access(AccessKind::Close(_))
+        );
+        event.paths.iter().any(|path| {
+            !self.ignored_event_path(path) && (!content_only || self.attempted.contains_key(path))
+        })
     }
 
     fn ignored_event_path(&self, path: &Path) -> bool {
@@ -430,7 +483,11 @@ impl Watcher {
 }
 
 impl FileEvents {
-    fn new(paths: &Observation, recursive_roots: Option<&BTreeSet<PathBuf>>) -> Option<Self> {
+    fn new(
+        paths: &Observation,
+        recursive_roots: Option<&BTreeSet<PathBuf>>,
+        directories: &BTreeSet<PathBuf>,
+    ) -> Option<Self> {
         use notify::{RecursiveMode, Watcher as _};
         use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -475,15 +532,43 @@ impl FileEvents {
                     .filter_map(|path| fs::canonicalize(path).ok()?.parent().map(Path::to_owned)),
             );
         }
-        for parent in parents {
-            watcher.watch(&parent, RecursiveMode::NonRecursive).ok()?;
+        for parent in &parents {
+            watcher.watch(parent, RecursiveMode::NonRecursive).ok()?;
         }
-        Some(Self {
-            _watcher: watcher,
+        let mut native = Self {
+            watcher,
             roots,
+            parents,
+            discovered: BTreeSet::new(),
             events,
             overflow,
-        })
+        };
+        if recursive_roots.is_none() {
+            native.sync_directories(directories);
+        }
+        Some(native)
+    }
+
+    fn sync_directories(&mut self, directories: &BTreeSet<PathBuf>) {
+        use notify::{RecursiveMode, Watcher as _};
+
+        self.discovered.retain(|path| {
+            if directories.contains(path) {
+                return true;
+            }
+            let _ = self.watcher.unwatch(path);
+            false
+        });
+        for path in directories.difference(&self.parents) {
+            if !self.discovered.contains(path)
+                && self
+                    .watcher
+                    .watch(path, RecursiveMode::NonRecursive)
+                    .is_ok()
+            {
+                self.discovered.insert(path.clone());
+            }
+        }
     }
 
     async fn batch(&mut self) -> Option<Vec<notify::Event>> {
@@ -554,6 +639,60 @@ type Observation = BTreeMap<PathBuf, String>;
 type ExternalFingerprints = BTreeMap<PathBuf, (ExternalSignature, String)>;
 type CollectionReferences = BTreeMap<PathBuf, AuthoredReferences>;
 
+struct AssetFingerprints {
+    files: BTreeMap<PathBuf, (MetadataSignature, String)>,
+    audited_at: Instant,
+}
+
+impl Default for AssetFingerprints {
+    fn default() -> Self {
+        Self {
+            files: BTreeMap::new(),
+            audited_at: Instant::now(),
+        }
+    }
+}
+
+impl AssetFingerprints {
+    fn observe(&mut self, path: &Path, observed: &mut Observation) {
+        if observed.contains_key(path) {
+            return;
+        }
+        // Unix ctime detects rewrites even when the editor restores mtime.
+        // Keep ordinary byte observations on other platforms and for small files.
+        let metadata = fs::metadata(path);
+        let signature = metadata
+            .as_ref()
+            .ok()
+            .filter(|metadata| cfg!(unix) && metadata.is_file() && metadata.len() >= 1024 * 1024)
+            .map(MetadataSignature::new);
+        let Some(signature) = signature else {
+            self.files.remove(path);
+            observed.insert(path.to_owned(), observed_file(path, metadata));
+            return;
+        };
+        if let Some((previous, digest)) = self.files.get(path)
+            && previous == &signature
+        {
+            observed.insert(path.to_owned(), digest.clone());
+            return;
+        }
+        let value = match fs::read(path) {
+            Ok(bytes) => {
+                let digest = fingerprint_bytes(&bytes).value;
+                self.files
+                    .insert(path.to_owned(), (signature, digest.clone()));
+                digest
+            }
+            Err(error) => {
+                self.files.remove(path);
+                format!("{:?}", error.kind())
+            }
+        };
+        observed.insert(path.to_owned(), value);
+    }
+}
+
 #[derive(Default)]
 struct AuthoredReferences {
     digest: String,
@@ -607,7 +746,9 @@ struct Observer {
     native_roots: Vec<PathBuf>,
     native_library_roots: Vec<PathBuf>,
     external_fingerprints: ExternalFingerprints,
+    asset_fingerprints: AssetFingerprints,
     authored_references: BTreeMap<usize, CollectionReferences>,
+    directories: BTreeSet<PathBuf>,
 }
 impl Observer {
     fn new(config: &Path, output: &Path) -> Result<Self, CommandError> {
@@ -626,11 +767,18 @@ impl Observer {
             native_roots: Vec::new(),
             native_library_roots: Vec::new(),
             external_fingerprints: BTreeMap::new(),
+            asset_fingerprints: AssetFingerprints::default(),
             authored_references: BTreeMap::new(),
+            directories: BTreeSet::new(),
         };
         Ok(observer)
     }
     fn capture(&mut self) -> Observation {
+        self.directories.clear();
+        // Periodically verify bytes even for filesystems that coalesce metadata updates.
+        if self.asset_fingerprints.audited_at.elapsed() >= Duration::from_secs(60) {
+            self.asset_fingerprints = AssetFingerprints::default();
+        }
         let mut observed = BTreeMap::new();
         observe(&self.config, &mut observed);
         let root = self.config.parent().expect("absolute config");
@@ -674,9 +822,9 @@ impl Observer {
         for root in &self.native_roots {
             if roots
                 .values()
-                .any(|repository| root.starts_with(repository))
+                .any(|repository| maintained_input(root, repository))
             {
-                discover_doxygen(root, &self.output, &mut observed);
+                discover_doxygen(root, &self.output, &mut observed, &mut self.directories);
             } else {
                 discover_external(
                     root,
@@ -690,7 +838,7 @@ impl Observer {
         for root in &self.native_library_roots {
             let maintained = roots
                 .values()
-                .any(|repository| root.starts_with(repository));
+                .any(|repository| maintained_input(root, repository));
             discover_native_libraries(
                 root,
                 &self.output,
@@ -700,8 +848,8 @@ impl Observer {
             );
         }
         for asset in &self.assets {
-            if roots.values().any(|root| asset.starts_with(root)) {
-                observe(asset, &mut observed);
+            if roots.values().any(|root| maintained_input(asset, root)) {
+                self.asset_fingerprints.observe(asset, &mut observed);
             } else {
                 observe_external(asset, &mut observed, &mut self.external_fingerprints);
             }
@@ -720,18 +868,23 @@ impl Observer {
         }
         for asset in &config.presentation.assets {
             if let Some(root) = roots.get(asset.repository.as_str()) {
-                observe(&root.join(asset.path.as_str()), &mut observed);
+                self.asset_fingerprints
+                    .observe(&root.join(asset.path.as_str()), &mut observed);
             }
         }
-        fn observe_tree(path: &Path, observed: &mut Observation) {
+        fn observe_tree(
+            path: &Path,
+            observed: &mut Observation,
+            fingerprints: &mut AssetFingerprints,
+        ) {
             if path.is_symlink() {
                 observed.insert(path.to_owned(), "symlink".into());
                 return;
             }
-            observe(path, observed);
+            fingerprints.observe(path, observed);
             if let Ok(entries) = fs::read_dir(path) {
                 for entry in entries.flatten() {
-                    observe_tree(&entry.path(), observed);
+                    observe_tree(&entry.path(), observed, fingerprints);
                 }
             }
         }
@@ -739,7 +892,9 @@ impl Observer {
             if let Some(root) = roots.get(directory.repository.as_str()) {
                 let path = root.join(directory.path.as_str());
                 match fs::canonicalize(&path) {
-                    Ok(target) if target == path => observe_tree(&path, &mut observed),
+                    Ok(target) if target == path => {
+                        observe_tree(&path, &mut observed, &mut self.asset_fingerprints)
+                    }
                     _ => {
                         observed.insert(path, "unavailable public asset directory".into());
                     }
@@ -748,7 +903,11 @@ impl Observer {
         }
         for component in &config.components {
             if let Some(root) = roots.get(component.repository.as_str()) {
-                observe_tree(&root.join(&component.path), &mut observed);
+                observe_tree(
+                    &root.join(&component.path),
+                    &mut observed,
+                    &mut self.asset_fingerprints,
+                );
             }
         }
         for package in &config.packages {
@@ -779,6 +938,7 @@ impl Observer {
                         &self.output,
                         &mut observed,
                         &mut native_inputs,
+                        &mut self.directories,
                         &|path, is_dir| {
                             !is_dir
                                 || path.file_name().is_none_or(|name| {
@@ -800,6 +960,7 @@ impl Observer {
                             &self.output,
                             &mut observed,
                             &mut native_inputs,
+                            &mut self.directories,
                             &|_, _| true,
                         );
                     }
@@ -811,6 +972,7 @@ impl Observer {
                     &self.output,
                     &mut observed,
                     &mut vignettes,
+                    &mut self.directories,
                     &|_, _| true,
                 );
                 for name in [
@@ -847,7 +1009,7 @@ impl Observer {
                 .iter()
                 .any(|target| target.extractor == "javascript")
             {
-                discover_javascript(&root, &self.output, &mut observed);
+                discover_javascript(&root, &self.output, &mut observed, &mut self.directories);
             }
             for target in &package.targets {
                 if target.extractor == "javascript" {
@@ -855,7 +1017,7 @@ impl Observer {
                     continue;
                 }
                 if target.extractor == "doxygen" {
-                    discover_doxygen(&root, &self.output, &mut observed);
+                    discover_doxygen(&root, &self.output, &mut observed, &mut self.directories);
                     observe(&root.join(&target.path), &mut observed);
                     continue;
                 }
@@ -866,7 +1028,7 @@ impl Observer {
                     }
                 }
                 if target.extractor == "rust" {
-                    discover_rust(&root, &self.output, &mut observed);
+                    discover_rust(&root, &self.output, &mut observed, &mut self.directories);
                     let repository = &roots[package.repository.as_str()];
                     for ancestor in root
                         .ancestors()
@@ -890,6 +1052,7 @@ impl Observer {
                     &self.output,
                     &mut observed,
                     &mut selected,
+                    &mut self.directories,
                     &|path, is_dir| {
                         is_dir
                             || matches!(
@@ -928,6 +1091,7 @@ impl Observer {
                 &self.output,
                 &mut observed,
                 &mut pages,
+                &mut self.directories,
                 &|p, is_dir| {
                     is_dir
                         || content.format == crate::documents::AuthoredFormat::Rmd
@@ -953,6 +1117,9 @@ impl Observer {
             references.retain(|path, entry| observed.get(path) == Some(&entry.digest));
         }
         self.external_fingerprints
+            .retain(|path, _| observed.contains_key(path));
+        self.asset_fingerprints
+            .files
             .retain(|path, _| observed.contains_key(path));
         observed
     }
@@ -1140,7 +1307,7 @@ impl SourceWatchInputs {
                     .paths()
                     .repositories
                     .iter()
-                    .any(|root| path.starts_with(&root.path))
+                    .any(|root| maintained_input(path, &root.path))
             },
         );
         let documents = workspace
@@ -1230,7 +1397,23 @@ fn observe(path: &Path, observed: &mut Observation) {
     if observed.contains_key(path) {
         return;
     }
-    let value = match fs::metadata(path).and_then(|metadata| {
+    observed.insert(path.to_owned(), observed_file(path, fs::metadata(path)));
+}
+
+fn maintained_input(path: &Path, repository: &Path) -> bool {
+    // A project-local virtual environment is still an installed dependency.
+    path.strip_prefix(repository).is_ok_and(|relative| {
+        !relative.components().any(|part| {
+            matches!(
+                part.as_os_str().to_str(),
+                Some(".devenv" | ".direnv" | ".venv")
+            )
+        })
+    })
+}
+
+fn observed_file(path: &Path, metadata: std::io::Result<fs::Metadata>) -> String {
+    match metadata.and_then(|metadata| {
         if metadata.is_file() {
             fs::read(path)
         } else {
@@ -1239,8 +1422,7 @@ fn observe(path: &Path, observed: &mut Observation) {
     }) {
         Ok(bytes) => fingerprint_bytes(&bytes).value,
         Err(error) => format!("{:?}", error.kind()),
-    };
-    observed.insert(path.to_owned(), value);
+    }
 }
 
 fn observe_external(path: &Path, observed: &mut Observation, cache: &mut ExternalFingerprints) {
@@ -1427,7 +1609,12 @@ fn discover_incremental(
     active.remove(&canonical);
 }
 
-fn discover_doxygen(root: &Path, output: &Path, observed: &mut Observation) {
+fn discover_doxygen(
+    root: &Path,
+    output: &Path,
+    observed: &mut Observation,
+    directories: &mut BTreeSet<PathBuf>,
+) {
     if root.starts_with(output) || crate::generated_storage::is_reserved(root) {
         return;
     }
@@ -1443,11 +1630,12 @@ fn discover_doxygen(root: &Path, output: &Path, observed: &mut Observation) {
         if generated_site(root) {
             return;
         }
+        directories.insert(root.to_owned());
         for entry in entries.flatten() {
             if !crate::extractors::doxygen::configuration::excluded(
                 &entry.file_name().to_string_lossy(),
             ) {
-                discover_doxygen(&entry.path(), output, observed);
+                discover_doxygen(&entry.path(), output, observed, directories);
             }
         }
     }
@@ -1457,7 +1645,12 @@ fn generated_site(path: &Path) -> bool {
     fs::read(path.join(".diplodocus-site")).is_ok_and(|bytes| bytes == b"diplodocus-site-v1\n")
 }
 
-fn discover_javascript(root: &Path, output: &Path, observed: &mut Observation) {
+fn discover_javascript(
+    root: &Path,
+    output: &Path,
+    observed: &mut Observation,
+    directories: &mut BTreeSet<PathBuf>,
+) {
     if root.starts_with(output) || crate::generated_storage::is_reserved(root) {
         return;
     }
@@ -1466,12 +1659,13 @@ fn discover_javascript(root: &Path, output: &Path, observed: &mut Observation) {
     };
     if metadata.is_dir() {
         if let Ok(entries) = fs::read_dir(root) {
+            directories.insert(root.to_owned());
             for entry in entries.flatten() {
                 if !matches!(
                     entry.file_name().to_str(),
                     Some(".git" | ".devenv" | ".direnv" | "node_modules")
                 ) {
-                    discover_javascript(&entry.path(), output, observed);
+                    discover_javascript(&entry.path(), output, observed, directories);
                 }
             }
         }
@@ -1488,7 +1682,12 @@ fn discover_javascript(root: &Path, output: &Path, observed: &mut Observation) {
     }
 }
 
-fn discover_rust(root: &Path, output: &Path, observed: &mut Observation) {
+fn discover_rust(
+    root: &Path,
+    output: &Path,
+    observed: &mut Observation,
+    directories: &mut BTreeSet<PathBuf>,
+) {
     if root.starts_with(output)
         || crate::generated_storage::is_reserved(root)
         || root.file_name().is_some_and(|name| {
@@ -1523,8 +1722,9 @@ fn discover_rust(root: &Path, output: &Path, observed: &mut Observation) {
         let Ok(entries) = fs::read_dir(root) else {
             return;
         };
+        directories.insert(root.to_owned());
         for entry in entries.flatten() {
-            discover_rust(&entry.path(), output, observed);
+            discover_rust(&entry.path(), output, observed, directories);
         }
     }
 }
@@ -1533,6 +1733,7 @@ fn discover(
     output: &Path,
     observed: &mut Observation,
     selected: &mut Vec<PathBuf>,
+    directories: &mut BTreeSet<PathBuf>,
     accept: &impl Fn(&Path, bool) -> bool,
 ) {
     if root.starts_with(output)
@@ -1556,11 +1757,19 @@ fn discover(
             observe(root, observed);
             return;
         };
+        directories.insert(root.to_owned());
         for entry in entries {
             let Ok(entry) = entry else {
                 continue;
             };
-            discover(&entry.path(), output, observed, selected, accept);
+            discover(
+                &entry.path(),
+                output,
+                observed,
+                selected,
+                directories,
+                accept,
+            );
         }
     } else if metadata.file_type().is_symlink() && fs::metadata(root).is_ok_and(|m| m.is_dir()) {
         observed.insert(
@@ -1626,7 +1835,9 @@ mod tests {
             native_roots: Vec::new(),
             native_library_roots: Vec::new(),
             external_fingerprints: BTreeMap::new(),
+            asset_fingerprints: AssetFingerprints::default(),
             authored_references: BTreeMap::new(),
+            directories: BTreeSet::new(),
         };
         let attempted = observer.capture();
         Watcher {
@@ -1635,6 +1846,7 @@ mod tests {
             pending: None,
             attempted,
             interval: tokio::time::interval(Duration::from_millis(100)),
+            next_discovery_scan: Instant::now(),
         }
     }
 
@@ -1841,6 +2053,31 @@ mod tests {
         assert!(observer.external_fingerprints.is_empty());
     }
 
+    #[tokio::test]
+    async fn project_local_environment_uses_dependency_fingerprints() {
+        let project = tempfile::tempdir().unwrap();
+        let mut watcher = journal_watcher(project.path(), &[]);
+        let dependency = project.path().join(".devenv/python/lib/module.py");
+        fs::create_dir_all(dependency.parent().unwrap()).unwrap();
+        fs::write(&dependency, "original").unwrap();
+        watcher.observer.assets.insert(dependency.clone());
+        watcher
+            .observer
+            .native_roots
+            .push(dependency.parent().unwrap().into());
+        let before = watcher.observer.capture();
+        assert!(
+            watcher
+                .observer
+                .external_fingerprints
+                .contains_key(&dependency)
+        );
+        assert!(before[&dependency].starts_with("File:"));
+        assert_eq!(watcher.observer.capture(), before);
+        fs::write(&dependency, "updated").unwrap();
+        assert_ne!(watcher.observer.capture()[&dependency], before[&dependency]);
+    }
+
     #[test]
     fn native_library_search_roots_ignore_unrelated_files_and_subdirectories() {
         let root = tempfile::tempdir().unwrap();
@@ -1981,6 +2218,80 @@ packages:
         .expect("file event should wake the watcher before its periodic scan");
         assert!(matches!(change, PreviewChange::Full));
         assert!(watcher.attempted.contains_key(&root.path().join("R/new.R")));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn full_preview_watches_previously_empty_source_directories() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("pages/deep/empty");
+        fs::create_dir_all(&directory).unwrap();
+        let mut watcher = journal_watcher(root.path(), &[]);
+        let mut config = fs::read_to_string(&watcher.observer.config).unwrap();
+        config.push_str(
+            "content:\n  - {id: guide, owner: project, repository: repo, path: pages, mount: '', format: gfm}\n",
+        );
+        fs::write(&watcher.observer.config, config).unwrap();
+        watcher.reconcile();
+        let mut events = watcher.file_events(None);
+        assert!(events.is_some());
+        watcher.interval.reset();
+        let page = directory.join("new.md");
+        fs::write(&page, "# New page\n").unwrap();
+        let change = tokio::time::timeout(
+            Duration::from_secs(2),
+            watcher.next_preview_change(&mut events, None),
+        )
+        .await
+        .expect("an empty source directory should have a native watch");
+        assert!(matches!(change, PreviewChange::Full));
+        assert!(watcher.attempted.contains_key(&page));
+    }
+
+    #[tokio::test]
+    async fn full_preview_ignores_writes_to_unobserved_siblings() {
+        use notify::EventKind;
+        use notify::event::{CreateKind, DataChange, ModifyKind};
+
+        let root = tempfile::tempdir().unwrap();
+        let watcher = journal_watcher(root.path(), &[]);
+        let content = EventKind::Modify(ModifyKind::Data(DataChange::Content));
+        let unrelated = root.path().join("unrelated.log");
+        assert!(!watcher.may_change_inputs(&notify::Event::new(content).add_path(unrelated)));
+        assert!(watcher.may_change_inputs(
+            &notify::Event::new(content).add_path(root.path().join("R/source.R"))
+        ));
+        assert!(
+            watcher.may_change_inputs(
+                &notify::Event::new(EventKind::Create(CreateKind::File))
+                    .add_path(root.path().join("R/new.R"))
+            )
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn large_asset_memo_detects_same_size_edits_with_restored_mtime() {
+        let root = tempfile::tempdir().unwrap();
+        let asset = root.path().join("large.bin");
+        fs::write(&asset, vec![b'a'; 1024 * 1024]).unwrap();
+        let modified = fs::metadata(&asset).unwrap().modified().unwrap();
+        let mut fingerprints = AssetFingerprints::default();
+        let mut initial = Observation::new();
+        fingerprints.observe(&asset, &mut initial);
+        assert!(fingerprints.files.contains_key(&asset));
+        fs::write(&asset, vec![b'b'; 1024 * 1024]).unwrap();
+        fs::File::open(&asset)
+            .unwrap()
+            .set_times(fs::FileTimes::new().set_modified(modified))
+            .unwrap();
+        let mut changed = Observation::new();
+        fingerprints.observe(&asset, &mut changed);
+        assert_ne!(changed, initial);
+        assert_eq!(
+            changed[&asset],
+            fingerprint_bytes(&vec![b'b'; 1024 * 1024]).value
+        );
     }
 
     #[test]
