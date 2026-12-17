@@ -96,6 +96,8 @@ struct SiteInputs<'a> {
 #[derive(Clone)]
 pub(crate) struct PageModel<'a> {
     pub title: String,
+    pub guide: Option<crate::documents::guide::GuideMetadata>,
+    guide_sections: BTreeMap<(usize, usize), Option<String>>,
     pub anchor_prefix: Option<String>,
     pub owner: Option<String>,
     pub document: Option<&'a SourcedDocument>,
@@ -121,7 +123,24 @@ pub(crate) struct ResolvedPageMetadata<'a> {
     pub robots: Option<&'a str>,
 }
 
-impl PageModel<'_> {
+impl<'a> PageModel<'a> {
+    pub(crate) fn guide_heading_base(&self) -> usize {
+        use crate::documents::guide::{main_sections, section_base};
+        self.document.map_or(2, |document| {
+            section_base(main_sections(&document.document, &self.title))
+        })
+    }
+
+    pub(crate) fn guide_heading_offset(&self) -> usize {
+        self.guide
+            .as_ref()
+            .map_or(0, |guide| guide.heading_offset(self.guide_heading_base()))
+    }
+
+    pub(crate) fn section_number(&self, span: crate::ir::SourceSpan) -> Option<&Option<String>> {
+        self.guide_sections.get(&(span.start, span.end))
+    }
+
     pub(crate) fn layout(&self) -> PageLayout {
         self.document
             .filter(|_| self.item.is_none())
@@ -131,21 +150,34 @@ impl PageModel<'_> {
             .unwrap_or(PageLayout::Docs)
     }
 
-    pub(crate) fn with_authored_document<'a>(
+    pub(crate) fn with_authored_document<'d>(
         &self,
-        document: &'a SourcedDocument,
-        resolved: &'a ResolvedDocument,
-    ) -> PageModel<'a> {
+        document: &'d SourcedDocument,
+        resolved: &'d ResolvedDocument,
+    ) -> PageModel<'d> {
         let mut page = PageModel::empty(self.title.clone(), self.owner.clone(), self.visible);
         page.navigation = self.navigation;
-        page.document = Some(document);
+        page.set_authored_document(document);
         page.resolved = Some(resolved);
         page
+    }
+
+    fn set_authored_document(&mut self, document: &'a SourcedDocument) {
+        use crate::documents::guide::{GuideMetadata, sections};
+
+        self.document = Some(document);
+        self.guide = GuideMetadata::from_document(document);
+        self.guide_sections = sections(&document.document, &self.title, self.guide.as_ref())
+            .into_iter()
+            .map(|section| ((section.span.start, section.span.end), section.number))
+            .collect();
     }
 
     fn empty(title: String, owner: Option<String>, visible: bool) -> Self {
         Self {
             title,
+            guide: None,
+            guide_sections: BTreeMap::new(),
             anchor_prefix: None,
             owner,
             document: None,
@@ -359,7 +391,7 @@ impl<'a> Site<'a> {
                 .as_ref()
                 .is_none_or(|p| workspace.packages[p].visibility != PackageVisibility::Hidden);
             let mut model = PageModel::empty(page.title.clone(), owner.clone(), visible);
-            model.document = Some(&page.document);
+            model.set_authored_document(&page.document);
             model.resolved = Some(resolved);
             model.executed = executed_page(id);
             let route = if let PageKind::Authored { collection } = &page.kind {
@@ -1132,7 +1164,7 @@ impl<'a> Site<'a> {
     pub(crate) fn page_metadata<'s>(
         &'s self,
         route: &str,
-        page: &PageModel<'_>,
+        page: &'s PageModel<'_>,
     ) -> ResolvedPageMetadata<'s> {
         let metadata = self.presentation_metadata(route);
         let title = metadata
@@ -1146,6 +1178,11 @@ impl<'a> Site<'a> {
             });
         let description = metadata
             .and_then(|metadata| metadata.description.as_deref())
+            .or_else(|| {
+                page.guide
+                    .as_ref()
+                    .and_then(|guide| guide.description.as_deref())
+            })
             .or(self.presentation.description.as_deref());
         let robots = metadata.and_then(|metadata| metadata.robots.as_deref());
         ResolvedPageMetadata {

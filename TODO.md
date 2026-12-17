@@ -135,10 +135,9 @@ The gaps below concern writing and rendering guides for the web.
 
 ### Page structure and reuse
 
-- [ ] Support common QMD front matter for guide titles and navigation, including
+- [x] Support common QMD front matter for guide titles and navigation, including
   subtitle, description, author and date, and per-page `toc-depth` and
-  section numbering. Diplodocus has a page title and built-in table of
-  contents today. [Quarto title
+  section numbering. [Quarto title
   blocks](https://quarto.org/docs/authoring/title-blocks.html) [Quarto HTML
   options](https://quarto.org/docs/output-formats/html-basics.html)
 - [ ] Support within-page layout controls such as wide blocks, side-by-side

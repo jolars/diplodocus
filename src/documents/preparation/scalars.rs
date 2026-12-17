@@ -5,7 +5,7 @@ use panache_parser::syntax::parse_yaml_document;
 use crate::ir::{MetadataValue, SourceSpan};
 
 #[derive(Clone, Copy)]
-pub(super) enum Value<'a> {
+pub(in crate::documents) enum Value<'a> {
     Inline(&'a str),
     Yaml(&'a MetadataValue, &'a str),
 }
@@ -162,7 +162,12 @@ fn block_string(value: &str, source: &str, span: SourceSpan) -> String {
 }
 
 fn yaml_indent(source: &str, span: SourceSpan) -> usize {
-    let prefix = source[..span.start].rsplit('\n').next().unwrap_or("");
+    let prefix = source
+        .get(..span.start)
+        .unwrap_or_default()
+        .rsplit('\n')
+        .next()
+        .unwrap_or("");
     // Supported keys contain no pipe, so a pipe before the scalar belongs to
     // the hashpipe marker. Its optional separating space is host framing.
     let prefix = prefix

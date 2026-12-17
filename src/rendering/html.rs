@@ -954,6 +954,25 @@ impl PageRenderer<'_, '_> {
             let document = page.document.expect("authored title");
             html.push_str(&renderer.blocks(&document.document.blocks[..1])?);
         }
+        if let Some(guide) = page.guide.as_ref().filter(|guide| guide.has_details()) {
+            html.push_str("<div class=\"guide-details\">");
+            if let Some(subtitle) = &guide.subtitle {
+                write!(html, "<p class=\"guide-subtitle\">{}</p>", escape(subtitle)).unwrap();
+            }
+            let byline = guide.byline();
+            if !byline.is_empty() {
+                write!(html, "<p class=\"guide-byline\">{}</p>", escape(&byline)).unwrap();
+            }
+            if let Some(description) = &guide.description {
+                write!(
+                    html,
+                    "<p class=\"guide-description\">{}</p>",
+                    escape(description)
+                )
+                .unwrap();
+            }
+            html.push_str("</div>");
+        }
         if let Some(owner) = &page.owner
             && !package_overview
         {
@@ -1176,7 +1195,10 @@ impl PageRenderer<'_, '_> {
             } else {
                 &document.document.blocks
             };
+            let heading_offset = renderer.heading_offset;
+            renderer.heading_offset += page.guide_heading_offset();
             html.push_str(&renderer.blocks(blocks)?);
+            renderer.heading_offset = heading_offset;
         }
         for section in &page.julia_sections {
             write!(
@@ -1338,6 +1360,15 @@ impl PageRenderer<'_, '_> {
             html.push_str("</div>");
         }
         let content_end = html.len();
+        if let Some(guide) = &page.guide {
+            let base = page.guide_heading_base() + page.guide_heading_offset();
+            renderer.headings.retain(|(level, _, _)| {
+                guide.toc
+                    && guide
+                        .toc_depth
+                        .is_none_or(|depth| level.saturating_sub(base) < depth)
+            });
+        }
         let markdown = file(
             super::markdown::page(site, route, page)?.into_bytes(),
             "text/markdown; charset=utf-8",
@@ -2683,15 +2714,26 @@ impl Renderer<'_, '_> {
                     level,
                     attributes,
                     inlines,
-                    ..
+                    span,
                 } => {
                     authored_heading = *level;
                     let level = (*level + self.heading_offset).clamp(1, 6);
                     let label = plain(inlines);
+                    let section_number = self
+                        .document_navigation
+                        .then(|| self.page.section_number(*span))
+                        .flatten();
                     let anchor = if self.document_navigation && level > 1 {
                         let identifier = self.heading_id(attributes, &label);
-                        self.headings
-                            .push((level, identifier.clone(), label.clone()));
+                        if self.page.guide.is_none()
+                            || !crate::documents::guide::has_class(attributes, "unlisted")
+                        {
+                            let title = section_number.and_then(Option::as_deref).map_or_else(
+                                || label.clone(),
+                                |number| format!("{number} {label}"),
+                            );
+                            self.headings.push((level, identifier.clone(), title));
+                        }
                         Some(identifier)
                     } else if self.document_navigation {
                         attributes.identifier.as_ref().map(|id| id.value.clone())
@@ -2708,10 +2750,17 @@ impl Renderer<'_, '_> {
                     } else {
                         String::new()
                     };
+                    let prefix = match section_number {
+                        Some(Some(number)) => {
+                            format!("<span class=\"section-number\">{number}</span> ")
+                        }
+                        Some(None) => String::new(),
+                        None => self.cross_reference_prefix(anchor.as_deref()),
+                    };
                     write!(
                         html,
                         "<h{level}{identifier}>{aliases}{}{}</h{level}>",
-                        self.cross_reference_prefix(anchor.as_deref()),
+                        prefix,
                         self.inlines(inlines)?
                     )
                     .unwrap();

@@ -6,7 +6,7 @@ mod references;
 mod relationships;
 mod workspace;
 
-pub(crate) use cross_references::CrossReferences;
+pub(crate) use cross_references::{CrossReferences, page_labels};
 pub(crate) use documenter::reference as documenter_reference;
 pub(crate) use references::in_package as resolve_package_item;
 pub use references::resolve_item;

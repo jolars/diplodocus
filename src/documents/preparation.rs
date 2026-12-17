@@ -17,7 +17,7 @@ use crate::validation::validate_document_execution;
 use super::{AuthoredFormat, DocumentParse, ParseMode, parse_document_with_resources, span};
 
 mod options;
-mod scalars;
+pub(super) mod scalars;
 
 /// A validated authored document and, when valid QMD, its preparation data.
 #[derive(Debug, Clone, PartialEq, Eq)]

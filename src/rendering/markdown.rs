@@ -60,15 +60,34 @@ pub(super) fn page(
             matches!(d.document.blocks.first(),
             Some(Block::Heading {level:1,inlines,..}) if super::html::plain(inlines)==page.title)
         });
+    let guide_heading_offset = page.guide_heading_offset();
+    let wrote_authored_title = authored_title
+        && (package_overview
+            || guide_heading_offset > 0
+            || page.guide.as_ref().is_some_and(|guide| guide.has_details()));
     if !authored_title || site.home(route).is_some() {
         output.push_str(&site.title_aliases(route, true));
     }
     if !authored_title {
         writeln!(output, "# {}\n", escape(&page.title)).unwrap();
-    } else if package_overview {
+    } else if wrote_authored_title {
         output.push_str(
             &renderer.blocks(&page.document.expect("authored title").document.blocks[..1])?,
         );
+    }
+    if let Some(guide) = &page.guide {
+        let byline = guide.byline();
+        for value in [
+            guide.subtitle.as_deref(),
+            Some(byline.as_str()),
+            guide.description.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|value| !value.is_empty())
+        {
+            writeln!(output, "{}\n", escape(value)).unwrap();
+        }
     }
     let articles_index = site.generated_articles_index(route);
     if articles_index {
@@ -232,8 +251,11 @@ pub(super) fn page(
         }
     }
     if let Some(document) = page.document {
-        let start = usize::from(package_overview && authored_title);
+        let start = usize::from(wrote_authored_title);
+        let heading_offset = renderer.heading_offset;
+        renderer.heading_offset += guide_heading_offset;
         output.push_str(&renderer.blocks(&document.document.blocks[start..])?);
+        renderer.heading_offset = heading_offset;
     }
     for section in &page.julia_sections {
         output.push_str(&site.heading_aliases(route, Some(section.anchor), section.title, true));
@@ -560,9 +582,10 @@ impl Markdown<'_, '_> {
         level: usize,
         attributes: &Attributes,
         inlines: &[Inline],
-        panel: bool,
+        span: Option<SourceSpan>,
     ) -> Result<String, SiteError> {
         let mut output = String::new();
+        let panel = span.is_none();
         if self.headings || panel {
             let label = super::html::plain(inlines);
             let identifier = if panel || level + self.heading_offset > 1 {
@@ -585,16 +608,24 @@ impl Markdown<'_, '_> {
                 anchor(&mut output, identifier);
             }
         }
-        writeln!(
-            output,
-            "{} {}{}\n",
-            "#".repeat((level + self.heading_offset).clamp(1, 6)),
-            self.site
+        let section_number = span
+            .filter(|_| self.headings)
+            .and_then(|span| self.page.section_number(span));
+        let prefix = match section_number {
+            Some(Some(number)) => format!("{number} "),
+            Some(None) => String::new(),
+            None => self
+                .site
                 .local_cross_reference_label(
                     self.resolved,
-                    attributes.identifier.as_ref().map(|id| id.value.as_str())
+                    attributes.identifier.as_ref().map(|id| id.value.as_str()),
                 )
                 .map_or_else(String::new, |label| format!("{}: ", escape(&label))),
+        };
+        writeln!(
+            output,
+            "{} {prefix}{}\n",
+            "#".repeat((level + self.heading_offset).clamp(1, 6)),
             self.inlines(inlines)?
         )
         .unwrap();
@@ -624,7 +655,7 @@ impl Markdown<'_, '_> {
                 && Some(*heading_level) == level
             {
                 output.push_str(&self.blocks(&blocks[start..index])?);
-                output.push_str(&self.heading(*heading_level, attributes, inlines, true)?);
+                output.push_str(&self.heading(*heading_level, attributes, inlines, None)?);
                 start = index + 1;
             }
         }
@@ -929,10 +960,10 @@ impl Markdown<'_, '_> {
                     level,
                     attributes,
                     inlines,
-                    ..
+                    span,
                 } => {
                     authored_heading = *level;
-                    output.push_str(&self.heading(*level, attributes, inlines, false)?);
+                    output.push_str(&self.heading(*level, attributes, inlines, Some(*span))?);
                 }
                 Block::BlockQuote { blocks, .. } | Block::Callout { blocks, .. } => {
                     if let Block::Callout { attributes, .. } = node

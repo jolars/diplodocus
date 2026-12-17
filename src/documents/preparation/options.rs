@@ -28,7 +28,9 @@ pub(super) fn document_defaults(
     for entry in entries {
         match entry.key.value.as_str() {
             // Shared page metadata is validated for every authored format.
-            "layout" | "bibliography" | "csl" | "nocite" | "tbl-colwidths" => {}
+            "layout" | "bibliography" | "csl" | "nocite" | "tbl-colwidths" | "subtitle"
+            | "description" | "author" | "date" | "toc" | "toc-depth" | "number-sections"
+            | "number-depth" => {}
             "lightbox" => {
                 let value = Value::Yaml(&entry.value, source);
                 if value.boolean().is_none() && value.string().as_deref() != Some("auto") {

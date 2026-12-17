@@ -409,6 +409,30 @@ test("code chunks and API signatures stay highlighted without JavaScript", async
   }
 });
 
+test("QMD guide front matter renders the title block and controls section navigation", async ({ page }, info) => {
+  await page.goto("/console-output/guide-front-matter.html");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Comparing prediction metrics");
+  await expect(page.getByText("A worked example using the same inputs")).toBeVisible();
+  await expect(page.getByText("Maya Chen, Rafael Ortiz · 2026-03-05")).toBeVisible();
+  await expect(page.locator("meta[name=description]")).toHaveAttribute(
+    "content", "A guide to comparing prediction metrics on a shared dataset.",
+  );
+  await expect(page.getByRole("heading", { name: "1.1 Inputs" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Input checks", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Section 1.1" })).toHaveJSProperty(
+    "href", new URL("#sec-inputs", page.url()).href,
+  );
+  await fitsViewport(page);
+  await capture(page, info, "qmd-guide-front-matter");
+  const toc = page.getByRole("navigation", { name: "On this page" });
+  if (info.project.name === "mobile") await toc.getByText("On this page", { exact: true }).click();
+  await expect(toc.getByRole("link", { name: "1 Setup" })).toBeVisible();
+  await expect(toc.getByRole("link", { name: "Further reading" })).toBeVisible();
+  await expect(toc.getByRole("link", { name: /Inputs|Background/ })).toHaveCount(0);
+  await toc.getByRole("link", { name: "3 Results" }).press("Enter");
+  await expect(page).toHaveURL(/#sec-results$/);
+});
+
 test("API signatures have stable line breaks and no copy buttons", async ({ page }, info) => {
   for (const language of ["Python", "R", "Julia", "Rust"]) {
     await page.goto("/guides/comparing-predictions.html");

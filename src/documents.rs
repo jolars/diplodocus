@@ -28,6 +28,7 @@ pub(crate) mod documenter;
 pub(crate) mod figures;
 pub(crate) mod footnotes;
 mod fragments;
+pub(crate) mod guide;
 pub(crate) mod guide_examples;
 pub(crate) mod includes;
 mod layout;
@@ -286,6 +287,11 @@ pub(crate) fn parse_document_with_resources(
         });
     if !fragment && let Err(diagnostic) = PageLayout::from_metadata(frontmatter.as_ref()) {
         context.diagnostics.push(*diagnostic);
+    }
+    if format == AuthoredFormat::Qmd && !fragment {
+        guide::GuideMetadata::read(frontmatter.as_ref(), source, |diagnostic| {
+            context.diagnostics.push(diagnostic);
+        });
     }
     if context.authored_tables {
         context.table_widths =
@@ -1504,9 +1510,13 @@ pub(crate) fn document_title(document: &Document) -> Option<String> {
     if let Some(MetadataValue::Mapping { entries, .. }) = &document.frontmatter {
         for entry in entries {
             if entry.key.value == "title"
-                && let MetadataValue::Scalar { value, .. } = &entry.value
+                && let MetadataValue::Scalar { raw, value, .. } = &entry.value
             {
-                return Some(value.clone());
+                return Some(if raw.starts_with(['|', '>']) {
+                    guide::text(&entry.value, "").unwrap_or_else(|| value.clone())
+                } else {
+                    value.clone()
+                });
             }
         }
     }

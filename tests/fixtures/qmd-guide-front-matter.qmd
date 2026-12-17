@@ -1,0 +1,41 @@
+---
+title: Comparing prediction metrics
+subtitle: A worked example using the same inputs
+description: >
+  A guide to comparing prediction metrics
+  on a shared dataset.
+author:
+  - Maya Chen
+  - name:
+      given: Rafael
+      family: Ortiz
+date: 2026-03-05
+toc-depth: 1
+number-sections: true
+number-depth: 2
+---
+
+# Setup {#sec-setup}
+
+Use the same observations for each prediction metric. See @sec-inputs for
+the dataset and @sec-reading for background.
+
+## Inputs {#sec-inputs}
+
+Start with held-out observations and one set of predictions.
+
+### Input checks
+
+Check that each observation has a matching prediction.
+
+# Further reading {#sec-reading .unnumbered}
+
+Review the assumptions behind each metric.
+
+# Background {.unlisted}
+
+Different metrics weigh errors differently.
+
+# Results {#sec-results}
+
+Compare the metrics together.

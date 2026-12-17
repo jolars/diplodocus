@@ -4,14 +4,53 @@ use std::collections::BTreeMap;
 
 use crate::documents::AuthoredFormat;
 use crate::documents::cross_references::{Number, numbers};
-use crate::ir::{ContentOwner, DocumentFormat, Page, Workspace};
+use crate::documents::guide::{GuideMetadata, sections};
+use crate::ir::{ContentOwner, Document, DocumentFormat, Page, Workspace};
 
 use super::{DocumentIdentity, ReferenceTarget};
 
 pub(crate) struct CrossReferences<'a> {
     workspace: &'a Workspace,
-    pages: BTreeMap<&'a str, BTreeMap<String, Number>>,
+    pages: BTreeMap<&'a str, BTreeMap<String, Label>>,
     targets: BTreeMap<String, Vec<&'a str>>,
+}
+
+#[derive(PartialEq, Eq)]
+pub(crate) enum Label {
+    Ordinal(Number),
+    Section(String),
+    Heading(String),
+}
+
+pub(crate) fn page_labels(
+    document: &Document,
+    title: &str,
+    guide: Option<&GuideMetadata>,
+) -> BTreeMap<String, Label> {
+    let mut labels: BTreeMap<_, _> = numbers(&document.blocks)
+        .into_iter()
+        .map(|(key, number)| (key, Label::Ordinal(number)))
+        .collect();
+    for section in sections(document, title, guide) {
+        if let Some(key) = section.identifier
+            && let Some(label) = labels.get_mut(key)
+        {
+            *label = section
+                .number
+                .map_or_else(|| Label::Heading(section.title), Label::Section);
+        }
+    }
+    labels
+}
+
+impl Label {
+    pub(crate) fn label(&self, number_only: bool) -> String {
+        match self {
+            Self::Ordinal(number) => number.label(number_only),
+            Self::Section(number) if !number_only => format!("Section {number}"),
+            Self::Section(number) | Self::Heading(number) => number.clone(),
+        }
+    }
 }
 
 fn is_qmd(page: &Page) -> bool {
@@ -29,7 +68,8 @@ impl<'a> CrossReferences<'a> {
         let mut targets = BTreeMap::<_, Vec<_>>::new();
         for (page, record) in &workspace.pages {
             if is_qmd(record) {
-                let numbers = numbers(&record.document.document.blocks);
+                let guide = GuideMetadata::from_document(&record.document);
+                let numbers = page_labels(&record.document.document, &record.title, guide.as_ref());
                 for key in numbers.keys() {
                     targets.entry(key.clone()).or_default().push(page.as_str());
                 }
@@ -89,11 +129,11 @@ impl<'a> CrossReferences<'a> {
         current.next().is_none().then(|| target(first))
     }
 
-    fn number(&self, page: &str, key: &str) -> Option<Number> {
-        self.pages.get(page)?.get(key).copied()
+    fn number(&self, page: &str, key: &str) -> Option<&Label> {
+        self.pages.get(page)?.get(key)
     }
 
-    pub(crate) fn local(&self, source: &DocumentIdentity, key: &str) -> Option<Number> {
+    pub(crate) fn local(&self, source: &DocumentIdentity, key: &str) -> Option<&Label> {
         let DocumentIdentity::Page { page } = source else {
             return None;
         };

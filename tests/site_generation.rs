@@ -308,6 +308,63 @@ fn python_overloads_share_one_page_navigation_entry_and_search_result() {
 }
 
 #[test]
+fn qmd_guide_front_matter_controls_offline_html_and_markdown() {
+    let root = support::TestWorkspace::new();
+    root.write(
+        "diplodocus.yaml",
+        "project: {name: Metadata}\ncontent: [{path: docs, mount: guide, format: qmd}]\n",
+    );
+    root.write(
+        "docs/index.qmd",
+        include_str!("fixtures/qmd-guide-front-matter.qmd"),
+    );
+    root.write(
+        "docs/without-toc.qmd",
+        "---\ntitle: No table of contents\ntoc: false\nnumber-sections: false\n---\n\nSee @sec-details and @sec-inputs.\n\n## Details {#sec-details}\n",
+    );
+    let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+    let snapshot = Snapshot::from_sources(&sources, &resolve_workspace(&sources).unwrap()).unwrap();
+    let artifact = tempfile::tempdir().unwrap();
+    let path = artifact.path().join("snapshot.sqlite");
+    snapshot.publish(&path).unwrap();
+    drop(sources);
+    drop(root);
+
+    let loaded = Snapshot::load(&path).unwrap();
+    let rendered =
+        diplodocus::rendering::render_site(&diplodocus::site::Site::new(&loaded).unwrap()).unwrap();
+    let html = std::str::from_utf8(&rendered.files()["guide/index.html"].bytes).unwrap();
+    assert!(html.contains("name=\"description\" content=\"A guide to comparing prediction metrics on a shared dataset.\""));
+    assert_eq!(html.matches("<h1").count(), 1);
+    assert!(html.contains("A worked example using the same inputs"));
+    assert!(html.contains("Maya Chen, Rafael Ortiz · 2026-03-05"));
+    assert!(html.contains("href=\"#sec-inputs\">Section 1.1</a>"));
+    assert!(html.contains("href=\"#sec-reading\">Further reading</a>"));
+    let toc = html
+        .split_once("aria-label=\"On this page\"")
+        .unwrap()
+        .1
+        .split_once("</aside>")
+        .unwrap()
+        .0;
+    assert!(toc.contains(">1 Setup<"));
+    assert!(toc.contains(">3 Results<"));
+    assert!(!toc.contains("Inputs"));
+    assert!(!toc.contains("Background"));
+    let markdown = std::str::from_utf8(&rendered.files()["guide/index.md"].bytes).unwrap();
+    assert!(markdown.starts_with("# Comparing prediction metrics\n"));
+    assert!(markdown.contains("Maya Chen, Rafael Ortiz · 2026-03-05"));
+    assert!(markdown.contains("### 1.1 Inputs"));
+    assert!(markdown.contains("#### Input checks"));
+    assert!(markdown.contains("## Further reading"));
+    let no_toc = std::str::from_utf8(&rendered.files()["guide/without-toc.html"].bytes).unwrap();
+    assert!(!no_toc.contains("aria-label=\"On this page\""));
+    assert!(no_toc.contains(">Details</h2>"));
+    assert!(no_toc.contains("href=\"#sec-details\">Details</a>"));
+    assert!(no_toc.contains("href=\"index.html#sec-inputs\">Section 1.1</a>"));
+}
+
+#[test]
 fn qmd_extended_citations_preserve_bibliography_placement_offline() {
     let root = support::TestWorkspace::new();
     root.write(

@@ -392,6 +392,36 @@ use a local CSL style. The `bibliography` field also accepts a list of files.
 Paths resolve from the page's directory and must stay within that directory
 or its subdirectories.
 
+## Guide titles and navigation
+
+Use QMD front matter to set the guide title and introduce the page.
+
+```yaml
+---
+title: Comparing models
+subtitle: A worked example
+description: Compare predictions on a shared dataset.
+author:
+  - Maya Chen
+  - name: Rafael Ortiz
+date: 2026-03-05
+toc-depth: 2
+number-sections: true
+number-depth: 2
+---
+```
+
+The guide displays the subtitle, authors, date, and description above the body.
+The description also supplies the HTML page description. Use a single name or a
+list for `author`. Each name can be a string or a map with a `name` field. Write
+the date as you want it to appear.
+
+Use `toc-depth` to limit the **On this page** list, or `toc: false` to hide it.
+Use `number-sections: true` to number section headings and `number-depth` to
+limit numbering to the first few levels. Depth starts at 1 for the highest
+section level below the page title. Add `.unnumbered` to skip numbering for one
+heading or `.unlisted` to omit a heading from **On this page**.
+
 ## Page layout
 
 Choose a page layout in YAML front matter for GFM, QMD, or R Markdown:

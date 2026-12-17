@@ -449,6 +449,25 @@ blockquote,
   margin-top: -.5rem;
 }
 
+.guide-details {
+  margin-block: -.35rem 1.75rem;
+  overflow-wrap: anywhere;
+}
+
+.guide-details p {
+  margin-block: .45rem;
+}
+
+.guide-subtitle {
+  font-size: 1.2rem;
+  line-height: 1.45;
+}
+
+.guide-byline,
+.section-number {
+  color: var(--muted);
+}
+
 .article-figure {
   margin: 1.5rem 0;
 }
