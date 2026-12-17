@@ -1211,6 +1211,15 @@ pub(super) fn resolved_output(
     ))
 }
 
+pub(crate) fn excluded_source_directory(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy();
+    name.starts_with('.')
+        || matches!(
+            name.as_ref(),
+            "target" | "node_modules" | "site" | "artifacts"
+        )
+}
+
 fn inventory(
     repository: &ResolvedRepositoryPaths,
     root: &Path,
@@ -1250,16 +1259,7 @@ fn inventory(
         }
         for entry in fs::read_dir(canonical)? {
             let entry = entry?;
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if ignore
-                && entry.path().is_dir()
-                && (name.starts_with('.')
-                    || matches!(
-                        name.as_ref(),
-                        "target" | "node_modules" | "site" | "artifacts"
-                    ))
-            {
+            if ignore && entry.path().is_dir() && excluded_source_directory(&entry.file_name()) {
                 continue;
             }
             visit(repository, boundary, &entry.path(), files, seen, ignore)?;

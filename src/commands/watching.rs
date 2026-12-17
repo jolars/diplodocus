@@ -116,6 +116,7 @@ pub(super) struct Watcher {
 
 const WATCH_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const WATCH_DEBOUNCE: Duration = Duration::from_millis(50);
+const WATCH_RECONCILE_INTERVAL: Duration = Duration::from_secs(5);
 
 impl Watcher {
     pub(super) fn new(
@@ -229,8 +230,8 @@ impl Watcher {
                 // Expensive idle scans need time between polls. Bound the
                 // delay so source edits still reach the usual debounce promptly.
                 let pause = (poll_started.elapsed() * 3)
-                    .max(self.interval.period())
-                    .min(Duration::from_secs(3));
+                    .min(Duration::from_secs(3))
+                    .max(self.interval.period());
                 self.interval.reset_after(pause);
                 continue;
             }
@@ -281,11 +282,14 @@ impl Watcher {
         &mut self,
         sources: Option<&super::preview_edits::PreviewSources>,
     ) -> Option<FileEvents> {
-        let events = sources.and_then(|sources| FileEvents::new(&self.attempted, &sources.roots));
-        self.interval = tokio::time::interval(if events.is_some() {
-            Duration::from_secs(1)
-        } else {
-            WATCH_POLL_INTERVAL
+        let events = FileEvents::new(&self.attempted, sources.map(|sources| &sources.roots));
+        self.interval = tokio::time::interval(match (&events, sources) {
+            (Some(_), Some(_)) => Duration::from_secs(1),
+            // Notifications wake the full scanner for ordinary edits. Still
+            // reconcile paths beyond the watches, such as new files under
+            // directories that previously contained no observed inputs.
+            (Some(_), None) => WATCH_RECONCILE_INTERVAL,
+            (None, _) => WATCH_POLL_INTERVAL,
         });
         events
     }
@@ -303,19 +307,34 @@ impl Watcher {
             tokio::select! {
                 biased;
                 batch = native.batch() => {
-                    let paths = self.changed_paths(batch, &native.roots);
-                    if paths.is_none() {
-                        *events = self.file_events(None);
-                    }
-                    match paths {
-                        Some(paths) if paths.is_empty() => continue,
-                        Some(paths) if paths.len() == 1 => {
-                            let path = paths.into_iter().next().expect("one changed path");
-                            if sources.is_some_and(|sources| sources.contains(&path)) {
-                                return PreviewChange::Page(path);
-                            }
+                    let Some(batch) = batch else {
+                        if native.events.is_closed() {
+                            *events = None;
+                            self.interval = tokio::time::interval(WATCH_POLL_INTERVAL);
+                        } else {
+                            // A lost batch needs a full scan, but the watcher
+                            // can still deliver subsequent notifications.
+                            self.interval.reset_immediately();
                         }
-                        _ => {}
+                        continue;
+                    };
+                    if sources.is_none() {
+                        if batch.iter().flat_map(|event| &event.paths)
+                            .any(|path| !self.ignored_event_path(path))
+                        {
+                            self.interval.reset_immediately();
+                        }
+                        continue;
+                    }
+                    let paths = self.changed_paths(batch, &native.roots);
+                    if paths.is_empty() {
+                        continue;
+                    }
+                    if paths.len() == 1 {
+                        let path = paths.into_iter().next().expect("one changed path");
+                        if sources.is_some_and(|sources| sources.contains(&path)) {
+                            return PreviewChange::Page(path);
+                        }
                     }
                     self.reconcile();
                     return PreviewChange::Full;
@@ -341,31 +360,36 @@ impl Watcher {
         path: &Path,
         source: &[u8],
     ) -> bool {
-        self.changed_paths(events.drain(Vec::new()), &events.roots)
-            .is_some_and(|paths| paths.iter().all(|changed| changed == path))
-            && fs::canonicalize(path).is_ok_and(|canonical| canonical == path)
+        events.drain(Vec::new()).is_some_and(|batch| {
+            self.changed_paths(batch, &events.roots)
+                .iter()
+                .all(|changed| changed == path)
+        }) && fs::canonicalize(path).is_ok_and(|canonical| canonical == path)
             && fs::read(path).is_ok_and(|bytes| bytes == source)
+    }
+
+    fn ignored_event_path(&self, path: &Path) -> bool {
+        path.starts_with(&self.observer.output)
+            || path.components().any(|part| {
+                part.as_os_str().to_str().is_some_and(|part| {
+                    part == ".git"
+                        || part.starts_with(".diplodocus-site-")
+                        || part.starts_with(".diplodocus-old-")
+                })
+            })
+            || crate::generated_storage::is_reserved(path)
     }
 
     // Parent watches can report unrelated siblings of the inputs they cover.
     fn changed_paths(
         &self,
-        events: Option<Vec<notify::Event>>,
+        events: Vec<notify::Event>,
         roots: &BTreeSet<PathBuf>,
-    ) -> Option<BTreeSet<PathBuf>> {
+    ) -> BTreeSet<PathBuf> {
         let mut changed = BTreeSet::new();
-        for event in events? {
+        for event in events {
             for path in event.paths {
-                if path.starts_with(&self.observer.output)
-                    || path.components().any(|part| {
-                        part.as_os_str().to_str().is_some_and(|part| {
-                            part == ".git"
-                                || part.starts_with(".diplodocus-site-")
-                                || part.starts_with(".diplodocus-old-")
-                        })
-                    })
-                    || crate::generated_storage::is_reserved(&path)
-                {
+                if self.ignored_event_path(&path) {
                     continue;
                 }
                 if let Some(previous) = self.attempted.get(&path) {
@@ -401,12 +425,12 @@ impl Watcher {
                 }
             }
         }
-        Some(changed)
+        changed
     }
 }
 
 impl FileEvents {
-    fn new(paths: &Observation, roots: &BTreeSet<PathBuf>) -> Option<Self> {
+    fn new(paths: &Observation, recursive_roots: Option<&BTreeSet<PathBuf>>) -> Option<Self> {
         use notify::{RecursiveMode, Watcher as _};
         use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -431,21 +455,32 @@ impl FileEvents {
         )
         .ok()?;
 
-        for root in roots {
+        let roots = recursive_roots.cloned().unwrap_or_default();
+        for root in &roots {
             watcher.watch(root, RecursiveMode::Recursive).ok()?;
         }
-        let parents: BTreeSet<_> = paths
+        let mut parents: BTreeSet<_> = paths
             .keys()
-            .chain(roots)
+            .chain(&roots)
             .filter_map(|path| path.ancestors().skip(1).find(|dir| dir.is_dir()))
             .filter(|parent| !roots.iter().any(|root| parent.starts_with(root)))
+            .map(Path::to_owned)
             .collect();
+        if recursive_roots.is_none() {
+            parents.extend(paths.keys().filter(|path| path.is_dir()).cloned());
+            parents.extend(
+                paths
+                    .keys()
+                    .filter(|path| path.is_symlink())
+                    .filter_map(|path| fs::canonicalize(path).ok()?.parent().map(Path::to_owned)),
+            );
+        }
         for parent in parents {
-            watcher.watch(parent, RecursiveMode::NonRecursive).ok()?;
+            watcher.watch(&parent, RecursiveMode::NonRecursive).ok()?;
         }
         Some(Self {
             _watcher: watcher,
-            roots: roots.clone(),
+            roots,
             events,
             overflow,
         })
@@ -744,7 +779,12 @@ impl Observer {
                         &self.output,
                         &mut observed,
                         &mut native_inputs,
-                        &|_| true,
+                        &|path, is_dir| {
+                            !is_dir
+                                || path.file_name().is_none_or(|name| {
+                                    !crate::assembly::r_native::excluded_source_directory(name)
+                                })
+                        },
                     );
                 }
                 if let Some(settings) = &package.r {
@@ -760,7 +800,7 @@ impl Observer {
                             &self.output,
                             &mut observed,
                             &mut native_inputs,
-                            &|_| true,
+                            &|_, _| true,
                         );
                     }
                 }
@@ -771,7 +811,7 @@ impl Observer {
                     &self.output,
                     &mut observed,
                     &mut vignettes,
-                    &|_| true,
+                    &|_, _| true,
                 );
                 for name in [
                     "NEWS.md",
@@ -850,11 +890,13 @@ impl Observer {
                     &self.output,
                     &mut observed,
                     &mut selected,
-                    &|path| {
-                        matches!(
-                            path.extension().and_then(|s| s.to_str()),
-                            Some("py" | "pyi" | "R" | "r" | "Rd" | "jl")
-                        ) || path.file_name().is_some_and(|s| s == "py.typed")
+                    &|path, is_dir| {
+                        is_dir
+                            || matches!(
+                                path.extension().and_then(|s| s.to_str()),
+                                Some("py" | "pyi" | "R" | "r" | "Rd" | "jl")
+                            )
+                            || path.file_name().is_some_and(|s| s == "py.typed")
                     },
                 );
             }
@@ -886,8 +928,9 @@ impl Observer {
                 &self.output,
                 &mut observed,
                 &mut pages,
-                &|p| {
-                    content.format == crate::documents::AuthoredFormat::Rmd
+                &|p, is_dir| {
+                    is_dir
+                        || content.format == crate::documents::AuthoredFormat::Rmd
                         || content.format.matches_path(p)
                 },
             );
@@ -1449,10 +1492,20 @@ fn discover_rust(root: &Path, output: &Path, observed: &mut Observation) {
     if root.starts_with(output)
         || crate::generated_storage::is_reserved(root)
         || root.file_name().is_some_and(|name| {
-            matches!(
-                name.to_str(),
-                Some(".git" | "target" | "node_modules" | ".svelte-kit" | "dist" | "site")
-            )
+            crate::generated_storage::rust_environment_entry(name)
+                || matches!(
+                    name.to_str(),
+                    Some(
+                        ".git"
+                            | ".devenv"
+                            | ".direnv"
+                            | "target"
+                            | "node_modules"
+                            | ".svelte-kit"
+                            | "dist"
+                            | "site"
+                    )
+                )
         })
     {
         return;
@@ -1480,7 +1533,7 @@ fn discover(
     output: &Path,
     observed: &mut Observation,
     selected: &mut Vec<PathBuf>,
-    accept: &impl Fn(&Path) -> bool,
+    accept: &impl Fn(&Path, bool) -> bool,
 ) {
     if root.starts_with(output)
         || root.file_name().is_some_and(|name| name == ".git")
@@ -1496,6 +1549,9 @@ fn discover(
         }
     };
     if metadata.is_dir() {
+        if !accept(root, true) {
+            return;
+        }
         let Ok(entries) = fs::read_dir(root) else {
             observe(root, observed);
             return;
@@ -1513,7 +1569,7 @@ fn discover(
                 .map(|p| format!("symlink:{p:?}"))
                 .unwrap_or_default(),
         );
-    } else if accept(root) {
+    } else if accept(root, false) {
         if let Ok(path) = fs::canonicalize(root)
             && crate::generated_storage::is_generated_file(&path)
         {
@@ -1833,6 +1889,98 @@ mod tests {
         assert_eq!(watcher.next_change().await, BTreeSet::from([added]));
         fs::remove_file(&source).unwrap();
         assert_eq!(watcher.next_change().await, BTreeSet::from([source]));
+    }
+
+    #[test]
+    fn implicit_package_scans_skip_generated_trees_but_keep_declared_inputs() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("diplodocus.yaml");
+        fs::write(
+            &config,
+            "
+project:
+  name: Watch inputs
+repositories:
+  - id: repo
+    path: .
+packages:
+  - id: rust
+    name: Rust
+    slug: rust
+    ecosystem: rust
+    repository: repo
+    path: .
+    metadata-path: Cargo.toml
+    incremental:
+      extra-inputs: [.build/declared]
+    targets:
+      - id: api
+        extractor: rust
+        path: src/lib.rs
+        role: public-api
+  - id: r
+    name: R
+    slug: r
+    ecosystem: r
+    repository: repo
+    path: r-package
+    metadata-path: DESCRIPTION
+    targets:
+      - id: api
+        extractor: r
+        path: .
+        role: public-api
+",
+        )
+        .unwrap();
+        let source = root.path().join("src/lib.rs");
+        let r_source = root.path().join("r-package/src/nested/source.c");
+        let declared = root.path().join(".build/declared");
+        let generated = [
+            ".build/unrelated",
+            ".devenv/state/output",
+            "r-package/src/nested/target/output",
+        ]
+        .map(|path| root.path().join(path));
+        for path in [&source, &r_source, &declared]
+            .into_iter()
+            .chain(&generated)
+        {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "initial").unwrap();
+        }
+        let mut observer = Observer::new(&config, &root.path().join("site")).unwrap();
+        let initial = observer.capture();
+        for path in generated {
+            assert!(!initial.contains_key(&path));
+            fs::write(path, "generated again").unwrap();
+        }
+        assert_eq!(observer.capture(), initial);
+        for path in [source, r_source, declared] {
+            assert!(initial.contains_key(&path));
+            fs::write(&path, "edited").unwrap();
+            assert_ne!(observer.capture()[&path], initial[&path]);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn native_events_wake_full_preview_before_reconciliation() {
+        let root = tempfile::tempdir().unwrap();
+        let mut watcher = journal_watcher(root.path(), &[]);
+        let mut events = watcher.file_events(None);
+        assert!(events.is_some());
+        watcher.interval.reset();
+        // The R package's parent is watched even when the file is new.
+        fs::write(root.path().join("R/new.R"), "f <- function() 2L\n").unwrap();
+        let change = tokio::time::timeout(
+            Duration::from_secs(2),
+            watcher.next_preview_change(&mut events, None),
+        )
+        .await
+        .expect("file event should wake the watcher before its periodic scan");
+        assert!(matches!(change, PreviewChange::Full));
+        assert!(watcher.attempted.contains_key(&root.path().join("R/new.R")));
     }
 
     #[test]

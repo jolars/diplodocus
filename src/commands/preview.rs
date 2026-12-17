@@ -81,7 +81,6 @@ async fn run(
     setup.finish();
     let mut images = ImageCache::default();
     let mut server: Option<PreviewServer> = None;
-    let mut events = None;
 
     loop {
         let command = reporting.command(if server.is_some() { "rebuild" } else { "build" });
@@ -143,6 +142,9 @@ async fn run(
                 reporting.emit(Event::Watching {
                     retained_previous: true,
                 });
+                let mut events = watcher
+                    .as_mut()
+                    .and_then(|watcher| watcher.file_events(None));
                 if server
                     .next_change(watcher.as_mut(), &mut events, None, &stop)
                     .await?
@@ -161,7 +163,7 @@ async fn run(
         }
         let pages = rendered.page_count();
         let base = Arc::new(rendered);
-        events = watcher
+        let mut events = watcher
             .as_mut()
             .and_then(|watcher| watcher.file_events(sources.as_ref()));
         if let Some(server) = &mut server {
