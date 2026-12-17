@@ -20,6 +20,8 @@ pub(crate) struct StoredPage {
     diagnostics: Vec<ExecutionDiagnostic>,
     diagnostic_offset: usize,
     slots: Vec<StoredSlot>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    citation_inputs: Vec<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,7 +50,7 @@ enum StoredRepresentation {
 }
 
 impl StoredPage {
-    fn capture(page: &ValidatedPage) -> Result<Self, SnapshotError> {
+    fn capture(page: &ValidatedPage, citation_inputs: Vec<String>) -> Result<Self, SnapshotError> {
         let mut slots = Vec::new();
         for cell in &page.record().cells {
             for output in &cell.outputs {
@@ -95,6 +97,7 @@ impl StoredPage {
             diagnostics: page.diagnostics().to_vec(),
             diagnostic_offset: page.execution_diagnostic_offset(),
             slots,
+            citation_inputs,
         })
     }
 }
@@ -118,7 +121,13 @@ impl Snapshot {
         }
         let mut executions = executed.sources().bundles.executions.clone();
         for (id, page) in executed.executed_pages() {
-            executions.insert(id.clone(), StoredPage::capture(page.validated())?);
+            let citation_inputs = executed.sources().prepared_pages()[id]
+                .citation_inputs
+                .clone();
+            executions.insert(
+                id.clone(),
+                StoredPage::capture(page.validated(), citation_inputs)?,
+            );
         }
         let mut snapshot = Self {
             bundle: false,
@@ -243,6 +252,8 @@ impl Snapshot {
             let prepared = PreparedExecution::checked(request, raw.as_bytes().to_vec(), context)
                 .map_err(|_| SnapshotError::Invalid("prepared execution inputs"))?;
             let mut projected = parsed.parsed.document;
+            crate::assembly::citations::restore(&mut projected, &stored.citation_inputs)
+                .map_err(|_| SnapshotError::Invalid("execution document citations"))?;
             let mut index = 0;
             project(&mut projected.blocks, &stored.record.cells, &mut index)?;
             require(

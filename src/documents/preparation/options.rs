@@ -28,7 +28,7 @@ pub(super) fn document_defaults(
     for entry in entries {
         match entry.key.value.as_str() {
             // Shared page metadata is validated for every authored format.
-            "layout" => {}
+            "layout" | "bibliography" | "csl" => {}
             "title" => {
                 if Value::Yaml(&entry.value, source)
                     .string()

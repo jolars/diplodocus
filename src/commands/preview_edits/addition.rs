@@ -46,10 +46,12 @@ impl PreviewSources {
         {
             return None;
         }
-        let parsed = prepare_collection_document(&source, collection)
+        let mut parsed = prepare_collection_document(&source, collection)
             .ok()?
             .parsed;
-        if !parsed.diagnostics.is_empty() {
+        if !parsed.diagnostics.is_empty()
+            || citations::needs_resolution(collection.format, &mut parsed.document)
+        {
             return None;
         }
         let components = site.components.keys().map(String::as_str).collect();

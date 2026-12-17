@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::assembly::WorkspaceSources;
+use crate::assembly::{WorkspaceSources, citations};
 use crate::configuration::{ContentConfiguration, ExecutionMode};
 use crate::documents::{document_title, includes, prepare_collection_document};
 use crate::ir::SourcedDocument;
@@ -195,8 +195,9 @@ impl PreviewSources {
         let record = page.resolved.expect("validated authored page");
         let prepared = prepare_collection_document(&source, &input.collection)
             .map_err(|_| SiteError::Evidence)?;
-        let parsed = prepared.parsed;
+        let mut parsed = prepared.parsed;
         if !parsed.diagnostics.is_empty()
+            || citations::needs_resolution(input.collection.format, &mut parsed.document)
             || document_title(&parsed.document)
                 .as_deref()
                 .unwrap_or(&input.relative)

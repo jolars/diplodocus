@@ -1249,9 +1249,17 @@ fn authored_assets(
         entry.digest = digest;
         entry.files.clear();
         if let Ok(prepared) = crate::documents::prepare_collection_document(&text, content) {
-            document_paths(&prepared.parsed.document, |file| {
-                entry.files.push(file.to_owned())
-            });
+            let document = &prepared.parsed.document;
+            document_paths(document, |file| entry.files.push(file.to_owned()));
+            if matches!(
+                content.format,
+                crate::documents::AuthoredFormat::Qmd | crate::documents::AuthoredFormat::Rmd
+            ) && let Ok(files) = crate::assembly::citations::declared_files(document)
+            {
+                entry
+                    .files
+                    .extend(files.into_iter().map(|(_, file)| file.to_owned()));
+            }
         }
     }
     if let Some(parent) = path.parent() {

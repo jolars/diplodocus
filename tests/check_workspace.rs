@@ -5,6 +5,55 @@ use diplodocus::diagnostics::{DiagnosticCode, Severity};
 use snapbox::cmd::{Command, cargo_bin};
 
 #[test]
+fn default_quarto_guides_resolve_and_validate_citations() {
+    let root = support::TestWorkspace::new();
+    root.write(
+        "diplodocus.yaml",
+        "project: {name: Citations}\ncontent: [{path: docs, mount: guide}]\n",
+    );
+    root.write(
+        "docs/study.md",
+        "---\nbibliography: references.bib\n---\n# Study\n\nSee @smith or [@smith, p. 12].\n",
+    );
+    root.write(
+        "docs/references.bib",
+        "@book{smith, title={A Useful Study}, author={Jane Smith}, year={2020}}\n",
+    );
+    root.write(
+        "docs/numbered.qmd",
+        "---\nbibliography: [references.bib]\ncsl: numeric.csl\n---\n# Numbered\n\nSee [@smith]. See also @fig-study.\n",
+    );
+    root.write(
+        "docs/numeric.csl",
+        r#"<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0" class="in-text"><info><title>Test</title><id>https://example.org/test</id></info><citation><layout><text value="NUMBER"/><text variable="citation-number"/></layout></citation><bibliography><layout><text variable="title"/></layout></bibliography></style>"#,
+    );
+    for command in ["check", "build"] {
+        Command::new(cargo_bin("diplodocus"))
+            .current_dir(root.path())
+            .arg(command)
+            .assert()
+            .success();
+    }
+    let html = root.read("site/guide/study.html");
+    assert!(html.contains("href=\"#ref-736d697468\""));
+    assert!(html.contains("A Useful Study"));
+    assert!(html.contains("References"));
+    assert!(!html.contains("@smith"));
+    let numbered = root.read("site/guide/numbered.html");
+    assert!(numbered.contains("NUMBER1"), "{numbered}");
+    assert!(numbered.contains("A Useful Study"));
+
+    root.write("docs/references.bib", "");
+    let output = std::process::Command::new(cargo_bin("diplodocus"))
+        .current_dir(root.path())
+        .arg("check")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Unknown bibliography key: smith"));
+}
+
+#[test]
 fn check_runs_the_static_pipeline_with_missing_kernels_and_preserves_sources() {
     let root = support::prepared_acceptance_workspace();
     let config = root

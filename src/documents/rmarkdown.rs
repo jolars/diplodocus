@@ -62,7 +62,7 @@ pub(super) fn math_delimiters(root: &panache_parser::syntax::SyntaxNode) -> Vec<
     }
     markers
 }
-use panache_parser::syntax::{Citation, InlineExecutable, InlineFootnote, UnknownNode};
+use panache_parser::syntax::{InlineExecutable, InlineFootnote, UnknownNode};
 
 /// Source ranges needed to reconcile native execution with an R Markdown input.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -220,14 +220,6 @@ impl AdapterContext<'_> {
             return Some(Inline::Math {
                 latex: math.content(),
                 fallback: None,
-                span: range,
-            });
-        }
-        if let Some(citation) = Citation::cast(node.clone()) {
-            return Some(Inline::Citation {
-                raw: node.text().to_string(),
-                keys: citation.key_texts(),
-                inlines: Vec::new(),
                 span: range,
             });
         }

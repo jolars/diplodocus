@@ -862,6 +862,18 @@ impl AdapterContext<'_> {
                 span: span(code.syntax().text_range()),
             },
             InlineNode::Unknown(node) => {
+                if (self.format == AuthoredFormat::Rmd
+                    || (self.format == AuthoredFormat::Qmd && !self.fragment))
+                    && let Some(syntax) = node.syntax_element().as_node()
+                    && let Some(citation) = panache_parser::syntax::Citation::cast(syntax.clone())
+                {
+                    return Inline::Citation {
+                        raw: syntax.text().to_string(),
+                        keys: citation.key_texts(),
+                        inlines: Vec::new(),
+                        span: span(syntax.text_range()),
+                    };
+                }
                 if self.format == AuthoredFormat::Gfm
                     && let Some(math) = node
                         .syntax_element()

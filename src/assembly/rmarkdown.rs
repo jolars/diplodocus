@@ -8,7 +8,6 @@ use crate::validation::ContentAsset;
 use std::process::Stdio;
 use std::time::Duration;
 
-pub(super) mod citations;
 const POLICY: &str = "rmd-knitr-v1";
 const MAX_OUTPUT: u64 = 32 * 1024 * 1024;
 
@@ -351,11 +350,17 @@ impl WorkspaceSources {
                 diagnostic.message = format!("Generated figure caption: {}", diagnostic.message);
             }
             reject_errors(diagnostics)?;
-            let references = crate::incremental::Manifest::capture(
-                &citations::inputs(&parsed.document, &page.path, repository)?,
-                &[],
+            let files = citations::inputs(&parsed.document, &page.path, repository)?;
+            let references = crate::incremental::Manifest::capture(&files, &[])?;
+            let citation_inputs = files
+                .iter()
+                .map(fs::read_to_string)
+                .collect::<Result<Vec<_>, _>>()?;
+            citations::apply(
+                &mut parsed.document,
+                &citation_inputs,
+                source(&page.location),
             )?;
-            citations::resolve(&mut parsed.document, &page.path, repository)?;
             references.verify_input("R Markdown citation input verification")?;
             self.revalidate()?;
             let document = &mut self.workspace.pages.get_mut(&id).expect("article").document;

@@ -32,6 +32,7 @@ mod adapters;
 mod api_examples;
 mod authored;
 mod bundles;
+pub(crate) mod citations;
 mod documenter;
 mod documenter_examples;
 mod doxygen_native;
@@ -227,6 +228,8 @@ pub struct PreparedPage {
     pub(crate) location: SourceLocation,
     pub(crate) collection: usize,
     pub(crate) preparation: Option<QmdPreparation>,
+    pub(crate) citation_inputs: Vec<String>,
+    pub(crate) citation_paths: Vec<PathBuf>,
 }
 impl PreparedPage {
     /// Original file ranges and include chains for the expanded source.
@@ -329,6 +332,11 @@ impl WorkspaceSources {
 
     pub(crate) fn preview_dependencies(&self) -> BTreeSet<PathBuf> {
         let mut inputs = self.package_preview_dependencies.clone();
+        inputs.extend(
+            self.prepared_pages
+                .values()
+                .flat_map(|page| page.citation_paths.iter().cloned()),
+        );
         inputs.extend(
             self.selections
                 .extraction

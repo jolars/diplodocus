@@ -571,6 +571,28 @@ fn cli_executes_python_and_r_and_publishes_portable_outputs_and_assets() {
 }
 
 #[cfg(target_os = "linux")]
+#[test]
+fn jupyter_snapshot_reloads_citations_without_the_bibliography_file() {
+    let root = executable_workspace();
+    root.write(
+        "core/docs/index.qmd",
+        "---\nbibliography: references.bib\n---\n# Study\n\nSee [@smith].\n\n```{python}\nprint('cell output')\n```\n",
+    );
+    root.write(
+        "core/docs/references.bib",
+        "@book{smith, title={A Useful Study}, author={Jane Smith}, year={2020}}\n",
+    );
+    let portable = tempfile::tempdir().unwrap();
+    let path = portable.path().join("documentation.sqlite");
+    success(&extract(root.path(), Some(&path), false));
+    drop(root);
+    let loaded = Snapshot::load(&path).unwrap();
+    let content = loaded.canonical_export().unwrap();
+    assert!(content.contains("A Useful Study"));
+    assert!(content.contains("cell output"));
+}
+
+#[cfg(target_os = "linux")]
 fn executable_workspace() -> support::TestWorkspace {
     let root = support::TestWorkspace::new();
     root.write(CONFIG, "project:\n  name: \"Extraction\"\ncontent:\n  - id: \"guide\"\n    path: \"docs\"\n    mount: \"\"\n    format: \"qmd\"\n    execution:\n      mode: \"execute\"\n      engine: \"jupyter\"\n      kernel: \"python3\"\n");

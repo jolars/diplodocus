@@ -1,4 +1,12 @@
-use super::*;
+use std::path::{Path, PathBuf};
+
+use super::{AssemblyError, diagnostic};
+use crate::diagnostics::{Diagnostic, DiagnosticCode, DiagnosticSource, Severity};
+use crate::documents::{AuthoredFormat, inline_text};
+use crate::ir::{
+    Attributes, Block, Document, DocumentContainerKind, Inline, InlineStyle, MetadataValue,
+    SourceSpan, SpannedString,
+};
 use crate::paths::ResolvedRepositoryPaths;
 use hayagriva::citationberg::taxonomy::Locator;
 use hayagriva::citationberg::{
@@ -19,88 +27,120 @@ pub(crate) fn metadata<'a>(document: &'a Document, key: &str) -> Option<&'a Meta
         .map(|e| &e.value)
 }
 
-pub(in crate::assembly) fn inputs(
+pub(crate) fn declared_files(document: &Document) -> Result<Vec<(&str, &str)>, String> {
+    let mut files = Vec::new();
+    let invalid = || {
+        "Bibliography must name local files; csl must name one independent local style.".to_owned()
+    };
+    for key in ["bibliography", "csl"] {
+        match metadata(document, key) {
+            None => {}
+            Some(MetadataValue::Scalar { value, .. }) => files.push((key, value.as_str())),
+            Some(MetadataValue::Sequence { items, .. }) if key == "bibliography" => {
+                for item in items {
+                    let MetadataValue::Scalar { value, .. } = item else {
+                        return Err(invalid());
+                    };
+                    files.push((key, value.as_str()));
+                }
+            }
+            _ => return Err(invalid()),
+        }
+    }
+    Ok(files)
+}
+
+pub(crate) fn needs_resolution(format: AuthoredFormat, document: &mut Document) -> bool {
+    if !matches!(format, AuthoredFormat::Rmd | AuthoredFormat::Qmd) {
+        return false;
+    }
+    if metadata(document, "bibliography").is_some() || metadata(document, "csl").is_some() {
+        return true;
+    }
+    let mut has_citation = false;
+    visit(&mut document.blocks, &mut |inline| {
+        has_citation |= matches!(inline, Inline::Citation { .. });
+    });
+    has_citation
+}
+
+pub(super) fn inputs(
     document: &Document,
     path: &Path,
     repository: &ResolvedRepositoryPaths,
 ) -> Result<Vec<PathBuf>, AssemblyError> {
-    let mut result = Vec::new();
-    for key in ["bibliography", "csl"] {
-        let Some(value) = metadata(document, key) else {
-            continue;
-        };
-        let values: Vec<_> = match value {
-            MetadataValue::Scalar { value, .. } => vec![value],
-            MetadataValue::Sequence { items, .. } if key == "bibliography" => items
-                .iter()
-                .map(|v| match v {
-                    MetadataValue::Scalar { value, .. } => Ok(value),
-                    _ => Err(AssemblyError::inputs_changed(
-                        "citation input declaration validation",
-                        path.display().to_string(),
-                    )),
-                })
-                .collect::<Result<_, _>>()?,
-            _ => {
-                return Err(AssemblyError::Diagnostics(vec![diagnostic(
-                    DiagnosticCode::UnsupportedAuthoredSyntax,
-                    "Bibliography must name local files; csl must name one independent local style.",
-                )]));
-            }
-        };
-        for value in values {
-            result.push(crate::paths::resolve_input_file(
+    declared_files(document)
+        .map_err(|message| {
+            AssemblyError::Diagnostics(vec![diagnostic(
+                DiagnosticCode::UnsupportedAuthoredSyntax,
+                message,
+            )])
+        })?
+        .into_iter()
+        .map(|(key, value)| {
+            Ok(crate::paths::resolve_input_file(
                 &repository.path,
                 key,
                 Path::new(value),
-                path.parent().expect("article parent"),
-            )?);
-        }
-    }
-    Ok(result)
+                path.parent().expect("document parent"),
+            )?)
+        })
+        .collect()
 }
 
-pub(in crate::assembly) fn resolve(
+pub(super) fn apply(
     document: &mut Document,
-    path: &Path,
-    repository: &ResolvedRepositoryPaths,
+    inputs: &[String],
+    origin: DiagnosticSource,
 ) -> Result<(), AssemblyError> {
-    let files = inputs(document, path, repository)?;
-    let error = |message: String| {
+    resolve(document, inputs).map_err(|message| {
         AssemblyError::Diagnostics(vec![
             Diagnostic::new(
                 DiagnosticCode::UnresolvedDocumentReference,
                 Severity::Error,
                 message,
             )
-            .with_source(DiagnosticSource::Repository {
-                repository: repository.id.clone(),
-                path: repository
-                    .source_location(path, None)
-                    .expect("article source")
-                    .path,
-            }),
+            .with_source(origin),
         ])
-    };
+    })
+}
+
+pub(crate) fn restore(document: &mut Document, inputs: &[String]) -> Result<(), String> {
+    if inputs.is_empty() && declared_files(document)?.is_empty() {
+        // Older QMD snapshots retained citation syntax as unsupported inlines.
+        visit(&mut document.blocks, &mut |inline| {
+            if let Inline::Citation { raw, span, .. } = inline {
+                *inline = Inline::Unsupported {
+                    source_kind: "CITATION".into(),
+                    raw: std::mem::take(raw),
+                    span: *span,
+                };
+            }
+        });
+        return Ok(());
+    }
+    resolve(document, inputs)
+}
+
+fn resolve(document: &mut Document, inputs: &[String]) -> Result<(), String> {
+    if declared_files(document)?.len() != inputs.len() {
+        return Err("Missing citation inputs.".into());
+    }
     let mut library = Library::new();
     let custom_style = metadata(document, "csl").is_some();
     let mut style = None;
-    for (i, file) in files.iter().enumerate() {
-        let text = fs::read_to_string(file)?;
-        if custom_style && i == files.len() - 1 {
+    for (i, text) in inputs.iter().enumerate() {
+        if custom_style && i == inputs.len() - 1 {
             style = Some(
-                IndependentStyle::from_xml(&text)
-                    .map_err(|e| error(format!("Invalid independent CSL style: {e}")))?,
+                IndependentStyle::from_xml(text)
+                    .map_err(|e| format!("Invalid independent CSL style: {e}"))?,
             );
         } else {
-            let parsed = hayagriva::io::from_biblatex_str(&text)
-                .map_err(|e| error(format!("Invalid BibTeX bibliography: {e:?}")))?;
+            let parsed = hayagriva::io::from_biblatex_str(text)
+                .map_err(|e| format!("Invalid BibTeX bibliography: {e:?}"))?;
             for entry in parsed.iter() {
                 if library.get(entry.key()).is_some() {
-                    return Err(error(format!(
-                        "Duplicate bibliography key: {}",
-                        entry.key()
-                    )));
+                    return Err(format!("Duplicate bibliography key: {}", entry.key()));
                 }
                 library.push(entry);
             }
@@ -149,7 +189,7 @@ pub(in crate::assembly) fn resolve(
         for (j, key) in keys.iter().enumerate() {
             let entry = library
                 .get(key)
-                .ok_or_else(|| error(format!("Unknown bibliography key: {key}")))?;
+                .ok_or_else(|| format!("Unknown bibliography key: {key}"))?;
             let mut item = CitationItem::with_entry(entry);
             if raw.contains(&format!("-@{key}")) {
                 item.purpose = Some(CitePurpose::Year);
@@ -246,7 +286,7 @@ pub(in crate::assembly) fn resolve(
     if let Some(bibliography) = result.bibliography
         && !bibliography.items.is_empty()
     {
-        let heading = document.blocks.iter().position(|b| matches!(b, Block::Heading { inlines, .. } if authored::inline_text(inlines).eq_ignore_ascii_case("references")));
+        let heading = document.blocks.iter().position(|b| matches!(b, Block::Heading { inlines, .. } if inline_text(inlines).eq_ignore_ascii_case("references")));
         let heading = heading.unwrap_or_else(|| {
             document.blocks.push(Block::Heading {
                 level: 2,

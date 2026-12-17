@@ -202,7 +202,7 @@ pub(super) async fn assemble(
             let relative = portable(&relative)?;
             let cache_key = preparation_cache.as_ref().map(|(_, build, supplemental)| {
                 crate::incremental::key(&(
-                    "authored-preparation-v1",
+                    "authored-preparation-v2",
                     build,
                     collection,
                     &location,
@@ -297,18 +297,23 @@ pub(super) async fn assemble(
                     });
                 }
                 parsed.diagnostics.extend(diagnostics);
-                for path in
-                    super::rmarkdown::citations::inputs(&parsed.document, &path, repository)?
-                {
-                    let location = repository.source_location(&path, None)?;
-                    observe(observed, &location, fingerprint_bytes(&fs::read(&path)?))?;
+            }
+            let mut citation_inputs = Vec::new();
+            let mut citation_paths = Vec::new();
+            if citations::needs_resolution(collection.format, &mut parsed.document) {
+                citation_paths = citations::inputs(&parsed.document, &path, repository)?;
+                for file in &citation_paths {
+                    let contents = fs::read_to_string(file)?;
+                    let location = repository.source_location(file, None)?;
+                    observe(observed, &location, fingerprint_bytes(contents.as_bytes()))?;
                     selections
                         .package_documentation
                         .entry(repository.id.clone())
                         .or_default()
                         .push(PathBuf::from(location.path.as_str()));
+                    citation_inputs.push(contents);
                 }
-                super::rmarkdown::citations::resolve(&mut parsed.document, &path, repository)?;
+                citations::apply(&mut parsed.document, &citation_inputs, origin.clone())?;
             }
             for diagnostic in &mut parsed.diagnostics {
                 super::includes::remap(diagnostic, &expanded.ranges);
@@ -360,6 +365,14 @@ pub(super) async fn assemble(
                     location,
                     collection: index,
                     preparation: prepared.preparation,
+                    citation_inputs: if collection.execution.engine
+                        == Some(crate::configuration::ExecutionEngine::Jupyter)
+                    {
+                        citation_inputs
+                    } else {
+                        Vec::new()
+                    },
+                    citation_paths,
                 },
             );
             progress.advance();
@@ -441,4 +454,3 @@ pub(super) fn discover(
 }
 
 use crate::documents::assign_heading_identifiers;
-pub(super) use crate::documents::inline_text;

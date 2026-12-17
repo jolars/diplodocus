@@ -34,8 +34,9 @@ at the site root. Paths are relative to the configuration directory and must
 stay in the local checkout. Set `project.repository-url` to add links to the
 checkout on GitHub.
 
-Collections use GFM by default. Set `format` to `qmd` for Quarto Markdown,
-`rmd` for R Markdown, or `documenter` for Julia Documenter pages. See
+Collections use Quarto Markdown (`qmd`) by default. Collections with the
+`native` execution engine default to `gfm`. Set `format` explicitly to
+select a different profile. See
 [writing pages](authoring.md) for examples.
 
 ## Add a package {#add-a-package}

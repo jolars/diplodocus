@@ -546,6 +546,77 @@ async fn preview_tracks_missing_assets_and_configuration_changes() {
 }
 
 #[tokio::test]
+async fn preview_rebuilds_quarto_citations_when_their_inputs_change() {
+    let root = support::TestWorkspace::new();
+    root.write(
+        "diplodocus.yaml",
+        "project: {name: Preview}\ncontent: [{path: docs, mount: ''}]\n",
+    );
+    root.write("docs/index.md", "# Home\n\nStart here.\n");
+    let bibliography = |title| {
+        format!("@book{{smith, title={{{title}}}, author={{Jane Smith}}, year={{2020}}}}\n")
+    };
+    root.write("docs/references.bib", bibliography("Original Title"));
+    let port = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let options = ServeOptions {
+        config: root.path().join("diplodocus.yaml"),
+        output: root.path().join("site"),
+        host: std::net::Ipv4Addr::LOCALHOST.into(),
+        port,
+        live_reload: true,
+        open: false,
+    };
+    let task = tokio::spawn(serve_with(
+        options,
+        ExecutionDeadlines::default(),
+        Box::pin(async {
+            let _ = stopped.await;
+        }),
+    ));
+    until(async || {
+        request(port, "/")
+            .await
+            .is_some_and(|html| html.contains("Start here."))
+    })
+    .await;
+
+    let guide =
+        |prose| format!("---\nbibliography: references.bib\n---\n# Study\n\n{prose} [@smith].\n");
+    root.write("docs/study.qmd", guide("First paragraph"));
+    until(async || {
+        request(port, "/study.html")
+            .await
+            .is_some_and(|html| html.contains("Original Title"))
+    })
+    .await;
+    root.write("docs/study.qmd", guide("Edited paragraph"));
+    until(async || {
+        request(port, "/study.html").await.is_some_and(|html| {
+            html.contains("Edited paragraph") && html.contains("Original Title")
+        })
+    })
+    .await;
+    root.write("docs/references.bib", bibliography("Revised Title"));
+    until(async || {
+        request(port, "/study.html")
+            .await
+            .is_some_and(|html| html.contains("Revised Title"))
+    })
+    .await;
+    stop.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
 async fn page_revision_keeps_http_and_disk_consistent_through_failure_and_recovery() {
     page_revision_through_failure_and_recovery(false).await;
 }

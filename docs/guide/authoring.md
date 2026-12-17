@@ -221,6 +221,26 @@ Add a language label such as `python` to a code fence for syntax highlighting.
 Use `text` for plain output. Run `diplodocus check` to see diagnostics for
 unsupported markup, including raw HTML and unrecognized directives.
 
+## Citations
+
+In a Quarto Markdown page, list a local BibTeX file in the page front matter.
+Use `@smith` for a citation in the text or `[@smith, p. 12]` for a
+parenthetical citation with a page number.
+
+```markdown
+---
+bibliography: references.bib
+---
+
+The study reports similar results [@smith, p. 12].
+```
+
+Diplodocus adds a **References** section for cited works or uses an existing
+heading named **References**. The default style is Chicago author–date. Set
+`csl` in the front matter to use a local CSL style. The `bibliography` field
+also accepts a list of files. Paths resolve from the page's directory and
+must stay within that directory or its subdirectories.
+
 ## Page layout
 
 Choose a page layout in YAML front matter for GFM, QMD, or R Markdown:
