@@ -56,10 +56,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, manylinux: "2_28" }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, manylinux: "2_28" }
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, manylinux: musllinux_1_2, container: "quay.io/pypa/musllinux_1_2_x86_64:latest" }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, manylinux: musllinux_1_2, container: "quay.io/pypa/musllinux_1_2_aarch64:latest" }
+          # The static CLI can run under both glibc and musl Python.
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            container: quay.io/pypa/musllinux_1_2_x86_64:latest
+            compatibility: --compatibility manylinux_2_28 musllinux_1_2
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            container: quay.io/pypa/musllinux_1_2_aarch64:latest
+            compatibility: --compatibility manylinux_2_28 musllinux_1_2
           - { os: macos-15-intel, target: x86_64-apple-darwin }
           - { os: macos-15, target: aarch64-apple-darwin }
           - { os: windows-latest, target: x86_64-pc-windows-msvc }
@@ -82,9 +87,8 @@ jobs:
         with:
           maturin-version: v1.16.0
           target: ${{ matrix.target }}
-          manylinux: ${{ matrix.manylinux }}
           container: ${{ matrix.container }}
-          args: --release --locked --out dist
+          args: --release --locked --out dist ${{ matrix.compatibility }}
       - name: Verify Windows ARM64 wheel
         if: matrix.target == 'aarch64-pc-windows-msvc'
         run: |
@@ -95,7 +99,7 @@ jobs:
           python -m pip install twine
           python -m twine check --strict dist/*.whl
       - name: Install and smoke test wheel
-        if: matrix.manylinux != 'musllinux_1_2'
+        if: runner.os != 'Linux'
         run: |
           python -m venv smoke-env
           if [[ "$RUNNER_OS" == "Windows" ]]; then
@@ -105,8 +109,21 @@ jobs:
           fi
           "$smoke_python" -m pip install --no-deps dist/*.whl
           "$smoke_python" scripts/smoke-pypi.py "$RELEASE_VERSION"
+      - name: Install and smoke test wheel on glibc with uv
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install uv
+          uv venv --python "$(command -v python)" smoke-env
+          uv pip install --python smoke-env/bin/python --no-index --find-links dist "diplodocus==$RELEASE_VERSION"
+          smoke-env/bin/python scripts/smoke-pypi.py "$RELEASE_VERSION"
+          # An interpreter at a fixed path can work here and still fail on NixOS.
+          headers="$(readelf --program-headers --dynamic smoke-env/bin/diplodocus)"
+          if grep -Eq '^[[:space:]]*INTERP[[:space:]]|\(NEEDED\)' <<< "$headers"; then
+            echo "Expected a statically linked Diplodocus executable" >&2
+            exit 1
+          fi
       - name: Install and smoke test wheel on musl
-        if: matrix.manylinux == 'musllinux_1_2'
+        if: runner.os == 'Linux'
         env:
           MUSL_IMAGE: ${{ matrix.container }}
         run: |
