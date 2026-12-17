@@ -2558,11 +2558,19 @@ impl Renderer<'_, '_> {
                                 caption,
                                 rows,
                                 alignments,
+                                layout,
                                 ..
                             },
                         ] = blocks.as_slice()
                     {
-                        self.table(&mut html, caption, rows, alignments, number.as_deref())?;
+                        self.table(
+                            &mut html,
+                            caption,
+                            rows,
+                            alignments,
+                            layout.as_ref(),
+                            number.as_deref(),
+                        )?;
                         write!(html, "</{tag}>").unwrap();
                         continue;
                     }
@@ -2779,9 +2787,10 @@ impl Renderer<'_, '_> {
                     caption,
                     rows,
                     alignments,
+                    layout,
                     ..
                 } => {
-                    self.table(&mut html, caption, rows, alignments, None)?;
+                    self.table(&mut html, caption, rows, alignments, layout.as_ref(), None)?;
                 }
                 Block::Callout {
                     kind,
@@ -2826,9 +2835,29 @@ impl Renderer<'_, '_> {
         caption: &[Inline],
         rows: &[TableRow],
         alignments: &[TableAlignment],
+        layout: Option<&TableLayout>,
         label: Option<&str>,
     ) -> Result<(), SiteError> {
-        html.push_str("<table class=\"document-table\" tabindex=\"0\">");
+        let widths = layout.and_then(|layout| {
+            if layout.column_widths.is_empty() {
+                return None;
+            }
+            layout
+                .column_widths
+                .iter()
+                .map(|width| {
+                    width
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|value| value.is_finite() && *value > 0.0)
+                })
+                .collect::<Option<Vec<_>>>()
+        });
+        if widths.is_some() {
+            html.push_str("<div class=\"document-table-scroll\" tabindex=\"0\"><table class=\"document-table document-table-sized\">");
+        } else {
+            html.push_str("<table class=\"document-table\" tabindex=\"0\">");
+        }
         if !caption.is_empty() || label.is_some() {
             html.push_str("<caption>");
             if let Some(label) = label {
@@ -2840,26 +2869,44 @@ impl Renderer<'_, '_> {
             html.push_str(&self.inlines(caption)?);
             html.push_str("</caption>");
         }
+        if let Some(widths) = &widths {
+            let maximum = widths.iter().copied().fold(0.0, f64::max);
+            let total: f64 = widths.iter().map(|value| value / maximum).sum();
+            html.push_str("<colgroup>");
+            for value in widths {
+                let percent = (value / maximum) / total * 100.0;
+                write!(html, "<col style=\"width:{percent:.6}%\">").unwrap();
+            }
+            html.push_str("</colgroup>");
+        }
         for row in rows {
             html.push_str("<tr>");
             let tag = if row.header { "th" } else { "td" };
             for (column, cell) in row.cells.iter().enumerate() {
+                let column = cell.layout.as_ref().map_or(column, |layout| layout.column);
                 let alignment = match alignments.get(column) {
                     Some(TableAlignment::Left) => " class=\"align-left\"",
                     Some(TableAlignment::Center) => " class=\"align-center\"",
                     Some(TableAlignment::Right) => " class=\"align-right\"",
                     _ => "",
                 };
-                write!(
-                    html,
-                    "<{tag}{alignment}>{}</{tag}>",
-                    self.blocks(&cell.blocks)?
-                )
-                .unwrap();
+                write!(html, "<{tag}{alignment}").unwrap();
+                if let Some(layout) = &cell.layout {
+                    if layout.row_span.get() > 1 {
+                        write!(html, " rowspan=\"{}\"", layout.row_span).unwrap();
+                    }
+                    if layout.column_span.get() > 1 {
+                        write!(html, " colspan=\"{}\"", layout.column_span).unwrap();
+                    }
+                }
+                write!(html, ">{}</{tag}>", self.blocks(&cell.blocks)?).unwrap();
             }
             html.push_str("</tr>");
         }
         html.push_str("</table>");
+        if widths.is_some() {
+            html.push_str("</div>");
+        }
         Ok(())
     }
 

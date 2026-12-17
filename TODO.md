@@ -87,7 +87,7 @@ The gaps below concern writing and rendering guides for the web.
   support subfigures, panel layouts such as `layout-ncol`, and opt-in
   lightboxes. [Quarto
   figures](https://quarto.org/docs/authoring/figures.html)
-- [ ] Support grid and list tables in QMD and retain authored column widths via
+- [x] Support grid and list tables in QMD and retain authored column widths via
   `tbl-colwidths`. Pipe tables already retain captions and alignment.
   [Quarto tables](https://quarto.org/docs/authoring/tables.html)
 - [x] Render QMD footnotes with stable anchors and backlinks. [Quarto Markdown

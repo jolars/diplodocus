@@ -84,6 +84,7 @@ impl Context<'_> {
                         self.error(DiagnosticCode::RRdInformationLoss, error.to_string());
                     }
                     vec![Block::Table {
+                        layout: None,
                         caption: vec![],
                         alignments: table
                             .columns()
@@ -104,6 +105,7 @@ impl Context<'_> {
                                     .cells()
                                     .iter()
                                     .map(|cell| TableCell {
+                                        layout: None,
                                         blocks: self.blocks(cell.nodes_ref()),
                                         span,
                                     })

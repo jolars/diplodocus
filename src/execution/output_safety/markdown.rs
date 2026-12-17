@@ -352,6 +352,7 @@ impl Live<'_> {
                         span,
                     },
                     Block::Table {
+                        layout: None,
                         caption,
                         alignments,
                         rows,
@@ -368,6 +369,11 @@ impl Live<'_> {
                                         .cells
                                         .into_iter()
                                         .map(|cell| {
+                                            if cell.layout.is_some() {
+                                                return Err(LiveError::Policy(
+                                                    MarkdownRejectionReason::Structure,
+                                                ));
+                                            }
                                             Ok(FragmentTableCell {
                                                 blocks: self.blocks(cell.blocks, depth + 1)?,
                                                 span: cell.span,
@@ -402,6 +408,9 @@ impl Live<'_> {
                     },
                     Block::ApiDocumentation { .. }
                     | Block::Container { .. }
+                    | Block::Table {
+                        layout: Some(_), ..
+                    }
                     | Block::Component { .. }
                     | Block::Tabset { .. }
                     | Block::CodeCell(_)
@@ -639,6 +648,7 @@ impl Check<'_> {
                             previous_cell = cell.span.start;
                             self.address.push((NodeEdge::Cells, cell_index));
                             cells.push(ir::TableCell {
+                                layout: None,
                                 blocks: self.blocks(
                                     &cell.blocks,
                                     cell.span,
@@ -657,6 +667,7 @@ impl Check<'_> {
                         self.address.pop();
                     }
                     Block::Table {
+                        layout: None,
                         caption,
                         alignments: alignments.clone(),
                         rows: table,

@@ -361,6 +361,7 @@ impl Context<'_> {
                     })
                     .unwrap_or_default();
                 Block::Table {
+                    layout: None,
                     caption: Vec::new(),
                     alignments,
                     rows: rows
@@ -375,6 +376,7 @@ impl Context<'_> {
                                 .map(|cell| {
                                     let span = super::span(cell.syntax().text_range());
                                     TableCell {
+                                        layout: None,
                                         span,
                                         blocks: vec![Block::Paragraph {
                                             inlines: self.inlines(cell.inlines()),

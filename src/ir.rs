@@ -238,12 +238,15 @@ pub enum Block {
     },
     /// Executable QMD cell, extracted but not executed.
     CodeCell(CodeCell),
-    /// Pipe table.
+    /// A table with structured Markdown cells.
     Table {
         /// Optional caption.
         caption: Vec<Inline>,
         /// Column alignments.
         alignments: Vec<TableAlignment>,
+        /// Layout retained from a QMD table.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        layout: Option<TableLayout>,
         /// Header and body rows.
         rows: Vec<TableRow>,
         /// Full source range.
@@ -529,8 +532,30 @@ pub struct TableRow {
 pub struct TableCell {
     /// Cell content as blocks.
     pub blocks: Vec<Block>,
+    /// Position and span in a grid table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<TableCellLayout>,
     /// Full source range.
     pub span: SourceSpan,
+}
+
+/// Presentation settings for an authored QMD table.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TableLayout {
+    /// Positive decimal column weights retained from `tbl-colwidths`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub column_widths: Vec<String>,
+}
+
+/// A cell's placement in the logical grid.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TableCellLayout {
+    /// Zero-based starting column.
+    pub column: usize,
+    /// Number of rows occupied by the cell.
+    pub row_span: std::num::NonZeroUsize,
+    /// Number of columns occupied by the cell.
+    pub column_span: std::num::NonZeroUsize,
 }
 
 /// Supported alert and callout category.

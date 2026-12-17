@@ -308,6 +308,95 @@ fn python_overloads_share_one_page_navigation_entry_and_search_result() {
 }
 
 #[test]
+fn qmd_grid_and_list_tables_keep_widths_spans_and_rich_cells_offline() {
+    let root = support::TestWorkspace::new();
+    root.write(
+        "diplodocus.yaml",
+        "project: {name: Tables}\ncontent: [{path: docs, mount: guide, format: qmd}]\n",
+    );
+    root.write("docs/info.md", "# Details\n");
+    let line = |left: &str, right: &str| format!("| {left:<4} | {right:<30} |\n");
+    root.write(
+        "parts/grid.qmd",
+        format!(
+            "+------+--------------------------------+\n{}+:=====+===============================:+\n{}{}{}+------+--------------------------------+\n\n: Grid caption {{#tbl-grid tbl-colwidths=\"[30.5,69.5]\"}}\n",
+            line("Item", "Details"),
+            line("One", "First paragraph."),
+            line("", ""),
+            line("", "- [Details](../docs/info.md)"),
+        ),
+    );
+    root.write(
+        "docs/index.qmd",
+        r##"---
+tbl-colwidths: [25,75]
+---
+# Tables
+
+See @tbl-grid and @tbl-list.
+
+{{< include ../parts/grid.qmd >}}
+
++-----+-----+
+| Group     |
++=====+=====+
+| Left| C   |
+|     +-----+
+|     | D   |
++-----+-----+
+
+::: {.list-table #tbl-list aligns="l,r" header-rows=0}
+
+A *list table*.
+
+- - Apple
+  - First paragraph.
+
+    - Nested list
+
+- - Orange
+  - 2
+
+:::
+
+| Fruit | Price |
+|-------|------:|
+| Lime  | 1     |
+
+: {tbl-colwidths="[60,40]"}
+"##,
+    );
+    let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+    let snapshot = Snapshot::from_sources(&sources, &resolve_workspace(&sources).unwrap()).unwrap();
+    let artifact = tempfile::tempdir().unwrap();
+    let database = artifact.path().join("tables.sqlite");
+    snapshot.publish(&database).unwrap();
+    drop(sources);
+    drop(root);
+
+    let loaded = Snapshot::load(&database).unwrap();
+    let rendered =
+        diplodocus::rendering::render_site(&diplodocus::site::Site::new(&loaded).unwrap()).unwrap();
+    let html = std::str::from_utf8(&rendered.files()["guide/index.html"].bytes).unwrap();
+    assert!(html.contains("href=\"#tbl-grid\">Table 1</a>"));
+    assert!(html.contains("href=\"#tbl-list\">Table 2</a>"));
+    assert!(html.contains("<caption>Table 1: Grid caption"));
+    assert!(html.contains("<caption>Table 2: A <em>list table</em>."));
+    assert!(html.contains("href=\"info.html\">Details</a>"));
+    assert!(html.contains("colspan=\"2\""));
+    assert!(html.contains("rowspan=\"2\""));
+    assert!(html.contains("<td class=\"align-right\"><p>2"));
+    assert!(html.contains("<col style=\"width:30.500000%\">"));
+    assert!(html.contains("<col style=\"width:25.000000%\">"));
+    assert!(html.contains("<col style=\"width:60.000000%\">"));
+    assert!(!html.contains("tbl-colwidths"));
+    let markdown = std::str::from_utf8(&rendered.files()["guide/index.md"].bytes).unwrap();
+    assert!(markdown.contains("Nested list"));
+    assert!(markdown.contains("[Details](<info.html>)"));
+    assert!(markdown.contains("| --- | ---: |"));
+}
+
+#[test]
 fn qmd_footnotes_keep_stable_links_in_offline_html_and_markdown() {
     let root = support::TestWorkspace::new();
     root.write(

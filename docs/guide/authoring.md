@@ -296,6 +296,48 @@ References look for a target on the current page first. To link to a target in
 another guide, use an ID that identifies one target across the published guides.
 `diplodocus check` reports missing and ambiguous targets.
 
+## Grid and list tables
+
+Use a grid table or a list table when cells need multiple paragraphs, lists,
+or code blocks. A grid table uses `+`, `-`, and `|` to draw cell boundaries.
+Use `=` in the divider after the header.
+
+```markdown
++--------+-------------------+
+| Input  | Result            |
++========+===================+
+| Empty  | No rows returned. |
++--------+-------------------+
+
+: Results by input {#tbl-results tbl-colwidths="[30,70]"}
+```
+
+In a `.list-table` div, use an outer bullet for each row and a nested bullet
+for each cell. Put an optional caption before the list.
+
+```markdown
+::: {.list-table #tbl-options aligns="l,r" tbl-colwidths="[65,35]"}
+Available options.
+
+- - Option
+  - Default
+- - Retries
+  - 3
+:::
+```
+
+List tables use the first row as the header by default. Set `header-rows=0`
+for a table without a header, or set a larger count for multiple header
+rows. Use `aligns` with `l`, `c`, `r`, or `d` for left, center, right, or
+default alignment.
+
+Set `tbl-colwidths` on a grid or pipe table's caption or on a `.list-table`
+div. Give one positive weight per column. A page-level
+`tbl-colwidths: [30, 70]` supplies defaults to tables with two columns.
+For a grid or pipe table without a caption, you can still put the width
+attribute on the caption line. HTML uses the authored widths. Markdown
+exports preserve complex cells as nested lists.
+
 ## Footnotes
 
 Use `[^label]` for a named footnote and define it elsewhere in the guide.

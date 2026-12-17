@@ -976,9 +976,60 @@ impl Markdown<'_, '_> {
                     source, language, ..
                 } => output.push_str(&fence(source, language.as_deref().unwrap_or(""))),
                 Block::CodeCell(cell) => output.push_str(&self.cell(cell)?),
-                Block::Table { caption, rows, .. } => {
+                Block::Table {
+                    caption,
+                    rows,
+                    alignments,
+                    layout,
+                    span,
+                } => {
                     if !caption.is_empty() {
                         writeln!(output, "{}\n", self.inlines(caption)?).unwrap();
+                    }
+                    if layout.is_some()
+                        && (rows.iter().filter(|row| row.header).count() > 1
+                            || rows.iter().flat_map(|row| &row.cells).any(|cell| {
+                                !matches!(cell.blocks.as_slice(), [] | [Block::Paragraph { .. }])
+                                    || cell.layout.as_ref().is_some_and(|layout| {
+                                        layout.row_span.get() > 1 || layout.column_span.get() > 1
+                                    })
+                            }))
+                    {
+                        // Pipe tables cannot represent block content or merged
+                        // cells. Keep row and cell boundaries as nested lists.
+                        let list = Block::List {
+                            ordered: false,
+                            span: *span,
+                            items: rows
+                                .iter()
+                                .map(|row| crate::ir::ListItem {
+                                    checked: None,
+                                    span: row.span,
+                                    blocks: vec![Block::List {
+                                        ordered: false,
+                                        span: row.span,
+                                        items: row
+                                            .cells
+                                            .iter()
+                                            .map(|cell| crate::ir::ListItem {
+                                                checked: None,
+                                                span: cell.span,
+                                                blocks: cell.blocks.clone(),
+                                            })
+                                            .collect(),
+                                    }],
+                                })
+                                .collect(),
+                        };
+                        output.push_str(&self.blocks(&[list])?);
+                        continue;
+                    }
+                    if layout.is_some()
+                        && let Some(first) = rows.first().filter(|row| !row.header)
+                    {
+                        writeln!(output, "| {} |", vec![""; first.cells.len()].join(" | "))
+                            .unwrap();
+                        self.table_separator(&mut output, first.cells.len(), alignments);
                     }
                     for (index, row) in rows.iter().enumerate() {
                         let mut cells = Vec::new();
@@ -991,9 +1042,17 @@ impl Markdown<'_, '_> {
                             );
                         }
                         writeln!(output, "| {} |", cells.join(" | ")).unwrap();
-                        if index == 0 {
-                            writeln!(output, "| {} |", vec!["---"; row.cells.len()].join(" | "))
+                        if index == 0 && (layout.is_none() || row.header) {
+                            if layout.is_some() {
+                                self.table_separator(&mut output, row.cells.len(), alignments);
+                            } else {
+                                writeln!(
+                                    output,
+                                    "| {} |",
+                                    vec!["---"; row.cells.len()].join(" | ")
+                                )
                                 .unwrap();
+                            }
                         }
                     }
                     output.push('\n');
@@ -1002,6 +1061,24 @@ impl Markdown<'_, '_> {
             }
         }
         Ok(output)
+    }
+
+    fn table_separator(
+        &self,
+        output: &mut String,
+        columns: usize,
+        alignments: &[crate::ir::TableAlignment],
+    ) {
+        use crate::ir::TableAlignment;
+        let markers: Vec<_> = (0..columns)
+            .map(|column| match alignments.get(column) {
+                Some(TableAlignment::Left) => ":---",
+                Some(TableAlignment::Center) => ":---:",
+                Some(TableAlignment::Right) => "---:",
+                _ => "---",
+            })
+            .collect();
+        writeln!(output, "| {} |", markers.join(" | ")).unwrap();
     }
 
     fn cell(&mut self, cell: &CodeCell) -> Result<String, SiteError> {

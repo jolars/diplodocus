@@ -33,6 +33,8 @@ pub(crate) mod includes;
 mod layout;
 mod preparation;
 mod rmarkdown;
+pub(crate) mod spans;
+mod tables;
 
 pub use fragments::{MarkdownFragmentOrigin, MarkdownFragmentParse, parse_markdown_fragment};
 pub(crate) use layout::PageLayout;
@@ -109,6 +111,8 @@ pub(crate) enum ParseMode {
     Fragment,
     JsDoc,
     Collection,
+    TableCell,
+    FootnoteCollection,
     FigureCollection,
     NumberedCollection,
     LegacyCollection,
@@ -142,9 +146,12 @@ pub(crate) fn parse_document_with_resources(
         options.extensions.fenced_divs = true;
         options.extensions.header_attributes = true;
     }
-    if mode == ParseMode::Evaluated {
+    if matches!(mode, ParseMode::Evaluated | ParseMode::TableCell) {
         options.extensions.executable_code = false;
         options.extensions.rmarkdown_inline_code = false;
+    }
+    if mode == ParseMode::TableCell {
+        options.extensions.yaml_metadata_block = false;
     }
     if fragment {
         options.extensions.executable_code = false;
@@ -192,14 +199,25 @@ pub(crate) fn parse_document_with_resources(
         cross_references: matches!(
             mode,
             ParseMode::Collection
+                | ParseMode::FootnoteCollection
+                | ParseMode::TableCell
                 | ParseMode::FigureCollection
                 | ParseMode::NumberedCollection
                 | ParseMode::Authored
         ) && format == AuthoredFormat::Qmd,
         authored_figures: matches!(
             mode,
-            ParseMode::Collection | ParseMode::FigureCollection | ParseMode::Authored
+            ParseMode::Collection
+                | ParseMode::FootnoteCollection
+                | ParseMode::TableCell
+                | ParseMode::FigureCollection
+                | ParseMode::Authored
         ) && format == AuthoredFormat::Qmd,
+        authored_tables: matches!(
+            mode,
+            ParseMode::Collection | ParseMode::Authored | ParseMode::TableCell
+        ) && format == AuthoredFormat::Qmd,
+        table_widths: None,
         resource_target,
         fragment,
         fragment_sources,
@@ -230,7 +248,10 @@ pub(crate) fn parse_document_with_resources(
             })
             .collect(),
     };
-    if matches!(mode, ParseMode::Collection | ParseMode::Authored) && format == AuthoredFormat::Qmd
+    if matches!(
+        mode,
+        ParseMode::Collection | ParseMode::FootnoteCollection | ParseMode::Authored
+    ) && format == AuthoredFormat::Qmd
     {
         context.qmd_footnotes = Some(footnotes::Footnotes::new(
             parsed.document().syntax(),
@@ -253,6 +274,10 @@ pub(crate) fn parse_document_with_resources(
     if !fragment && let Err(diagnostic) = PageLayout::from_metadata(frontmatter.as_ref()) {
         context.diagnostics.push(*diagnostic);
     }
+    if context.authored_tables {
+        context.table_widths =
+            tables::document_widths(frontmatter.as_ref(), &mut context.diagnostics);
+    }
     let mut blocks: Vec<_> = parsed
         .document()
         .block_nodes()
@@ -273,6 +298,7 @@ pub(crate) fn parse_document_with_resources(
     if matches!(
         mode,
         ParseMode::Collection
+            | ParseMode::FootnoteCollection
             | ParseMode::FigureCollection
             | ParseMode::NumberedCollection
             | ParseMode::LegacyCollection
@@ -323,6 +349,8 @@ struct AdapterContext<'a> {
     format: AuthoredFormat,
     cross_references: bool,
     authored_figures: bool,
+    authored_tables: bool,
+    table_widths: Option<Vec<String>>,
     fragment: bool,
     jsdoc: bool,
     fragment_sources: HashMap<TextRange, Vec<SourceSegment>>,
@@ -465,6 +493,15 @@ impl AdapterContext<'_> {
                     }
                 }
                 let Some(callout) = div.quarto_callout() else {
+                    if self.authored_tables
+                        && let Some(attributes) = div.attributes().map(attributes)
+                        && attributes
+                            .classes
+                            .iter()
+                            .any(|class| class.value == "list-table")
+                    {
+                        return Some(self.list_table(&div, &attributes));
+                    }
                     if self.authored_figures
                         && let Some(attributes) = div.attributes().map(attributes)
                         && figures::is_panel(&attributes)
@@ -819,6 +856,11 @@ impl AdapterContext<'_> {
     }
 
     fn table(&mut self, table: PanacheTable) -> Block {
+        if self.authored_tables
+            && let PanacheTable::Grid(grid) = &table
+        {
+            return self.grid_table(grid);
+        }
         if self.format == AuthoredFormat::Rmd && !matches!(table, PanacheTable::Pipe(_)) {
             return self.rmd_table(table);
         }
@@ -826,6 +868,11 @@ impl AdapterContext<'_> {
             return self.unsupported_syntax(table.syntax());
         };
         let caption_node = table.caption();
+        let caption_node_present = caption_node.is_some();
+        let authored_attributes = self
+            .authored_tables
+            .then(|| tables::caption_attributes(caption_node.as_ref()))
+            .flatten();
         let identifier = caption_node
             .as_ref()
             .filter(|_| self.cross_references)
@@ -837,10 +884,11 @@ impl AdapterContext<'_> {
             })
             .and_then(|attribute| attribute.id())
             .filter(|id| cross_references::Kind::of(id) == Some(cross_references::Kind::Table));
+        let strip_caption_attributes = self.authored_tables || identifier.is_some();
         let caption = caption_node
             .map(|caption| {
                 self.inlines(caption.inline_nodes().filter(|node| {
-                    identifier.is_none()
+                    !strip_caption_attributes
                         || !matches!(
                             node.syntax_kind(),
                             SyntaxKind::ATTRIBUTE | SyntaxKind::TABLE_CAPTION_PREFIX
@@ -848,7 +896,7 @@ impl AdapterContext<'_> {
                 }))
             })
             .unwrap_or_default();
-        let alignments = table
+        let alignments: Vec<_> = table
             .alignments()
             .into_iter()
             .map(table_alignment)
@@ -884,6 +932,7 @@ impl AdapterContext<'_> {
                             }]
                         };
                         TableCell {
+                            layout: None,
                             blocks,
                             span: cell_span,
                         }
@@ -893,7 +942,21 @@ impl AdapterContext<'_> {
             })
             .collect();
         let range = span(table.syntax().text_range());
+        let layout = self
+            .authored_tables
+            .then(|| {
+                self.table_layout(
+                    authored_attributes
+                        .as_ref()
+                        .and_then(|attributes| tables::width_attribute(attributes)),
+                    alignments.len(),
+                )
+            })
+            .filter(|layout| {
+                !layout.column_widths.is_empty() || identifier.is_none() && caption_node_present
+            });
         let block = Block::Table {
+            layout,
             caption,
             alignments,
             rows,

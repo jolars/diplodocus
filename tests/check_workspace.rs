@@ -5,6 +5,35 @@ use diplodocus::diagnostics::{DiagnosticCode, Severity};
 use snapbox::cmd::{Command, cargo_bin};
 
 #[test]
+fn qmd_table_errors_report_the_authored_source() {
+    let root = support::TestWorkspace::new();
+    root.write(
+        "diplodocus.yaml",
+        "project: {name: Tables}\ncontent: [{path: docs, mount: guide}]\n",
+    );
+    root.write(
+        "docs/index.qmd",
+        "# Guide\n\n| One | Two |\n|-----|-----|\n| 1   | 2   |\n\n: {tbl-colwidths=\"[0,60]\"}\n\n::: {.list-table}\n\n- - One\n  - Two\n\n- - Short row\n\n:::\n",
+    );
+    let output = std::process::Command::new(cargo_bin("diplodocus"))
+        .current_dir(root.path())
+        .arg("check")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("docs/index.qmd"), "{stderr}");
+    assert!(
+        stderr.contains("tbl-colwidths must give one positive width"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("Each list-table row must have the same number of cells."),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn qmd_footnote_errors_report_the_authored_source() {
     let root = support::TestWorkspace::new();
     root.write(

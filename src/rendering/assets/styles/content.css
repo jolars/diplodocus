@@ -287,6 +287,19 @@ table:where(.document-table) {
   line-height: 1.5;
 }
 
+.document-table-scroll {
+  overflow-x: auto;
+  margin: 1.25rem 0;
+}
+
+.document-table.document-table-sized {
+  display: table;
+  width: 100%;
+  margin: 0;
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+
 :where(.document-table) th,
 :where(.document-table) td {
   padding: .5rem .875rem;
@@ -321,6 +334,20 @@ table:where(.document-table) {
 :where(.document-table) th > :last-child,
 :where(.document-table) td > :last-child {
   margin-bottom: 0;
+}
+
+:where(.document-table) :is(.align-right, .align-center) > :is(ul, ol) {
+  width: fit-content;
+  max-width: 100%;
+  text-align: start;
+}
+
+:where(.document-table) .align-right > :is(ul, ol) {
+  margin-inline-start: auto;
+}
+
+:where(.document-table) .align-center > :is(ul, ol) {
+  margin-inline: auto;
 }
 
 blockquote,

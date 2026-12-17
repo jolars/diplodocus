@@ -175,6 +175,7 @@ impl AdapterContext<'_> {
                     .map(|cell| {
                         let range = span(cell.syntax().text_range());
                         TableCell {
+                            layout: None,
                             blocks: vec![Block::Paragraph {
                                 inlines: self.inlines(cell.inline_nodes()),
                                 span: range,
@@ -189,6 +190,7 @@ impl AdapterContext<'_> {
         let alignments =
             vec![TableAlignment::Default; rows.iter().map(|r| r.cells.len()).max().unwrap_or(0)];
         Block::Table {
+            layout: None,
             caption,
             alignments,
             rows,

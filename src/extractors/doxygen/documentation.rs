@@ -254,6 +254,7 @@ impl Converter<'_> {
                             .children()
                             .filter(|n| n.has_tag_name("entry"))
                             .map(|entry| TableCell {
+                                layout: None,
                                 blocks: self.blocks(entry),
                                 span: SPAN,
                             })
@@ -262,6 +263,7 @@ impl Converter<'_> {
                     })
                     .collect();
                 vec![Block::Table {
+                    layout: None,
                     caption: vec![],
                     alignments: vec![],
                     rows,

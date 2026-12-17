@@ -327,7 +327,15 @@ pub(crate) fn retained_mode(blocks: &[Block]) -> super::ParseMode {
     let mut typed = false;
     let mut figures = false;
     let mut footnotes = false;
+    let mut tables = false;
     walk(blocks, &mut |block| {
+        tables |= matches!(
+            block,
+            Block::Table {
+                layout: Some(_),
+                ..
+            }
+        );
         footnotes |= matches!(
             block,
             Block::Container {
@@ -351,8 +359,11 @@ pub(crate) fn retained_mode(blocks: &[Block]) -> super::ParseMode {
             }
         );
     });
-    if footnotes {
+    if tables {
         return super::ParseMode::Collection;
+    }
+    if footnotes {
+        return super::ParseMode::FootnoteCollection;
     }
     if figures {
         return super::ParseMode::FigureCollection;
