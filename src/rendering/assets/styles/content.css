@@ -453,6 +453,24 @@ blockquote,
   display: inline;
 }
 
+.qmd-footnote {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+
+.qmd-footnote > :not(.footnote-number) {
+  grid-column: 2;
+}
+
+.qmd-footnote > p {
+  display: block;
+  margin: 0 0 .5rem;
+}
+
+.qmd-footnote > p:last-child {
+  margin-bottom: 0;
+}
+
 .bibliography-entry {
   margin: .8rem 0;
   padding-left: 1.5rem;

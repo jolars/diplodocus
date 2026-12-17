@@ -326,7 +326,15 @@ pub(crate) fn numbers(blocks: &[Block]) -> BTreeMap<String, Number> {
 pub(crate) fn retained_mode(blocks: &[Block]) -> super::ParseMode {
     let mut typed = false;
     let mut figures = false;
+    let mut footnotes = false;
     walk(blocks, &mut |block| {
+        footnotes |= matches!(
+            block,
+            Block::Container {
+                kind: DocumentContainerKind::QmdFootnotes,
+                ..
+            }
+        );
         figures |= matches!(
             block,
             Block::Container {
@@ -343,8 +351,11 @@ pub(crate) fn retained_mode(blocks: &[Block]) -> super::ParseMode {
             }
         );
     });
-    if figures {
+    if footnotes {
         return super::ParseMode::Collection;
+    }
+    if figures {
+        return super::ParseMode::FigureCollection;
     }
     if !typed {
         crate::validation::document_references(blocks, None, &mut |kind, _, _, _| {

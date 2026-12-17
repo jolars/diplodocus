@@ -296,6 +296,25 @@ References look for a target on the current page first. To link to a target in
 another guide, use an ID that identifies one target across the published guides.
 `diplodocus check` reports missing and ambiguous targets.
 
+## Footnotes
+
+Use `[^label]` for a named footnote and define it elsewhere in the guide.
+Use `^[Text goes here.]` for a short note written inline.
+
+```markdown
+The benchmark uses a fixed seed.[^seed]
+Timings exclude startup.^[Each run starts with a fresh process.]
+
+[^seed]: We use the same seed across all runs.
+
+    Indent a continuation paragraph by four spaces.
+```
+
+Diplodocus numbers notes in the order readers first encounter them.
+Repeated references to the same named note share a number and each gets a
+return link. A named note's anchor stays the same when other notes are added
+before it. `diplodocus check` reports missing or duplicate definitions.
+
 ## Citations
 
 In a Quarto Markdown page, list a local BibTeX file in the page front matter.

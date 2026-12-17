@@ -90,8 +90,7 @@ The gaps below concern writing and rendering guides for the web.
 - [ ] Support grid and list tables in QMD and retain authored column widths via
   `tbl-colwidths`. Pipe tables already retain captions and alignment.
   [Quarto tables](https://quarto.org/docs/authoring/tables.html)
-- [ ] Render QMD footnotes with stable anchors and backlinks. The R Markdown
-  article path already supports named notes. [Quarto Markdown
+- [x] Render QMD footnotes with stable anchors and backlinks. [Quarto Markdown
   basics](https://quarto.org/docs/authoring/markdown-basics.html)
 - [ ] Honor callout titles, including a leading heading, and support `collapse`,
   `appearance`, and `icon`. QMD callouts currently render with a fixed title

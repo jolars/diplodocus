@@ -308,6 +308,52 @@ fn python_overloads_share_one_page_navigation_entry_and_search_result() {
 }
 
 #[test]
+fn qmd_footnotes_keep_stable_links_in_offline_html_and_markdown() {
+    let root = support::TestWorkspace::new();
+    root.write(
+        "diplodocus.yaml",
+        "project: {name: Footnotes}\ncontent: [{path: docs, mount: guide}]\n",
+    );
+    root.write(
+        "docs/index.qmd",
+        "# Guide\n\nFirst[^source], then an inline note.^[Inline *explanation*.] Again[^source].\n\n{{< include ../parts/notes.qmd >}}\n",
+    );
+    root.write(
+        "parts/notes.qmd",
+        "[^unused]: An unused note.\n\n[^source]: See the [details](../docs/details.qmd).\n\n    Second paragraph.\n\n    - A list inside the note\n",
+    );
+    root.write("docs/details.qmd", "# Details\n");
+    let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+    let snapshot = Snapshot::from_sources(&sources, &resolve_workspace(&sources).unwrap()).unwrap();
+    let artifact = tempfile::tempdir().unwrap();
+    let database = artifact.path().join("footnotes.sqlite");
+    snapshot.publish(&database).unwrap();
+    drop(sources);
+    drop(root);
+
+    let loaded = Snapshot::load(&database).unwrap();
+    let rendered =
+        diplodocus::rendering::render_site(&diplodocus::site::Site::new(&loaded).unwrap()).unwrap();
+    let html = std::str::from_utf8(&rendered.files()["guide/index.html"].bytes).unwrap();
+    assert!(html.contains("href=\"#fn-source\" id=\"fnref-source-1\" role=\"doc-noteref\""));
+    assert!(html.contains("href=\"#fn-source\" id=\"fnref-source-2\" role=\"doc-noteref\""));
+    assert!(html.contains("href=\"#fnref-source-1\" role=\"doc-backlink\""));
+    assert!(html.contains("href=\"#fnref-source-2\" role=\"doc-backlink\""));
+    assert!(html.contains("href=\"#fni-2\" id=\"fnrefi-2-1\" role=\"doc-noteref\""));
+    assert_eq!(html.matches("id=\"fn-source\"").count(), 1);
+    assert!(html.contains("href=\"details.html\">details</a>"));
+    assert!(html.contains("<p>Second paragraph."));
+    assert!(html.contains("<li><p>A list inside the note"));
+    assert!(html.contains("<em>explanation</em>"));
+    assert!(!html.contains("An unused note."));
+
+    let markdown = std::str::from_utf8(&rendered.files()["guide/index.md"].bytes).unwrap();
+    assert!(markdown.contains("<a id=\"fnref-source-2\"></a>[1](<#fn-source>)"));
+    assert!(markdown.contains("<a id=\"fn-source\"></a>"));
+    assert!(markdown.contains("[↩](<#fnref-source-2>)"));
+}
+
+#[test]
 fn qmd_figures_preserve_captions_alt_text_panels_and_lightbox_links() {
     let root = support::TestWorkspace::new();
     root.write(

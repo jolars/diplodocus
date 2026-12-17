@@ -2265,9 +2265,11 @@ impl Renderer<'_, '_> {
                     ..
                 } => write!(
                     html,
-                    "<a href=\"{}\"{}{}>{}</a>",
+                    "<a href=\"{}\"{}{}{}>{}</a>",
                     escape(&self.reference(ReferenceKind::Link, target)?),
                     id(attributes),
+                    crate::documents::footnotes::reference_role(attributes)
+                        .map_or_else(String::new, |role| format!(" role=\"{role}\"")),
                     title
                         .as_ref()
                         .map(|t| format!(" title=\"{}\"", escape(t)))
@@ -2509,6 +2511,9 @@ impl Renderer<'_, '_> {
                     blocks,
                     ..
                 } => {
+                    if *kind == DocumentContainerKind::QmdFootnotes && blocks.is_empty() {
+                        continue;
+                    }
                     let (tag, class) = match kind {
                         DocumentContainerKind::CrossReference => ("div", "cross-reference-target"),
                         DocumentContainerKind::Disclosure { .. } => ("details", "disclosure"),
@@ -2519,8 +2524,13 @@ impl Renderer<'_, '_> {
                         DocumentContainerKind::AuthoredFigure { .. } => {
                             unreachable!("authored figure rendered above")
                         }
-                        DocumentContainerKind::Footnotes => ("section", "footnotes"),
+                        DocumentContainerKind::Footnotes | DocumentContainerKind::QmdFootnotes => {
+                            ("section", "footnotes")
+                        }
                         DocumentContainerKind::Footnote => ("div", "footnote"),
+                        DocumentContainerKind::QmdFootnote { .. } => {
+                            ("div", "footnote qmd-footnote")
+                        }
                         DocumentContainerKind::BibliographyEntry => ("div", "bibliography-entry"),
                         DocumentContainerKind::GeneratedChunk => ("div", "code-cell"),
                         DocumentContainerKind::GeneratedOutput => ("div", "code-output"),
@@ -2566,8 +2576,14 @@ impl Renderer<'_, '_> {
                         )
                         .unwrap();
                     }
-                    if *kind == DocumentContainerKind::Footnotes {
+                    if matches!(
+                        kind,
+                        DocumentContainerKind::Footnotes | DocumentContainerKind::QmdFootnotes
+                    ) {
                         html.push_str("<h2>Notes</h2>");
+                    }
+                    if let DocumentContainerKind::QmdFootnote { number } = kind {
+                        write!(html, "<span class=\"footnote-number\">{number}.</span>").unwrap();
                     }
                     if *kind == DocumentContainerKind::Footnote
                         && let Some(number) =

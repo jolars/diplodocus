@@ -5,6 +5,35 @@ use diplodocus::diagnostics::{DiagnosticCode, Severity};
 use snapbox::cmd::{Command, cargo_bin};
 
 #[test]
+fn qmd_footnote_errors_report_the_authored_source() {
+    let root = support::TestWorkspace::new();
+    root.write(
+        "diplodocus.yaml",
+        "project: {name: Footnotes}\ncontent: [{path: docs, mount: guide}]\n",
+    );
+    root.write(
+        "docs/index.qmd",
+        "# Guide\n\nMissing[^missing]. Repeated[^duplicate].\n\n[^duplicate]: One.\n\n[^duplicate]: Two.\n",
+    );
+    let output = std::process::Command::new(cargo_bin("diplodocus"))
+        .current_dir(root.path())
+        .arg("check")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("docs/index.qmd"), "{stderr}");
+    assert!(
+        stderr.contains("Footnote `missing` has no definition."),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("Footnote `duplicate` has more than one definition."),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn default_quarto_guides_resolve_and_validate_citations() {
     let root = support::TestWorkspace::new();
     root.write(

@@ -758,14 +758,26 @@ impl Markdown<'_, '_> {
                     }
                 }
                 Inline::Link {
-                    inlines, target, ..
-                } => write!(
-                    output,
-                    "[{}]({})",
-                    self.inlines(inlines)?,
-                    link_url(&self.reference(ReferenceKind::Link, target)?)
-                )
-                .unwrap(),
+                    inlines,
+                    target,
+                    attributes,
+                    ..
+                } => {
+                    if crate::documents::footnotes::reference_role(attributes)
+                        == Some("doc-noteref")
+                        && let Some(id) = &attributes.identifier
+                    {
+                        write!(output, "<a id=\"{}\"></a>", super::html::escape(&id.value))
+                            .unwrap();
+                    }
+                    write!(
+                        output,
+                        "[{}]({})",
+                        self.inlines(inlines)?,
+                        link_url(&self.reference(ReferenceKind::Link, target)?)
+                    )
+                    .unwrap();
+                }
                 Inline::Image { alt, target, .. } => write!(
                     output,
                     "![{}]({})",
@@ -884,8 +896,14 @@ impl Markdown<'_, '_> {
                     }
                 }
                 Block::Container {
-                    identifier, blocks, ..
+                    kind,
+                    identifier,
+                    blocks,
+                    ..
                 } => {
+                    if *kind == DocumentContainerKind::QmdFootnotes && blocks.is_empty() {
+                        continue;
+                    }
                     if let Some(identifier) = identifier {
                         anchor(&mut output, identifier);
                     }
@@ -894,6 +912,12 @@ impl Markdown<'_, '_> {
                         .local_cross_reference_label(self.resolved, identifier.as_deref())
                     {
                         writeln!(output, "**{}**\n", escape(&label)).unwrap();
+                    }
+                    if *kind == DocumentContainerKind::QmdFootnotes {
+                        output.push_str("## Notes\n\n");
+                    }
+                    if let DocumentContainerKind::QmdFootnote { number } = kind {
+                        writeln!(output, "**{number}.**\n").unwrap();
                     }
                     output.push_str(&self.blocks(blocks)?);
                 }

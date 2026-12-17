@@ -165,6 +165,7 @@ struct PreparationContext<'a> {
 struct Anchor {
     span: SourceSpan,
     cell: bool,
+    footnote: bool,
 }
 
 impl PreparationContext<'_> {
@@ -173,13 +174,22 @@ impl PreparationContext<'_> {
             match block {
                 Block::CodeCell(cell) => self.cell(cell, defaults),
                 Block::Container {
+                    kind,
                     identifier,
                     blocks,
                     span,
                     ..
                 } => {
                     if let Some(id) = identifier {
-                        self.anchor(id, *span);
+                        self.anchor(
+                            id,
+                            *span,
+                            matches!(
+                                kind,
+                                crate::ir::DocumentContainerKind::QmdFootnotes
+                                    | crate::ir::DocumentContainerKind::QmdFootnote { .. }
+                            ),
+                        );
                     }
                     self.blocks(blocks, defaults);
                 }
@@ -256,15 +266,20 @@ impl PreparationContext<'_> {
 
     fn attributes(&mut self, attributes: &Attributes) {
         if let Some(id) = &attributes.identifier {
-            self.anchor(&id.value, id.span);
+            self.anchor(
+                &id.value,
+                id.span,
+                super::footnotes::reference_role(attributes) == Some("doc-noteref"),
+            );
         }
     }
 
-    fn anchor(&mut self, id: &str, span: SourceSpan) {
-        self.anchors
-            .entry(id.into())
-            .or_default()
-            .push(Anchor { span, cell: false });
+    fn anchor(&mut self, id: &str, span: SourceSpan, footnote: bool) {
+        self.anchors.entry(id.into()).or_default().push(Anchor {
+            span,
+            cell: false,
+            footnote,
+        });
     }
 
     fn cell(&mut self, cell: &CodeCell, defaults: &ExecutionDefaults) {
@@ -308,6 +323,7 @@ impl PreparationContext<'_> {
             self.anchors.entry(label.clone()).or_default().push(Anchor {
                 span: origin_span(options.label.origin).unwrap(),
                 cell: true,
+                footnote: false,
             });
         }
         self.cells.push(PreparedCell {
@@ -320,8 +336,9 @@ impl PreparationContext<'_> {
     fn check_anchors(&mut self, typed: bool) {
         for (id, anchors) in &mut self.anchors {
             let cell = anchors.iter().any(|anchor| anchor.cell);
+            let footnote = anchors.iter().any(|anchor| anchor.footnote);
             if anchors.len() < 2
-                || !cell && !(typed && super::cross_references::Kind::of(id).is_some())
+                || !(cell || footnote || typed && super::cross_references::Kind::of(id).is_some())
             {
                 continue;
             }
@@ -334,6 +351,8 @@ impl PreparationContext<'_> {
                 },
                 if cell {
                     "A cell label conflicts with another authored anchor on this page."
+                } else if footnote {
+                    "A footnote ID conflicts with another authored anchor on this page."
                 } else {
                     "A Quarto cross-reference ID conflicts with another authored anchor on this page."
                 },

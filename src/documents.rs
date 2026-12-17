@@ -26,6 +26,7 @@ use crate::ir::{
 pub(crate) mod cross_references;
 pub(crate) mod documenter;
 pub(crate) mod figures;
+pub(crate) mod footnotes;
 mod fragments;
 pub(crate) mod guide_examples;
 pub(crate) mod includes;
@@ -108,6 +109,7 @@ pub(crate) enum ParseMode {
     Fragment,
     JsDoc,
     Collection,
+    FigureCollection,
     NumberedCollection,
     LegacyCollection,
     Evaluated,
@@ -181,6 +183,7 @@ pub(crate) fn parse_document_with_resources(
         .document()
         .syntax()
         .descendants()
+        .filter(|_| format == AuthoredFormat::Rmd)
         .filter_map(panache_parser::syntax::FootnoteDefinition::cast)
         .map(|note| (note.id(), note.content()))
         .collect();
@@ -188,10 +191,15 @@ pub(crate) fn parse_document_with_resources(
         format,
         cross_references: matches!(
             mode,
-            ParseMode::Collection | ParseMode::NumberedCollection | ParseMode::Authored
+            ParseMode::Collection
+                | ParseMode::FigureCollection
+                | ParseMode::NumberedCollection
+                | ParseMode::Authored
         ) && format == AuthoredFormat::Qmd,
-        authored_figures: matches!(mode, ParseMode::Collection | ParseMode::Authored)
-            && format == AuthoredFormat::Qmd,
+        authored_figures: matches!(
+            mode,
+            ParseMode::Collection | ParseMode::FigureCollection | ParseMode::Authored
+        ) && format == AuthoredFormat::Qmd,
         resource_target,
         fragment,
         fragment_sources,
@@ -201,6 +209,8 @@ pub(crate) fn parse_document_with_resources(
         footnotes: Vec::new(),
         footnote_definitions,
         footnote_numbers: HashMap::new(),
+        qmd_footnotes: None,
+        in_footnote: false,
         math_delimiters: if format == AuthoredFormat::Rmd {
             rmarkdown::math_delimiters(parsed.document().syntax())
         } else {
@@ -220,6 +230,13 @@ pub(crate) fn parse_document_with_resources(
             })
             .collect(),
     };
+    if matches!(mode, ParseMode::Collection | ParseMode::Authored) && format == AuthoredFormat::Qmd
+    {
+        context.qmd_footnotes = Some(footnotes::Footnotes::new(
+            parsed.document().syntax(),
+            &mut context.diagnostics,
+        ));
+    }
 
     let frontmatter = parsed
         .document()
@@ -241,6 +258,10 @@ pub(crate) fn parse_document_with_resources(
         .block_nodes()
         .filter_map(|block| context.block(block))
         .collect();
+    if let Some(notes) = context.finish_qmd_footnotes(span(parsed.document().syntax().text_range()))
+    {
+        blocks.push(notes);
+    }
     if !context.footnotes.is_empty() {
         blocks.push(Block::Container {
             kind: crate::ir::DocumentContainerKind::Footnotes,
@@ -251,7 +272,10 @@ pub(crate) fn parse_document_with_resources(
     }
     if matches!(
         mode,
-        ParseMode::Collection | ParseMode::NumberedCollection | ParseMode::LegacyCollection
+        ParseMode::Collection
+            | ParseMode::FigureCollection
+            | ParseMode::NumberedCollection
+            | ParseMode::LegacyCollection
     ) && format == AuthoredFormat::Qmd
     {
         context
@@ -308,6 +332,8 @@ struct AdapterContext<'a> {
     footnotes: Vec<Block>,
     footnote_definitions: HashMap<String, String>,
     footnote_numbers: HashMap<String, usize>,
+    qmd_footnotes: Option<footnotes::Footnotes>,
+    in_footnote: bool,
     math_delimiters: Vec<SourceSpan>,
 }
 
@@ -615,7 +641,11 @@ impl AdapterContext<'_> {
                 })
             }
             BlockNode::LineBlock(node) => Some(self.unsupported_syntax(node.syntax())),
-            BlockNode::FootnoteDefinition(_) if self.format == AuthoredFormat::Rmd => None,
+            BlockNode::FootnoteDefinition(_)
+                if self.format == AuthoredFormat::Rmd || self.qmd_footnotes.is_some() =>
+            {
+                None
+            }
             BlockNode::FootnoteDefinition(node) => Some(self.unsupported_syntax(node.syntax())),
             BlockNode::DisplayMath(node) => Some(Block::DisplayMath {
                 latex: node.content(),
@@ -678,7 +708,8 @@ impl AdapterContext<'_> {
             return fragments::display_code(&code, &mut self.fragment_sources)
                 .unwrap_or_else(|| self.unsupported_syntax(code.syntax()));
         }
-        if matches!(self.format, AuthoredFormat::Qmd | AuthoredFormat::Rmd)
+        if !self.in_footnote
+            && matches!(self.format, AuthoredFormat::Qmd | AuthoredFormat::Rmd)
             && let Some(cell) = code.executable_cell()
         {
             let declarations = cell.option_declarations();
@@ -1011,6 +1042,12 @@ impl AdapterContext<'_> {
                 span: span(code.syntax().text_range()),
             },
             InlineNode::Unknown(node) => {
+                if let Some(notes) = &mut self.qmd_footnotes
+                    && let Some(syntax) = node.syntax_element().as_node()
+                    && let Some(reference) = notes.reference(syntax, &mut self.diagnostics)
+                {
+                    return reference;
+                }
                 if self.cross_references
                     && matches!(
                         node.syntax_kind(),

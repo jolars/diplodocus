@@ -341,6 +341,13 @@ pub enum DocumentContainerKind {
     Footnotes,
     /// One addressable endnote.
     Footnote,
+    /// Endnotes collected from a QMD page.
+    QmdFootnotes,
+    /// A QMD endnote with a display number independent of its anchor.
+    QmdFootnote {
+        /// Position in first-reference order.
+        number: usize,
+    },
     /// One addressable bibliography entry.
     BibliographyEntry,
     /// Inert content produced by one executable chunk.
