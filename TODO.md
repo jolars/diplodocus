@@ -67,3 +67,94 @@
 - [ ] Reuse completed output in preview when the code, package, and other
   execution inputs still match. Verify that a prose edit reuses output and
   that a code or package change reruns the affected examples.
+
+## Quarto guide authoring gaps
+
+The [Diplodocus authoring guide](docs/guide/authoring.md) covers the current QMD
+subset, including heading links, math, pipe tables, callouts, tabsets,
+whole-file includes, code includes, local BibTeX and CSL, and executable cells.
+The gaps below concern writing and rendering guides for the web.
+
+### References and explanatory content
+
+- [ ] Resolve typed references such as `@fig-example`, `@tbl-results`,
+  `@eq-loss`, `@lst-setup`, and `@sec-install`. Generate numbered labels for
+  figures, tables, equations, listings, sections, and callouts, and check
+  targets across guides. Quarto references currently produce unsupported
+  syntax diagnostics. [Quarto
+  cross-references](https://quarto.org/docs/authoring/cross-references.html)
+- [ ] Render standalone QMD images as figures with a visible caption and
+  separate alternative text. Honor authored sizing and alignment, and
+  support subfigures, panel layouts such as `layout-ncol`, and opt-in
+  lightboxes. Standalone authored images currently render as ordinary image
+  paragraphs. [Quarto
+  figures](https://quarto.org/docs/authoring/figures.html)
+- [ ] Support grid and list tables in QMD and retain authored column widths via
+  `tbl-colwidths`. Pipe tables already retain captions and alignment.
+  [Quarto tables](https://quarto.org/docs/authoring/tables.html)
+- [ ] Render QMD footnotes with stable anchors and backlinks. The R Markdown
+  article path already supports named notes. [Quarto Markdown
+  basics](https://quarto.org/docs/authoring/markdown-basics.html)
+- [ ] Honor callout titles, including a leading heading, and support `collapse`,
+  `appearance`, and `icon`. QMD callouts currently render with a fixed title
+  based on the callout type. [Quarto
+  callouts](https://quarto.org/docs/authoring/callouts.html)
+- [ ] Extend citation support with `nocite`, explicit bibliography placement via
+  `#refs`, and locators for chapters and sections. The current resolver
+  handles local BibTeX, a local CSL style, and page locators. [Quarto
+  citations](https://quarto.org/docs/authoring/citations.html)
+
+### Tutorials and worked examples
+
+- [ ] Support code annotations that tie numbered explanations to source lines.
+  Add filenames, line numbers and highlighting, and foldable cell source so
+  readers can reveal a worked example's code. [Quarto code
+  annotations](https://quarto.org/docs/authoring/code-annotation.html)
+  [Quarto HTML code
+  blocks](https://quarto.org/docs/output-formats/html-code.html)
+- [ ] Render Mermaid and Graphviz fences as diagrams, with a text fallback for
+  Markdown exports. Authors can currently include a prerendered image.
+  [Quarto diagrams](https://quarto.org/docs/authoring/diagrams.html)
+- [ ] Support authored video embeds and selected cells or outputs from another
+  QMD page or notebook. Authors currently need to link to a video or arrange
+  the embed through a custom browser component. [Quarto
+  videos](https://quarto.org/docs/authoring/videos.html) [Quarto notebook
+  embeds](https://quarto.org/docs/authoring/notebook-embed.html)
+- [ ] Support inline computed values and document parameters so prose and
+  examples can use the same inputs. Current QMD execution is based on fenced
+  cells. [Quarto inline
+  code](https://quarto.org/docs/computations/inline-code.html) [Quarto
+  parameters](https://quarto.org/docs/computations/parameters.html)
+- [ ] Add figure sizing and output layout options for executable cells,
+  `tbl-cap` for generated tables, and caption and alt-text options for
+  native plots. Jupyter already accepts `fig-alt`, `fig-cap`, and
+  `fig-subcap`. [Quarto execution
+  options](https://quarto.org/docs/computations/execution-options.html)
+  [Quarto tables](https://quarto.org/docs/authoring/tables.html)
+- [ ] Let authors opt into frozen execution results for selected guides so
+  routine site builds can use saved output without their kernels. Diplodocus
+  can generate a site offline from a snapshot. Quarto also exposes this
+  choice during a regular project render. [Quarto execution
+  freeze](https://quarto.org/docs/projects/code-execution.html#freeze)
+
+### Page structure and reuse
+
+- [ ] Support common QMD front matter for guide titles and navigation, including
+  subtitle, description, author and date, and per-page `toc-depth` and
+  section numbering. Diplodocus has a page title and built-in table of
+  contents today. [Quarto title
+  blocks](https://quarto.org/docs/authoring/title-blocks.html) [Quarto HTML
+  options](https://quarto.org/docs/output-formats/html-basics.html)
+- [ ] Support within-page layout controls such as wide blocks, side-by-side
+  content, and margin notes. The `docs`, `wide`, and `full` layouts apply to
+  the whole page. [Quarto article
+  layout](https://quarto.org/docs/authoring/article-layout.html)
+- [ ] Share authoring defaults across collections or directories, such as a
+  bibliography or table-of-contents depth, with per-page overrides. Quarto
+  uses project and directory metadata for this workflow. [Quarto project
+  metadata](https://quarto.org/docs/projects/quarto-projects.html#metadata-merging)
+- [ ] Add built-in shortcodes for repeated values and keyboard shortcuts (`var`,
+  `meta`, and `kbd`), and support conditional blocks for output formats or
+  build profiles. [Quarto
+  shortcodes](https://quarto.org/docs/authoring/shortcodes.html) [Quarto
+  conditional content](https://quarto.org/docs/authoring/conditional.html)
