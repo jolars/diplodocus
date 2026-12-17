@@ -351,6 +351,8 @@ pub enum DocumentContainerKind {
         /// Position in first-reference order.
         number: usize,
     },
+    /// An authored location for a page's bibliography.
+    Bibliography,
     /// One addressable bibliography entry.
     BibliographyEntry,
     /// Inert content produced by one executable chunk.

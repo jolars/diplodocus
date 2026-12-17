@@ -112,6 +112,7 @@ pub(crate) enum ParseMode {
     JsDoc,
     Collection,
     TableCell,
+    TableCollection,
     FootnoteCollection,
     FigureCollection,
     NumberedCollection,
@@ -199,6 +200,7 @@ pub(crate) fn parse_document_with_resources(
         cross_references: matches!(
             mode,
             ParseMode::Collection
+                | ParseMode::TableCollection
                 | ParseMode::FootnoteCollection
                 | ParseMode::TableCell
                 | ParseMode::FigureCollection
@@ -208,6 +210,7 @@ pub(crate) fn parse_document_with_resources(
         authored_figures: matches!(
             mode,
             ParseMode::Collection
+                | ParseMode::TableCollection
                 | ParseMode::FootnoteCollection
                 | ParseMode::TableCell
                 | ParseMode::FigureCollection
@@ -215,8 +218,15 @@ pub(crate) fn parse_document_with_resources(
         ) && format == AuthoredFormat::Qmd,
         authored_tables: matches!(
             mode,
-            ParseMode::Collection | ParseMode::Authored | ParseMode::TableCell
+            ParseMode::Collection
+                | ParseMode::TableCollection
+                | ParseMode::Authored
+                | ParseMode::TableCell
         ) && format == AuthoredFormat::Qmd,
+        authored_bibliography: matches!(
+            mode,
+            ParseMode::Collection | ParseMode::Authored | ParseMode::Evaluated
+        ) && matches!(format, AuthoredFormat::Qmd | AuthoredFormat::Rmd),
         table_widths: None,
         resource_target,
         fragment,
@@ -250,7 +260,10 @@ pub(crate) fn parse_document_with_resources(
     };
     if matches!(
         mode,
-        ParseMode::Collection | ParseMode::FootnoteCollection | ParseMode::Authored
+        ParseMode::Collection
+            | ParseMode::TableCollection
+            | ParseMode::FootnoteCollection
+            | ParseMode::Authored
     ) && format == AuthoredFormat::Qmd
     {
         context.qmd_footnotes = Some(footnotes::Footnotes::new(
@@ -298,6 +311,7 @@ pub(crate) fn parse_document_with_resources(
     if matches!(
         mode,
         ParseMode::Collection
+            | ParseMode::TableCollection
             | ParseMode::FootnoteCollection
             | ParseMode::FigureCollection
             | ParseMode::NumberedCollection
@@ -350,6 +364,7 @@ struct AdapterContext<'a> {
     cross_references: bool,
     authored_figures: bool,
     authored_tables: bool,
+    authored_bibliography: bool,
     table_widths: Option<Vec<String>>,
     fragment: bool,
     jsdoc: bool,
@@ -453,6 +468,16 @@ impl AdapterContext<'_> {
             }
             BlockNode::CodeBlock(code) => Some(self.code_block(code)),
             BlockNode::FencedDiv(div) => {
+                if self.authored_bibliography
+                    && div.attributes().and_then(|a| a.id()).as_deref() == Some("refs")
+                {
+                    return Some(Block::Container {
+                        kind: DocumentContainerKind::Bibliography,
+                        identifier: Some("refs".into()),
+                        blocks: div.block_nodes().filter_map(|b| self.block(b)).collect(),
+                        span: span(div.syntax().text_range()),
+                    });
+                }
                 if !self.evaluated
                     && div
                         .attributes()
@@ -484,10 +509,14 @@ impl AdapterContext<'_> {
                         None
                     };
                     if let Some(kind) = kind {
+                        let bibliography =
+                            std::mem::replace(&mut self.authored_bibliography, false);
+                        let blocks = div.block_nodes().filter_map(|b| self.block(b)).collect();
+                        self.authored_bibliography = bibliography;
                         return Some(Block::Container {
                             kind,
                             identifier: None,
-                            blocks: div.block_nodes().filter_map(|b| self.block(b)).collect(),
+                            blocks,
                             span: span(div.syntax().text_range()),
                         });
                     }

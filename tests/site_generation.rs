@@ -308,6 +308,94 @@ fn python_overloads_share_one_page_navigation_entry_and_search_result() {
 }
 
 #[test]
+fn qmd_extended_citations_preserve_bibliography_placement_offline() {
+    let root = support::TestWorkspace::new();
+    root.write(
+        "diplodocus.yaml",
+        "project: {name: Citations}\ncontent: [{path: docs, mount: guide, format: qmd}]\n",
+    );
+    root.write(
+        "docs/references.bib",
+        "@book{study, title={Primary Reference}, author={Jane Smith}, year={2020}}\n\
+         @book{extra, title={Extra Reference}, author={John Gray}, year={2021}}\n\
+         @book{other, title={Other Reference}, author={Anna Jones}, year={2022}}\n",
+    );
+    root.write(
+        "docs/locator.csl",
+        r#"<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0" class="in-text">
+  <info><title>Locator test</title><id>https://example.org/locator</id></info>
+  <citation><layout delimiter="; "><group delimiter=" ">
+    <text variable="citation-number"/>
+    <label variable="locator" form="long"/>
+    <text variable="locator"/>
+  </group></layout></citation>
+  <bibliography><layout><text variable="title"/></layout></bibliography>
+</style>"#,
+    );
+    root.write(
+        "docs/index.qmd",
+        r##"---
+bibliography: references.bib
+csl: locator.csl
+nocite: |
+  @extra, @study
+---
+# Guide
+
+## Intro
+
+Compare [@study, chap. 3; @study, sec. 2.1; @study, p. 12].
+
+## Reading list
+
+::: {#refs}
+Recommended reading.
+:::
+
+## Appendix
+"##,
+    );
+    root.write(
+        "docs/reading.qmd",
+        "---\nbibliography: references.bib\nnocite: \"@*\"\n---\n# Reading\n",
+    );
+    let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+    let snapshot = Snapshot::from_sources(&sources, &resolve_workspace(&sources).unwrap()).unwrap();
+    let artifact = tempfile::tempdir().unwrap();
+    let path = artifact.path().join("snapshot.sqlite");
+    snapshot.publish(&path).unwrap();
+    drop(sources);
+    drop(root);
+
+    let loaded = Snapshot::load(&path).unwrap();
+    let rendered =
+        diplodocus::rendering::render_site(&diplodocus::site::Site::new(&loaded).unwrap()).unwrap();
+    for extension in ["html", "md"] {
+        let guide =
+            std::str::from_utf8(&rendered.files()[&format!("guide/index.{extension}")].bytes)
+                .unwrap();
+        let before = guide.find("Recommended reading.").unwrap();
+        let after = guide.rfind("Appendix").unwrap();
+        let bibliography = &guide[before..after];
+        assert!(bibliography.contains("id=\"refs\"") || guide[..before].contains("id=\"refs\""));
+        assert!(!guide.contains("Other Reference"));
+        assert_eq!(bibliography.matches("Primary Reference").count(), 1);
+        assert_eq!(bibliography.matches("Extra Reference").count(), 1);
+        assert!(guide[..before].contains("#ref-7374756479"));
+        assert!(!guide[..before].contains("#ref-6578747261"));
+        for locator in ["chapter 3", "section 2.1", "page 12"] {
+            assert!(guide[..before].contains(locator), "missing {locator}");
+        }
+        let reading =
+            std::str::from_utf8(&rendered.files()[&format!("guide/reading.{extension}")].bytes)
+                .unwrap();
+        for title in ["Primary Reference", "Extra Reference", "Other Reference"] {
+            assert!(reading.contains(title));
+        }
+    }
+}
+
+#[test]
 fn qmd_grid_and_list_tables_keep_widths_spans_and_rich_cells_offline() {
     let root = support::TestWorkspace::new();
     root.write(

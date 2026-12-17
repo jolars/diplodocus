@@ -360,22 +360,37 @@ before it. `diplodocus check` reports missing or duplicate definitions.
 ## Citations
 
 In a Quarto Markdown page, list a local BibTeX file in the page front matter.
-Use `@smith` for a citation in the text or `[@smith, p. 12]` for a
-parenthetical citation with a page number.
+Use `@smith` for a citation in the text. Add a locator for a page, chapter,
+or section with `[@smith, p. 12]`, `[@smith, chap. 3]`, or
+`[@smith, sec. 2.1]`.
 
 ```markdown
 ---
 bibliography: references.bib
+nocite: |
+  @reading, @background
 ---
 
 The study reports similar results [@smith, p. 12].
+
+## Further reading
+
+::: {#refs}
+:::
 ```
 
-Diplodocus adds a **References** section for cited works or uses an existing
-heading named **References**. The default style is Chicago author–date. Set
-`csl` in the front matter to use a local CSL style. The `bibliography` field
-also accepts a list of files. Paths resolve from the page's directory and
-must stay within that directory or its subdirectories.
+Use `nocite` to include entries in the bibliography without citing them in the
+text. Use `nocite: "@*"` to include every entry from the declared bibliography
+files.
+
+Put a `#refs` div where the bibliography should appear. Without a div,
+Diplodocus uses an existing **References** heading or adds a **References**
+section at the end of the page.
+
+The default style is Chicago author–date. Set `csl` in the front matter to
+use a local CSL style. The `bibliography` field also accepts a list of files.
+Paths resolve from the page's directory and must stay within that directory
+or its subdirectories.
 
 ## Page layout
 

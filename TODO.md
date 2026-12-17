@@ -96,9 +96,8 @@ The gaps below concern writing and rendering guides for the web.
   `appearance`, and `icon`. QMD callouts currently render with a fixed title
   based on the callout type. [Quarto
   callouts](https://quarto.org/docs/authoring/callouts.html)
-- [ ] Extend citation support with `nocite`, explicit bibliography placement via
-  `#refs`, and locators for chapters and sections. The current resolver
-  handles local BibTeX, a local CSL style, and page locators. [Quarto
+- [x] Extend citation support with `nocite`, explicit bibliography placement via
+  `#refs`, and locators for chapters and sections. [Quarto
   citations](https://quarto.org/docs/authoring/citations.html)
 
 ### Tutorials and worked examples

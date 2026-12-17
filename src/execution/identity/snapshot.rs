@@ -11,7 +11,9 @@ use super::{
 use crate::configuration::{
     ContentConfiguration, ExecutionConfiguration, ExecutionEngine, ExecutionMode,
 };
-use crate::documents::{AuthoredFormat, QmdPreparation, prepare_collection_document};
+use crate::documents::{
+    AuthoredFormat, ParseMode, QmdPreparation, prepare_document_with_resources,
+};
 use crate::execution::{
     EffectiveCellOptions, ExecutionDeadlines, ExecutionDefaults, ExecutionFailure,
     ExecutionFailureKind, ExecutionPolicies, OutputVisibility, PageExecutionRequest,
@@ -201,6 +203,14 @@ pub(crate) fn validate_prepared(
     request: &PageExecutionRequest,
     source: &[u8],
 ) -> Result<QmdPreparation, IdentityError> {
+    validate_prepared_with_mode(request, source, ParseMode::Collection)
+}
+
+pub(crate) fn validate_prepared_with_mode(
+    request: &PageExecutionRequest,
+    source: &[u8],
+    mode: ParseMode,
+) -> Result<QmdPreparation, IdentityError> {
     if request.page.format != AuthoredFormat::Qmd
         || request.page.mode != ExecutionMode::Execute
         || request.page.page_veto
@@ -229,9 +239,11 @@ pub(crate) fn validate_prepared(
             declared_environment_inputs: Vec::new(),
         },
     };
-    let prepared = prepare_collection_document(
+    let prepared = prepare_document_with_resources(
         std::str::from_utf8(source).map_err(|_| IdentityError)?,
         &collection,
+        &|target, _| target.to_owned(),
+        mode,
     )
     .map_err(|_| IdentityError)?
     .preparation

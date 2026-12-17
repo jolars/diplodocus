@@ -2531,6 +2531,7 @@ impl Renderer<'_, '_> {
                         DocumentContainerKind::QmdFootnote { .. } => {
                             ("div", "footnote qmd-footnote")
                         }
+                        DocumentContainerKind::Bibliography => ("div", "bibliography"),
                         DocumentContainerKind::BibliographyEntry => ("div", "bibliography-entry"),
                         DocumentContainerKind::GeneratedChunk => ("div", "code-cell"),
                         DocumentContainerKind::GeneratedOutput => ("div", "code-output"),

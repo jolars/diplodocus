@@ -1,4 +1,5 @@
 use super::*;
+use crate::documents::ParseMode;
 
 /// Bound expanded authored source, prepared request, and authored output context.
 ///
@@ -59,13 +60,24 @@ impl PreparedExecution {
         source: Vec<u8>,
         context: AuthoredOutputContext,
     ) -> Result<Self, RecordValidationError> {
+        Self::checked_with_mode(request, source, context, ParseMode::Collection)
+    }
+
+    // Snapshot validation reparses the source with the same treatment of
+    // authored anchors used when the retained document was assembled.
+    pub(crate) fn checked_with_mode(
+        request: PageExecutionRequest,
+        source: Vec<u8>,
+        context: AuthoredOutputContext,
+        mode: ParseMode,
+    ) -> Result<Self, RecordValidationError> {
         if request.page.source_fingerprint != fingerprint_bytes(&source)
             || context.source() != &request.page.source
             || context.collection() != request.page.collection
         {
             return Err(RecordValidationError::Association);
         }
-        let preparation = identity::validate_prepared(&request, &source)
+        let preparation = identity::validate_prepared_with_mode(&request, &source, mode)
             .map_err(|_| RecordValidationError::Association)?;
         if context.anchors() != &preparation.authored_anchors {
             return Err(RecordValidationError::Association);

@@ -22,6 +22,9 @@ pub(crate) struct StoredPage {
     slots: Vec<StoredSlot>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     citation_inputs: Vec<String>,
+    // Retain the original locator interpretation when replaying older pages.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    extended_citations: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -97,6 +100,7 @@ impl StoredPage {
             diagnostics: page.diagnostics().to_vec(),
             diagnostic_offset: page.execution_diagnostic_offset(),
             slots,
+            extended_citations: !citation_inputs.is_empty(),
             citation_inputs,
         })
     }
@@ -224,6 +228,7 @@ impl Snapshot {
                 },
             };
             let ranges = source_maps.get(id).copied().unwrap_or_default();
+            let mode = cross_references::retained_mode(&page.document.document.blocks);
             let parsed = prepare_document_with_resources(
                 raw,
                 &configuration,
@@ -231,7 +236,7 @@ impl Snapshot {
                     includes::resource_target(target, span, &stored.record.page.source, ranges)
                         .unwrap_or_else(|| target.to_owned())
                 },
-                cross_references::retained_mode(&page.document.document.blocks),
+                mode,
             )
             .map_err(|_| SnapshotError::Invalid("execution configuration"))?;
             let preparation = parsed
@@ -253,11 +258,20 @@ impl Snapshot {
                 cells: preparation.cells,
                 declared_environment_inputs: Vec::new(),
             };
-            let prepared = PreparedExecution::checked(request, raw.as_bytes().to_vec(), context)
-                .map_err(|_| SnapshotError::Invalid("prepared execution inputs"))?;
+            let prepared = PreparedExecution::checked_with_mode(
+                request,
+                raw.as_bytes().to_vec(),
+                context,
+                mode,
+            )
+            .map_err(|_| SnapshotError::Invalid("prepared execution inputs"))?;
             let mut projected = parsed.parsed.document;
-            crate::assembly::citations::restore(&mut projected, &stored.citation_inputs)
-                .map_err(|_| SnapshotError::Invalid("execution document citations"))?;
+            crate::assembly::citations::restore(
+                &mut projected,
+                &stored.citation_inputs,
+                stored.extended_citations,
+            )
+            .map_err(|_| SnapshotError::Invalid("execution document citations"))?;
             let mut index = 0;
             project(&mut projected.blocks, &stored.record.cells, &mut index)?;
             require(

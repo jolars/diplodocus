@@ -110,6 +110,25 @@ fn default_quarto_guides_resolve_and_validate_citations() {
         .unwrap();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("Unknown bibliography key: smith"));
+
+    root.write(
+        "docs/study.md",
+        "---\nbibliography: references.bib\nnocite: ['@missing']\n---\n# Study\n",
+    );
+    root.write(
+        "docs/references.bib",
+        "@book{smith, title={A Useful Study}, author={Jane Smith}, year={2020}}\n",
+    );
+    let output = Command::new(cargo_bin("diplodocus"))
+        .current_dir(root.path())
+        .arg("check")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("Unknown bibliography key in nocite: missing")
+    );
 }
 
 #[test]

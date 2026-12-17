@@ -14,5 +14,5 @@ pub use launch::*;
 pub use local::{BuildObservation, IdentityError, RepositoryFile};
 pub use snapshot::*;
 
-pub(crate) use snapshot::validate_prepared;
+pub(crate) use snapshot::{validate_prepared, validate_prepared_with_mode};
 pub(crate) use source::SourceSnapshot;

@@ -1,4 +1,6 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use super::{AssemblyError, diagnostic};
 use crate::diagnostics::{Diagnostic, DiagnosticCode, DiagnosticSource, Severity};
@@ -54,7 +56,10 @@ pub(crate) fn needs_resolution(format: AuthoredFormat, document: &mut Document) 
     if !matches!(format, AuthoredFormat::Rmd | AuthoredFormat::Qmd) {
         return false;
     }
-    if metadata(document, "bibliography").is_some() || metadata(document, "csl").is_some() {
+    if ["bibliography", "csl", "nocite"]
+        .into_iter()
+        .any(|key| metadata(document, key).is_some())
+    {
         return true;
     }
     let mut has_citation = false;
@@ -93,7 +98,7 @@ pub(super) fn apply(
     inputs: &[String],
     origin: DiagnosticSource,
 ) -> Result<(), AssemblyError> {
-    resolve(document, inputs).map_err(|message| {
+    resolve(document, inputs, true).map_err(|message| {
         AssemblyError::Diagnostics(vec![
             Diagnostic::new(
                 DiagnosticCode::UnresolvedDocumentReference,
@@ -105,7 +110,11 @@ pub(super) fn apply(
     })
 }
 
-pub(crate) fn restore(document: &mut Document, inputs: &[String]) -> Result<(), String> {
+pub(crate) fn restore(
+    document: &mut Document,
+    inputs: &[String],
+    extended: bool,
+) -> Result<(), String> {
     if inputs.is_empty() && declared_files(document)?.is_empty() {
         // Older QMD snapshots retained citation syntax as unsupported inlines.
         visit(&mut document.blocks, &mut |inline| {
@@ -119,10 +128,10 @@ pub(crate) fn restore(document: &mut Document, inputs: &[String]) -> Result<(), 
         });
         return Ok(());
     }
-    resolve(document, inputs)
+    resolve(document, inputs, extended)
 }
 
-fn resolve(document: &mut Document, inputs: &[String]) -> Result<(), String> {
+fn resolve(document: &mut Document, inputs: &[String], extended: bool) -> Result<(), String> {
     if declared_files(document)?.len() != inputs.len() {
         return Err("Missing citation inputs.".into());
     }
@@ -162,43 +171,33 @@ fn resolve(document: &mut Document, inputs: &[String]) -> Result<(), String> {
             specs.push((raw.clone(), keys.clone(), *span));
         }
     });
-    if specs.is_empty() {
+    let uncited = if extended {
+        uncited_entries(
+            document,
+            &library,
+            specs.iter().flat_map(|(_, keys, _)| keys),
+        )?
+    } else {
+        Vec::new()
+    };
+    if specs.is_empty() && uncited.is_empty() {
         return Ok(());
     }
-    let locator_regex =
-        regex::Regex::new(r",\s*(?:pp?\.|pages?)\s*([\d–—-]+)").expect("locator pattern");
-    let locators: Vec<Vec<Option<String>>> = specs
-        .iter()
-        .map(|(raw, keys, _)| {
-            keys.iter()
-                .map(|key| {
-                    let after = raw
-                        .split_once(&format!("@{key}"))
-                        .map(|(_, s)| s.split(';').next().unwrap_or(s));
-                    after
-                        .and_then(|s| locator_regex.captures(s))
-                        .and_then(|c| c.get(1))
-                        .map(|s| s.as_str().to_owned())
-                })
-                .collect()
-        })
-        .collect();
     let mut driver = BibliographyDriver::new();
     for (i, (raw, keys, _)) in specs.iter().enumerate() {
+        let parts = citation_parts(raw, keys, extended);
         let mut items = Vec::new();
-        for (j, key) in keys.iter().enumerate() {
+        for (key, (locator, suppress_author)) in keys.iter().zip(parts) {
             let entry = library
                 .get(key)
                 .ok_or_else(|| format!("Unknown bibliography key: {key}"))?;
             let mut item = CitationItem::with_entry(entry);
-            if raw.contains(&format!("-@{key}")) {
+            if suppress_author {
                 item.purpose = Some(CitePurpose::Year);
             } else if !raw.starts_with('[') {
                 item.purpose = Some(CitePurpose::Prose);
             }
-            item.locator = locators[i][j]
-                .as_ref()
-                .map(|s| SpecificLocator(Locator::Page, LocatorPayload::Str(s)));
+            item.locator = locator;
             items.push(item);
         }
         driver.citation(CitationRequest::new(
@@ -208,6 +207,9 @@ fn resolve(document: &mut Document, inputs: &[String]) -> Result<(), String> {
             &locales,
             Some(i + 1),
         ));
+    }
+    if !uncited.is_empty() {
+        driver.citation(CitationRequest::new(uncited, &style, None, &locales, None));
     }
     let result = driver.finish(BibliographyRequest {
         style: &style,
@@ -286,42 +288,6 @@ fn resolve(document: &mut Document, inputs: &[String]) -> Result<(), String> {
     if let Some(bibliography) = result.bibliography
         && !bibliography.items.is_empty()
     {
-        let heading = document.blocks.iter().position(|b| matches!(b, Block::Heading { inlines, .. } if inline_text(inlines).eq_ignore_ascii_case("references")));
-        let heading = heading.unwrap_or_else(|| {
-            document.blocks.push(Block::Heading {
-                level: 2,
-                attributes: Attributes {
-                    identifier: Some(SpannedString {
-                        value: "references".into(),
-                        span: document.span,
-                    }),
-                    ..Attributes::default()
-                },
-                inlines: vec![Inline::Text {
-                    value: "References".into(),
-                    span: document.span,
-                }],
-                span: document.span,
-            });
-            document.blocks.len() - 1
-        });
-        let insertion = document
-            .blocks
-            .iter()
-            .enumerate()
-            .skip(heading + 1)
-            .find(|(_, block)| {
-                matches!(
-                    block,
-                    Block::Heading { .. }
-                        | Block::Container {
-                            kind: DocumentContainerKind::Footnotes,
-                            ..
-                        }
-                )
-            })
-            .map(|(i, _)| i)
-            .unwrap_or(document.blocks.len());
         let mut entries = Vec::new();
         for entry in bibliography.items {
             let mut content = entry.content;
@@ -338,9 +304,222 @@ fn resolve(document: &mut Document, inputs: &[String]) -> Result<(), String> {
                 span: document.span,
             });
         }
-        document.blocks.splice(insertion..insertion, entries);
+        if let Some(slot) = bibliography_slot(&mut document.blocks) {
+            slot.extend(entries);
+        } else {
+            let insertion = reference_section(document);
+            document.blocks.splice(insertion..insertion, entries);
+        }
     }
     Ok(())
+}
+
+fn uncited_entries<'a, 'b>(
+    document: &Document,
+    library: &'a Library,
+    cited_keys: impl Iterator<Item = &'b String>,
+) -> Result<Vec<CitationItem<'a, hayagriva::Entry>>, String> {
+    let Some(value) = metadata(document, "nocite") else {
+        return Ok(Vec::new());
+    };
+    let mut keys = Vec::new();
+    match value {
+        MetadataValue::Sequence { items, .. } => {
+            for item in items {
+                nocite_keys(item, &mut keys)?;
+            }
+        }
+        value => nocite_keys(value, &mut keys)?,
+    }
+
+    let mut seen: HashSet<_> = cited_keys.map(String::as_str).collect();
+    let mut entries = Vec::new();
+    for key in keys {
+        if key == "*" {
+            entries.extend(library.iter().filter(|entry| seen.insert(entry.key())));
+        } else {
+            let entry = library
+                .get(key)
+                .ok_or_else(|| format!("Unknown bibliography key in nocite: {key}"))?;
+            if seen.insert(entry.key()) {
+                entries.push(entry);
+            }
+        }
+    }
+    Ok(entries
+        .into_iter()
+        .map(|entry| {
+            let mut item = CitationItem::with_entry(entry);
+            item.hidden = true;
+            item
+        })
+        .collect())
+}
+
+fn nocite_keys<'a>(value: &'a MetadataValue, keys: &mut Vec<&'a str>) -> Result<(), String> {
+    static KEY: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"^@(?:\{([^}\r\n]+)\}|([\w:.#$%&+?<>~/\-]+|\*))")
+            .expect("nocite key pattern")
+    });
+    let invalid = || "nocite must contain citation keys such as @study or the wildcard @*.".into();
+    let MetadataValue::Scalar { raw, value, .. } = value else {
+        return Err(invalid());
+    };
+    // The metadata parser keeps block-scalar headers. Line breaks act as
+    // separators here, so folding and chomping do not affect the keys.
+    let text = if raw.starts_with(['|', '>']) {
+        value.split_once('\n').map_or("", |(_, body)| body)
+    } else {
+        value
+    }
+    .trim();
+    let mut rest = text
+        .strip_prefix('[')
+        .and_then(|text| text.strip_suffix(']'))
+        .unwrap_or(text)
+        .trim();
+    while !rest.is_empty() {
+        let captures = KEY.captures(rest).ok_or_else(invalid)?;
+        keys.push(
+            captures
+                .get(1)
+                .or_else(|| captures.get(2))
+                .unwrap()
+                .as_str(),
+        );
+        rest = &rest[captures.get(0).unwrap().end()..];
+        if rest.starts_with(|c: char| !c.is_whitespace() && c != ',' && c != ';') {
+            return Err(invalid());
+        }
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == ',' || c == ';');
+    }
+    Ok(())
+}
+
+fn citation_parts<'a>(
+    raw: &'a str,
+    keys: &[String],
+    extended: bool,
+) -> Vec<(Option<SpecificLocator<'a>>, bool)> {
+    use panache_parser::syntax::{AstNode, Citation};
+
+    static PAGE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r",\s*(?:pp?\.|pages?)\s*([\d–—-]+)").expect("page locator pattern")
+    });
+    static LOCATOR: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"(?ix)^\s*(?:,|\[)\s*\{?\s*",
+            r"(p\.|pp\.|pages?|ch\.|chs\.|chap\.|chaps\.|chapters?|sec\.|secs\.|sects?\.|sections?|§{1,2})\s*",
+            r"((?:\d+(?:\.\d+)*[a-z]?|[ivxlcdm]+)(?:\s*[-–—]\s*(?:\d+(?:\.\d+)*[a-z]?|[ivxlcdm]+))*)",
+            r"(?:\b|$)",
+        ))
+        .expect("citation locator pattern")
+    });
+    if extended {
+        let tree = panache_parser::parse(
+            raw,
+            Some(panache_parser::ParserOptions::for_flavor(
+                panache_parser::Flavor::Quarto,
+            )),
+        );
+        if let Some(citation) = tree.descendants().find_map(Citation::cast)
+            && citation.key_texts() == keys
+        {
+            return citation
+                .keys()
+                .into_iter()
+                .map(|key| {
+                    let range = key.marked_range();
+                    let tail = &raw[usize::from(range.end())..];
+                    let locator = LOCATOR.captures(tail).map(|capture| {
+                        let label = capture[1].to_ascii_lowercase();
+                        let kind = if label.starts_with("ch") {
+                            Locator::Chapter
+                        } else if label.starts_with("sec") || label.starts_with('§') {
+                            Locator::Section
+                        } else {
+                            Locator::Page
+                        };
+                        SpecificLocator(kind, LocatorPayload::Str(capture.get(2).unwrap().as_str()))
+                    });
+                    (locator, raw[usize::from(range.start())..].starts_with("-@"))
+                })
+                .collect();
+        }
+    }
+    keys.iter()
+        .map(|key| {
+            let locator = raw
+                .split_once(&format!("@{key}"))
+                .map(|(_, tail)| tail.split(';').next().unwrap_or(tail))
+                .and_then(|tail| PAGE.captures(tail))
+                .and_then(|capture| capture.get(1))
+                .map(|value| SpecificLocator(Locator::Page, LocatorPayload::Str(value.as_str())));
+            (locator, raw.contains(&format!("-@{key}")))
+        })
+        .collect()
+}
+
+fn bibliography_slot(blocks: &mut [Block]) -> Option<&mut Vec<Block>> {
+    blocks.iter_mut().find_map(|block| match block {
+        Block::Container {
+            kind: DocumentContainerKind::Bibliography,
+            blocks,
+            ..
+        } => Some(blocks),
+        Block::Container { blocks, .. }
+        | Block::Component { blocks, .. }
+        | Block::Tabset { blocks, .. }
+        | Block::BlockQuote { blocks, .. }
+        | Block::Callout { blocks, .. } => bibliography_slot(blocks),
+        Block::List { items, .. } => items
+            .iter_mut()
+            .find_map(|item| bibliography_slot(&mut item.blocks)),
+        Block::Table { rows, .. } => rows
+            .iter_mut()
+            .flat_map(|row| &mut row.cells)
+            .find_map(|cell| bibliography_slot(&mut cell.blocks)),
+        _ => None,
+    })
+}
+
+fn reference_section(document: &mut Document) -> usize {
+    let heading = document.blocks.iter().position(|b| matches!(b, Block::Heading { inlines, .. } if inline_text(inlines).eq_ignore_ascii_case("references")));
+    let heading = heading.unwrap_or_else(|| {
+        document.blocks.push(Block::Heading {
+            level: 2,
+            attributes: Attributes {
+                identifier: Some(SpannedString {
+                    value: "references".into(),
+                    span: document.span,
+                }),
+                ..Attributes::default()
+            },
+            inlines: vec![Inline::Text {
+                value: "References".into(),
+                span: document.span,
+            }],
+            span: document.span,
+        });
+        document.blocks.len() - 1
+    });
+    document
+        .blocks
+        .iter()
+        .enumerate()
+        .skip(heading + 1)
+        .find(|(_, block)| {
+            matches!(
+                block,
+                Block::Heading { .. }
+                    | Block::Container {
+                        kind: DocumentContainerKind::Footnotes,
+                        ..
+                    }
+            )
+        })
+        .map(|(i, _)| i)
+        .unwrap_or(document.blocks.len())
 }
 
 fn reference_id(key: &str) -> String {
