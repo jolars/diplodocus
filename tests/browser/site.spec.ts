@@ -971,6 +971,12 @@ test("navbar and sidebars share outer margins", async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 });
     const brand = (await page.locator("header > .brand").boundingBox())!;
     const search = (await page.locator(".header-actions").boundingBox())!;
+    const searchIcon = (await page.locator(".site-search svg").boundingBox())!;
+    const themeTrack = (await page.locator(".header-actions > .theme-control .theme-toggle-track").boundingBox())!;
+    const repositoryIcon = (await page.locator(".header-actions > .repository-link svg").boundingBox())!;
+    const gapBeforeToggle = themeTrack.x - searchIcon.x - searchIcon.width;
+    const gapAfterToggle = repositoryIcon.x - themeTrack.x - themeTrack.width;
+    expect(gapBeforeToggle).toBeCloseTo(gapAfterToggle);
     const sidebar = (await page.locator(".layout > nav .nav-group h2").first().boundingBox())!;
     const contentWidth = await page.evaluate(() => document.body.clientWidth);
     expect(brand.x).toBeCloseTo(contentWidth - search.x - search.width, 0);

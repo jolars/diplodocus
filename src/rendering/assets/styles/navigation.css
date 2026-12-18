@@ -242,7 +242,7 @@ nav [aria-current=page] {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 1rem;
+  gap: .5rem;
   min-width: 0;
 }
 
@@ -332,6 +332,12 @@ nav [aria-current=page] {
 
 .repository-link:hover {
   color: var(--link);
+}
+
+.header-actions > .repository-link[aria-label] {
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
 }
 
 .repository-menu {
