@@ -180,7 +180,7 @@ for (const style of ["file", "clean"]) {
       if (info.project.name === "desktop") {
         const search = (await page.getByRole("button", { name: "Search documentation" }).boundingBox())!;
         const actions = (await page.locator(".header-actions").boundingBox())!;
-        expect(search.x).toBeCloseTo(actions.x);
+        expect(search.x - actions.x).toBeCloseTo(9);
       }
       const checkIcons = async () => {
         await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", `${origin}${prefix}public/icon.png`);

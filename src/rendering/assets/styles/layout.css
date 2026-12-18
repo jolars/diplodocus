@@ -18,7 +18,7 @@ header {
   background: var(--background);
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
-  gap: 2.5rem;
+  gap: .5rem;
   align-items: center;
 }
 
