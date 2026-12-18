@@ -15,7 +15,12 @@
 }
 
 .site-search {
-  width: clamp(6rem, 14vw, 13rem);
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
 }
 
 .site-ask-ai {
@@ -153,7 +158,7 @@ html:has(.search-dialog[open]) {
 }
 
 @media (max-width: 760px) {
-  :is(.site-search, .site-ask-ai):where(:not([hidden])) {
+  .site-ask-ai:where(:not([hidden])) {
     justify-content: center;
     width: 44px;
     min-height: 44px;
@@ -161,7 +166,7 @@ html:has(.search-dialog[open]) {
     background: transparent;
   }
 
-  :is(.site-search, .site-ask-ai) span {
+  .site-ask-ai span {
     display: none;
   }
 }

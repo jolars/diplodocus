@@ -3193,12 +3193,11 @@ const STYLE: &str = concat!(
 );
 const NAV_SCRIPT: &str = include_str!("navigation.js");
 const THEME_SCRIPT: &str = include_str!("theme.js");
-const SEARCH_TRIGGER: &str = r#"<button type="button" class="site-search" aria-label="Search documentation" aria-haspopup="dialog">
+const SEARCH_TRIGGER: &str = r#"<button type="button" class="site-search" aria-label="Search documentation" title="Search documentation" aria-haspopup="dialog">
   <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
     <circle cx="10.5" cy="10.5" r="6.5"></circle>
     <path d="m16 16 4 4"></path>
   </svg>
-  <span>Search</span>
 </button>"#;
 const SEARCH_DIALOG: &str = r#"<dialog class="search-dialog" aria-label="Search documentation">
   <form role="search">

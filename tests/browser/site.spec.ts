@@ -1218,7 +1218,7 @@ test("phone menu contains sections and repository links and dismisses", async ({
 });
 
 test("phone search opens a horizontally centered dialog", async ({ page }, info) => {
-  test.skip(info.project.name !== "mobile", "The compact search control is shown on phones.");
+  test.skip(info.project.name !== "mobile", "This test exercises touch interactions.");
   await page.goto("/");
   const search = page.getByRole("searchbox");
   const trigger = page.getByRole("button", { name: "Search documentation" });
@@ -1330,6 +1330,10 @@ test("search retries a failed index request and caches the successful response",
 
 test("search finds all four APIs and follows a result", async ({ page }) => {
   await page.goto("/");
+  const trigger = page.getByRole("button", { name: "Search documentation" });
+  await expect(trigger).toHaveCSS("width", "44px");
+  await expect(trigger).toHaveCSS("height", "44px");
+  await expect(trigger).toHaveText("");
   await searchFor(page, "mean_squared_error");
   const results = page.locator("#search-results");
   const python = results.getByRole("link", { name: "tinystats.mean_squared_error", exact: true });
