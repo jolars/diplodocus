@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.24.0](https://github.com/jolars/diplodocus/compare/v0.23.1...v0.24.0) (2026-12-19)
+
+### Features
+
+- separate header navigation from utility controls ([`49821df`](https://github.com/jolars/diplodocus/commit/49821dfa2e577ab58f3a2afb01b349a359014fef))
+- simplify the search button to an icon ([`57bce77`](https://github.com/jolars/diplodocus/commit/57bce7794bbed9db692eb7fdbf45a89ca8b368dc))
+- support Quarto guide title blocks and navigation ([`1568b77`](https://github.com/jolars/diplodocus/commit/1568b7777b3d1257b2afd22b81599d8015fc2b35))
+- extend Quarto citation support ([`75cd5f9`](https://github.com/jolars/diplodocus/commit/75cd5f9f646916c398e6a6ecb1e27b8dc5aebc94))
+- support Quarto grid and list tables ([`929dffb`](https://github.com/jolars/diplodocus/commit/929dffb1f7be292405da621877d254a4a20890a7))
+- support footnotes in Quarto guides ([`c383289`](https://github.com/jolars/diplodocus/commit/c38328938f655dcbfa549357d2adecd7b1bf47f8))
+- support Quarto figure panels and lightboxes ([`d5a1362`](https://github.com/jolars/diplodocus/commit/d5a13629f6bb367bbbdf689b7b738428d3f20b30))
+- resolve numbered Quarto guide cross-references ([`439c9aa`](https://github.com/jolars/diplodocus/commit/439c9aa7f4d93bdcaf06ad2add2090edb8d08c56))
+- support Pandoc citations in Quarto guides ([`d4f6cf3`](https://github.com/jolars/diplodocus/commit/d4f6cf3f1388aa9936378a12a5ef69bec5fbcca5))
+
+### Bug Fixes
+
+- **deps:** update rust crate notify to v9.0.1 (#84) ([`b61815d`](https://github.com/jolars/diplodocus/commit/b61815d732b39aba7e77897a2dd19332b69c828b))
+- **deps:** update rust crate fatou-parser to v1.0.1 (#83) ([`6b194ab`](https://github.com/jolars/diplodocus/commit/6b194ab7c591bd00d1237ba3f3b7d11631948019))
+- balance spacing between header controls ([`e039f55`](https://github.com/jolars/diplodocus/commit/e039f553ec53aaf0558e65137a1fa375f3e6b6ff))
+- **deps:** update ruff python crates to v0.0.25 (#82) ([`35fb1a1`](https://github.com/jolars/diplodocus/commit/35fb1a1d08722c8f3c9e73b2aa8d2c54199f8737))
+
 ## [0.23.1](https://github.com/jolars/diplodocus/compare/v0.23.0...v0.23.1) (2026-12-17)
 
 ### Bug Fixes
