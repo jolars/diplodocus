@@ -317,6 +317,7 @@ fn project_qmd(
         let mut blocks = Vec::new();
         if prepared.options.execution.shows_source() {
             blocks.push(Block::CodeBlock {
+                presentation: None,
                 language: cell.language.clone(),
                 source: cell.source.clone(),
                 source_segments: cell.source_segments.clone(),

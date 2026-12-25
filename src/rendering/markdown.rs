@@ -1032,8 +1032,15 @@ impl Markdown<'_, '_> {
                 }
                 Block::ThematicBreak { .. } => output.push_str("---\n\n"),
                 Block::CodeBlock {
-                    source, language, ..
-                } => output.push_str(&fence(source, language.as_deref().unwrap_or(""))),
+                    source,
+                    language,
+                    presentation,
+                    ..
+                } => output.push_str(&named_fence(
+                    source,
+                    language.as_deref().unwrap_or(""),
+                    presentation.as_deref().and_then(|p| p.filename.as_deref()),
+                )),
                 Block::CodeCell(cell) => output.push_str(&self.cell(cell)?),
                 Block::Table {
                     caption,
@@ -1160,7 +1167,11 @@ impl Markdown<'_, '_> {
                 Some(&prepared.options),
             )
         } else {
-            return Ok(fence(&cell.source, cell.language.as_deref().unwrap_or("")));
+            return Ok(named_fence(
+                &cell.source,
+                cell.language.as_deref().unwrap_or(""),
+                cell.presentation().filename.as_deref(),
+            ));
         };
         let mut output = String::new();
         let label = options
@@ -1175,9 +1186,10 @@ impl Markdown<'_, '_> {
             writeln!(output, "**{}**\n", escape(&number)).unwrap();
         }
         if let Some(source) = view.source {
-            output.push_str(&fence(
+            output.push_str(&named_fence(
                 &source.iter().map(|s| s.text.as_str()).collect::<String>(),
                 cell.language.as_deref().unwrap_or(""),
+                cell.presentation().filename.as_deref(),
             ));
         }
         for record in view.outputs {
@@ -1308,6 +1320,14 @@ fn code(value: &str) -> String {
     };
     format!("{ticks}{pad}{value}{pad}{ticks}")
 }
+fn named_fence(source: &str, language: &str, filename: Option<&str>) -> String {
+    let block = fence(source, language);
+    match filename {
+        Some(name) => format!("**{}**\n\n{block}", escape(name)),
+        None => block,
+    }
+}
+
 fn fence(source: &str, language: &str) -> String {
     let ticks = "`".repeat(
         (source

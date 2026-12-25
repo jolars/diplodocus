@@ -45,3 +45,8 @@ Compare the metrics together.
 
 Use the same units for all predictions.
 :::
+
+```{.python filename="metrics.py" code-line-numbers="true" code-highlight-lines="2"}
+difference = actual - predicted
+error = abs(difference)
+```

@@ -398,6 +398,7 @@ impl Context<'_> {
             offset += line.len();
         }
         Block::CodeBlock {
+            presentation: None,
             language: Some("python".into()),
             source: segments.iter().map(|s| s.text.as_str()).collect(),
             source_segments: segments,

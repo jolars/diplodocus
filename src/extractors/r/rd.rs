@@ -473,6 +473,7 @@ impl Context<'_> {
                         line_has_content = false;
                         if let Some(code) = plain(tagged.children()) {
                             result.push(Block::CodeBlock {
+                                presentation: None,
                                 language: None,
                                 source: code,
                                 source_segments: vec![],
@@ -1619,6 +1620,7 @@ fn heading(title: &str, span: SourceSpan) -> Block {
 
 fn code_block(source: String, span: SourceSpan) -> Block {
     Block::CodeBlock {
+        presentation: None,
         language: Some("r".into()),
         source,
         source_segments: vec![],

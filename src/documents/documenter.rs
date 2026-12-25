@@ -135,6 +135,7 @@ pub(crate) fn rendered(example: &Example, outcome: &DocumenterExampleOutcome) ->
     let mut blocks = Vec::new();
     if !example.visible.is_empty() {
         blocks.push(Block::CodeBlock {
+            presentation: None,
             language: Some("julia".into()),
             source: example
                 .visible
@@ -169,6 +170,7 @@ pub(crate) fn rendered(example: &Example, outcome: &DocumenterExampleOutcome) ->
 pub(crate) fn rendered_output(output: &DocumenterOutput, span: SourceSpan) -> Block {
     match output {
         DocumenterOutput::Text { text } => Block::CodeBlock {
+            presentation: None,
             language: None,
             source: text.clone(),
             source_segments: Vec::new(),

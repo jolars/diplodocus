@@ -217,6 +217,7 @@ impl Converter<'_> {
                     .filter(|name| !name.is_empty())
                     .unwrap_or("cpp");
                 vec![Block::CodeBlock {
+                    presentation: None,
                     language: Some(language.into()),
                     source,
                     source_segments: vec![],
@@ -224,6 +225,7 @@ impl Converter<'_> {
                 }]
             }
             "verbatim" => vec![Block::CodeBlock {
+                presentation: None,
                 language: None,
                 source: text(xml),
                 source_segments: vec![],

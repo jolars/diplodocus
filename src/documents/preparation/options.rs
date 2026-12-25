@@ -31,6 +31,15 @@ pub(super) fn document_defaults(
             "layout" | "bibliography" | "csl" | "nocite" | "tbl-colwidths" | "subtitle"
             | "description" | "author" | "date" | "toc" | "toc-depth" | "number-sections"
             | "number-depth" => {}
+            "code-line-numbers" => {
+                if Value::Yaml(&entry.value, source).boolean().is_none() {
+                    diagnostics.push(error(
+                        DiagnosticCode::InvalidQmdMetadata,
+                        "Code line numbers must be true or false.",
+                        entry.span,
+                    ));
+                }
+            }
             "callout-appearance" => {
                 if !matches!(
                     Value::Yaml(&entry.value, source).string().as_deref(),
@@ -239,7 +248,16 @@ fn supported(key: &str) -> bool {
     inheritable(key)
         || matches!(
             key,
-            "package" | "label" | "fig-alt" | "fig-cap" | "fig-subcap"
+            "filename"
+                | "code-line-numbers"
+                | "code-highlight-lines"
+                | "highlight-lines"
+                | "start-from"
+                | "package"
+                | "label"
+                | "fig-alt"
+                | "fig-cap"
+                | "fig-subcap"
         )
 }
 
@@ -265,6 +283,8 @@ pub(super) fn valid_label(label: &str) -> bool {
 }
 
 enum ParsedOption {
+    // The renderer reads resolved declarations directly from the portable cell.
+    Presentation,
     Package(String),
     Eval(bool),
     Echo(bool),
@@ -283,6 +303,23 @@ fn parse_option(
     engine: Option<ExecutionEngine>,
 ) -> Option<ParsedOption> {
     Some(match key {
+        "filename" if value.string().is_some_and(|s| !s.trim().is_empty()) => {
+            ParsedOption::Presentation
+        }
+        "code-line-numbers" if value.boolean().is_some() => ParsedOption::Presentation,
+        "code-highlight-lines" | "highlight-lines" | "start-from" => {
+            let scalar = match value {
+                Value::Yaml(MetadataValue::Scalar { value, .. }, _) => value.as_str(),
+                Value::Inline(raw) => raw.trim_matches(['\'', '"']),
+                _ => return None,
+            };
+            if key == "start-from" {
+                scalar.parse::<usize>().ok()?;
+            } else {
+                crate::ir::CodePresentation::line_ranges(scalar)?;
+            }
+            ParsedOption::Presentation
+        }
         "package" => ParsedOption::Package(value.string().filter(|s| !s.trim().is_empty())?),
         "eval" => ParsedOption::Eval(value.boolean()?),
         "echo" => ParsedOption::Echo(value.boolean()?),
@@ -308,6 +345,7 @@ fn parse_option(
 
 fn apply(options: &mut EffectiveCellOptions, value: ParsedOption, origin: OptionOrigin) {
     match value {
+        ParsedOption::Presentation => {}
         ParsedOption::Package(value) => options.package = Some(value),
         ParsedOption::Eval(value) => options.execution.eval = EffectiveOption { value, origin },
         ParsedOption::Echo(value) => options.execution.echo = EffectiveOption { value, origin },

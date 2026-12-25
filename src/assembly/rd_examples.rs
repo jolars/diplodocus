@@ -417,6 +417,7 @@ fn decode(
                 kind: DocumentContainerKind::GeneratedOutput,
                 identifier: None,
                 blocks: vec![Block::CodeBlock {
+                    presentation: None,
                     language: None,
                     source: value,
                     source_segments: vec![],

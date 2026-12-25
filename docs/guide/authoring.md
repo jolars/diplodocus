@@ -221,6 +221,26 @@ Add a language label such as `python` to a code fence for syntax highlighting.
 Use `text` for plain output. Run `diplodocus check` to see diagnostics for
 unsupported markup, including raw HTML and unrecognized directives.
 
+## Code blocks
+
+In a Quarto Markdown guide, use a dot before the language to display a
+file without running it. Number the lines with `code-line-numbers` and
+highlight individual lines or ranges with `code-highlight-lines`.
+
+````markdown
+```{.python filename="metrics.py" code-line-numbers="true" code-highlight-lines="2-3"}
+def error(actual, predicted):
+    difference = actual - predicted
+    return abs(difference)
+```
+````
+
+Set `code-line-numbers: true` in the page front matter to number all blocks.
+Use `startFrom="10"` on a display fence to start numbering at 10. Highlight
+ranges always count from the first line of the example, starting at 1.
+Executable cells accept `filename`, `code-line-numbers`, `start-from`, and
+`code-highlight-lines` in their `#|` options.
+
 ## Figures
 
 Put an image on its own line to display it as a figure. The text in brackets

@@ -1925,3 +1925,61 @@ fn standalone_navigation_supports_mapped_document_and_runtime_urls() {
         )));
     }
 }
+
+fn render_code_guide(source: &str) -> (String, String) {
+    let root = support::TestWorkspace::new();
+    root.write(
+        "diplodocus.yaml",
+        "project: {name: Code}\ncontent: [{path: docs, mount: guide, format: qmd}]\n",
+    );
+    root.write("docs/index.qmd", source);
+    let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+    let snapshot = Snapshot::from_sources(&sources, &resolve_workspace(&sources).unwrap()).unwrap();
+    let artifact = tempfile::tempdir().unwrap();
+    let database = artifact.path().join("code.sqlite");
+    snapshot.publish(&database).unwrap();
+    drop(sources);
+    drop(root);
+    let loaded = Snapshot::load(&database).unwrap();
+    let site = diplodocus::site::Site::new(&loaded).unwrap();
+    let rendered = diplodocus::rendering::render_site(&site).unwrap();
+    let file = |path: &str| String::from_utf8(rendered.files()[path].bytes.clone()).unwrap();
+    (file("guide/index.html"), file("guide/index.md"))
+}
+
+#[test]
+fn qmd_code_presentation_preserves_copyable_source() {
+    let (html, md) = render_code_guide(
+        r###"---
+code-line-numbers: true
+---
+# Code
+
+```{.python filename="a&b.py" startFrom="8" code-highlight-lines="1,3-4"}
+x = """a
+b
+c"""
+print(x)
+```
+
+```{python}
+#| filename: cell.py
+#| code-line-numbers: false
+#| code-highlight-lines: "2"
+a = 1
+print(a)
+```
+"###,
+    );
+    assert!(html.contains("class=\"code-filename\">a&amp;b.py"), "{md}");
+    assert!(html.contains("class=\"code-filename\">cell.py"));
+    assert_eq!(html.matches("data-line=\"").count(), 4);
+    assert!(html.contains("class=\"code-line highlighted\" data-line=\"8\""));
+    assert_eq!(html.matches("class=\"code-line highlighted\"").count(), 4);
+    assert!(html.contains("syntax-python"));
+    assert_eq!(
+        code_blocks(&html)[0].1,
+        "x = \"\"\"a\nb\nc\"\"\"\nprint(x)\n"
+    );
+    assert!(md.contains("**cell.py**"));
+}

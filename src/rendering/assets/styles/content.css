@@ -684,3 +684,34 @@ blockquote,
   max-height: calc(100dvh - 6rem);
   object-fit: contain;
 }
+
+.code-filename {
+  font: 600 .875rem var(--font-mono, monospace);
+  overflow-wrap: anywhere;
+  margin-block: 1rem -.5rem;
+}
+
+.code-lines > code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+
+.code-line {
+  display: block;
+}
+
+.code-line[data-line]::before {
+  content: attr(data-line);
+  display: inline-block;
+  min-width: 3ch;
+  margin-right: 1.5ch;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+}
+
+.code-line.highlighted {
+  background: color-mix(in srgb, var(--callout-border) 20%, transparent);
+  box-shadow: -3px 0 var(--callout-border);
+}

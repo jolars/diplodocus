@@ -24,6 +24,84 @@ impl Highlighter {
             .replacen("<pre ", "<pre data-signature ", 1)
     }
 
+    pub(super) fn presented(
+        &self,
+        source: &str,
+        language: Option<&str>,
+        settings: &crate::ir::CodePresentation,
+    ) -> String {
+        use std::fmt::Write;
+        use syntect::html::line_tokens_to_classed_spans;
+        use syntect::parsing::{ParseState, ScopeStack, ScopeStackOp};
+        let mut html = String::new();
+        if let Some(name) = &settings.filename {
+            write!(
+                html,
+                "<div class=\"code-filename\">{}</div>",
+                super::html::escape(name)
+            )
+            .unwrap();
+        }
+        let numbered = settings.line_numbers.unwrap_or(settings.start.is_some());
+        if !numbered && settings.highlight.is_empty() {
+            html.push_str(&self.render(source, language));
+            return html;
+        }
+        let mut parser = language
+            .and_then(|lang| SYNTAXES.find_syntax_by_token(lang))
+            .map(ParseState::new);
+        let mut stack = ScopeStack::new();
+        html.push_str("<pre class=\"syntax-code code-lines\" tabindex=\"0\"><code>");
+        for (index, line) in LinesWithEndings::from(source).enumerate() {
+            let number = index + 1;
+            let marked = settings
+                .highlight
+                .iter()
+                .any(|range| range.contains(&number));
+            let class = if marked {
+                "code-line highlighted"
+            } else {
+                "code-line"
+            };
+            write!(html, "<span class=\"{class}\"").unwrap();
+            if numbered {
+                write!(
+                    html,
+                    " data-line=\"{}\"",
+                    settings.start.unwrap_or(1).saturating_add(index)
+                )
+                .unwrap();
+            }
+            html.push('>');
+            let content = parser.as_mut().and_then(|state| {
+                let ops = state.parse_line(line, &SYNTAXES).ok()?;
+                // Reopen multiline syntax scopes inside each independent line wrapper.
+                let reopen: Vec<_> = stack
+                    .as_slice()
+                    .iter()
+                    .map(|scope| (0, ScopeStackOp::Push(*scope)))
+                    .collect();
+                let (mut spans, _) =
+                    line_tokens_to_classed_spans("", &reopen, CLASS_STYLE, &mut ScopeStack::new())
+                        .ok()?;
+                let (body, _) =
+                    line_tokens_to_classed_spans(line, &ops, CLASS_STYLE, &mut stack).ok()?;
+                spans.push_str(&body);
+                spans.push_str(&"</span>".repeat(stack.as_slice().len()));
+                Some(spans)
+            });
+            if let Some(content) = content {
+                html.push_str(&content);
+            } else {
+                parser = None;
+                html.push_str(&super::html::escape(line));
+            }
+            html.push_str("</span>");
+        }
+        html.push_str("</code></pre>");
+        html
+    }
+
     pub(super) fn render(&self, source: &str, language: Option<&str>) -> String {
         let syntax = language
             .and_then(|language| SYNTAXES.find_syntax_by_token(language.trim()))

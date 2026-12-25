@@ -876,8 +876,40 @@ impl AdapterContext<'_> {
         }
 
         let range = span(code.syntax().text_range());
+        let mut presentation = crate::ir::CodePresentation::default();
+        let mut language = code.language();
+        if self.format == AuthoredFormat::Qmd
+            && let Some(info) = code.info()
+        {
+            for token in info
+                .syntax()
+                .children_with_tokens()
+                .filter_map(|t| t.into_token())
+                .filter(|t| t.kind() == SyntaxKind::ATTR_CLASS)
+            {
+                let class = token.text().trim_start_matches('.');
+                if class == "numberLines" {
+                    presentation.line_numbers = Some(true);
+                } else if language.is_none() {
+                    language = Some(class.to_owned());
+                }
+            }
+            for node in info
+                .syntax()
+                .children()
+                .filter(|n| n.kind() == SyntaxKind::ATTR_KEY_VALUE)
+            {
+                let mut tokens = node.children_with_tokens().filter_map(|t| t.into_token());
+                if let Some(key) = tokens.find(|t| t.kind() == SyntaxKind::ATTR_KEY)
+                    && let Some(value) = tokens.find(|t| t.kind() == SyntaxKind::ATTR_VALUE)
+                {
+                    presentation.set(key.text(), value.text().trim_matches(['\'', '"']));
+                }
+            }
+        }
         let block = Block::CodeBlock {
-            language: code.language(),
+            presentation: (presentation != Default::default()).then(|| Box::new(presentation)),
+            language,
             source: code.code_source(),
             source_segments: source_segments(code.code_source_segments()),
             span: range,

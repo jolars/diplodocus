@@ -623,6 +623,7 @@ fn paragraph(text: &str) -> Block {
 
 fn code(text: &str, language: Option<&str>) -> Block {
     Block::CodeBlock {
+        presentation: None,
         language: language.map(str::to_owned),
         source: text.into(),
         source_segments: vec![],

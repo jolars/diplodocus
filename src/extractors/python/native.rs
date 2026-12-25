@@ -1064,6 +1064,7 @@ fn blocks(node: &DocNode, span: SourceSpan, warnings: &mut BTreeSet<String>) -> 
             }
         }
         "literal_block" | "doctest_block" => Block::CodeBlock {
+            presentation: None,
             language: Some(node.language.clone().unwrap_or_else(|| "python".into())),
             source: node.text.clone(),
             source_segments: vec![SourceSegment {

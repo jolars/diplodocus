@@ -162,6 +162,7 @@ pub(super) fn display_code(
         source_segments(code.code_source_segments())
     };
     Some(Block::CodeBlock {
+        presentation: None,
         language: code.language(),
         source: source_segments
             .iter()

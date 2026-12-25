@@ -341,6 +341,7 @@ impl Live<'_> {
                     },
                     Block::ThematicBreak { span } => FragmentBlock::ThematicBreak { span },
                     Block::CodeBlock {
+                        presentation: None,
                         language,
                         source,
                         source_segments,
@@ -407,6 +408,10 @@ impl Live<'_> {
                         span,
                     },
                     Block::ApiDocumentation { .. }
+                    | Block::CodeBlock {
+                        presentation: Some(_),
+                        ..
+                    }
                     | Block::Container { .. }
                     | Block::Table {
                         layout: Some(_), ..
@@ -616,6 +621,7 @@ impl Check<'_> {
                         return Err(RestoreRejection::Structure);
                     }
                     Block::CodeBlock {
+                        presentation: None,
                         language: language.clone(),
                         source: source.clone(),
                         source_segments: source_segments.clone(),

@@ -227,6 +227,9 @@ pub enum Block {
     },
     /// Non-executable fenced code.
     CodeBlock {
+        /// Optional display settings for an authored fence.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        presentation: Option<Box<CodePresentation>>,
         /// Optional language identifier.
         language: Option<String>,
         /// Code with container prefixes removed.
@@ -433,7 +436,61 @@ pub struct CodeCell {
     pub span: SourceSpan,
 }
 
+/// Display options for code, independent of execution.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CodePresentation {
+    /// Filename shown above the source.
+    pub filename: Option<String>,
+    /// Override page-wide line numbering.
+    pub line_numbers: Option<bool>,
+    /// First displayed line number.
+    pub start: Option<usize>,
+    /// One-based source lines or inclusive ranges to emphasize.
+    pub highlight: Vec<std::ops::RangeInclusive<usize>>,
+}
+
+impl CodePresentation {
+    pub(crate) fn line_ranges(value: &str) -> Option<Vec<std::ops::RangeInclusive<usize>>> {
+        value
+            .split(',')
+            .map(|part| {
+                let (first, last) = part.split_once('-').unwrap_or((part, part));
+                let first = first.trim().parse().ok()?;
+                let last = last.trim().parse().ok()?;
+                (first > 0 && first <= last).then_some(first..=last)
+            })
+            .collect()
+    }
+
+    pub(crate) fn set(&mut self, key: &str, value: &str) {
+        match key {
+            "filename" => self.filename = Some(value.to_owned()),
+            "code-line-numbers" => self.line_numbers = value.parse().ok(),
+            "startFrom" | "start-from" => self.start = value.parse().ok(),
+            "code-highlight-lines" | "highlight-lines" => {
+                self.highlight = Self::line_ranges(value).unwrap_or_default()
+            }
+            _ => {}
+        }
+    }
+}
+
 impl CodeCell {
+    pub(crate) fn presentation(&self) -> CodePresentation {
+        let mut settings = CodePresentation::default();
+        for option in &self.resolved_options {
+            if let CellOptionResolution::Resolved { declaration } = option.resolution
+                && let Some(value) = self
+                    .options
+                    .get(declaration)
+                    .and_then(|d| d.cooked_value.as_deref())
+            {
+                settings.set(&option.key, value);
+            }
+        }
+        settings
+    }
+
     pub(crate) fn label(&self) -> Option<&String> {
         self.resolved_options.iter().find_map(|option| {
             if option.key == "label"

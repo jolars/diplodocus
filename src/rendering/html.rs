@@ -2868,6 +2868,7 @@ impl Renderer<'_, '_> {
                 }
                 Block::ThematicBreak { .. } => html.push_str("<hr>"),
                 Block::CodeBlock {
+                    presentation,
                     source,
                     language,
                     span,
@@ -2909,7 +2910,11 @@ impl Renderer<'_, '_> {
                     html.push_str(&if rd_usage {
                         self.highlighter.render_signature(source, language)
                     } else {
-                        self.highlighter.render(source, language)
+                        self.present_code(
+                            source,
+                            language,
+                            presentation.as_deref().cloned().unwrap_or_default(),
+                        )
                     });
                 }
                 Block::CodeCell(cell) => html.push_str(&self.code_cell(cell)?),
@@ -3031,6 +3036,23 @@ impl Renderer<'_, '_> {
             .map_or_else(String::new, |label| format!("{}: ", escape(&label)))
     }
 
+    fn present_code(
+        &self,
+        source: &str,
+        language: Option<&str>,
+        mut settings: crate::ir::CodePresentation,
+    ) -> String {
+        if settings.line_numbers.is_none()
+            && settings.start.is_none()
+            && let Some(document) = self.page.document
+            && let Some(MetadataValue::Scalar { value, .. }) =
+                crate::assembly::citations::metadata(&document.document, "code-line-numbers")
+        {
+            settings.line_numbers = value.parse().ok();
+        }
+        self.highlighter.presented(source, language, &settings)
+    }
+
     fn code_cell(&mut self, cell: &CodeCell) -> Result<String, SiteError> {
         let ordinal = self.cell;
         self.cell += 1;
@@ -3052,11 +3074,11 @@ impl Renderer<'_, '_> {
                 Some(&prepared.options),
             )
         } else {
-            html.push_str(
-                &self
-                    .highlighter
-                    .render(&cell.source, cell.language.as_deref()),
-            );
+            html.push_str(&self.present_code(
+                &cell.source,
+                cell.language.as_deref(),
+                cell.presentation(),
+            ));
             return Ok(html);
         };
         let label = options
@@ -3082,9 +3104,10 @@ impl Renderer<'_, '_> {
             .unwrap();
         }
         if let Some(source) = view.source {
-            html.push_str(&self.highlighter.render(
+            html.push_str(&self.present_code(
                 &source.iter().map(|s| s.text.as_str()).collect::<String>(),
                 cell.language.as_deref(),
+                cell.presentation(),
             ));
         }
         let mut figure = 0;

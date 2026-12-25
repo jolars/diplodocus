@@ -325,6 +325,7 @@ impl Context<'_> {
                 let content = node.content();
                 let segments = code_segments(node.syntax(), &content);
                 Block::CodeBlock {
+                    presentation: None,
                     language,
                     source: content,
                     source_segments: segments,
@@ -335,6 +336,7 @@ impl Context<'_> {
                 let source = node.content();
                 let source_segments = code_segments(node.syntax(), &source);
                 Block::CodeBlock {
+                    presentation: None,
                     language: Some("julia".into()),
                     source,
                     source_segments,

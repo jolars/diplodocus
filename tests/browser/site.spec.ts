@@ -2392,3 +2392,13 @@ test("C++ overload families retain documentation and member anchors", async ({ p
   const response = await page.request.get(markdownUrl!);
   expect(await response.text()).toContain("Builder & setWhitePoint(int point)");
 });
+
+test("QMD code lines preserve copyable source", async ({ page }, info) => {
+  await page.goto("/console-output/guide-front-matter.html");
+  await expect(page.locator(".code-filename")).toHaveText("metrics.py");
+  const code = page.locator("pre.code-lines > code");
+  await expect(code.locator(".highlighted")).toHaveAttribute("data-line", "2");
+  expect(await code.textContent()).toBe("difference = actual - predicted\nerror = abs(difference)\n");
+  await fitsViewport(page);
+  await capture(page, info, "qmd-code");
+});
