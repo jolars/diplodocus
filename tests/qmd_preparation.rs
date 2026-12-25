@@ -281,6 +281,8 @@ fn metadata_policy_rejects_unknown_keys_and_bad_types() {
         "date: []",
         "toc: \"false\"",
         "toc-depth: 0",
+        "callout-icon: yes",
+        "callout-appearance: unknown",
         "number-sections: yes",
         "number-depth: 7",
         "execute: {eval: \"true\"}",

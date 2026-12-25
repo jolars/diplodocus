@@ -39,3 +39,9 @@ Different metrics weigh errors differently.
 # Results {#sec-results}
 
 Compare the metrics together.
+
+::: {.callout-tip collapse="true"}
+## Compare like with like
+
+Use the same units for all predictions.
+:::

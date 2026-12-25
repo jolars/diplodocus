@@ -423,6 +423,12 @@ test("QMD guide front matter renders the title block and controls section naviga
     "href", new URL("#sec-inputs", page.url()).href,
   );
   await fitsViewport(page);
+  const title = page.locator("summary.callout-title");
+  await expect(title).toHaveText(/Compare like with like/);
+  const advice = page.getByText("Use the same units for all predictions.");
+  await expect(advice).toBeHidden();
+  await title.click();
+  await expect(advice).toBeVisible();
   await capture(page, info, "qmd-guide-front-matter");
   const toc = page.getByRole("navigation", { name: "On this page" });
   if (info.project.name === "mobile") await toc.getByText("On this page", { exact: true }).click();

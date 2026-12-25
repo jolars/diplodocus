@@ -92,9 +92,8 @@ The gaps below concern writing and rendering guides for the web.
   [Quarto tables](https://quarto.org/docs/authoring/tables.html)
 - [x] Render QMD footnotes with stable anchors and backlinks. [Quarto Markdown
   basics](https://quarto.org/docs/authoring/markdown-basics.html)
-- [ ] Honor callout titles, including a leading heading, and support `collapse`,
-  `appearance`, and `icon`. QMD callouts currently render with a fixed title
-  based on the callout type. [Quarto
+- [x] Honor callout titles, including a leading heading, and support `collapse`,
+  `appearance`, and `icon`. [Quarto
   callouts](https://quarto.org/docs/authoring/callouts.html)
 - [x] Extend citation support with `nocite`, explicit bibliography placement via
   `#refs`, and locators for chapters and sections. [Quarto

@@ -31,6 +31,27 @@ pub(super) fn document_defaults(
             "layout" | "bibliography" | "csl" | "nocite" | "tbl-colwidths" | "subtitle"
             | "description" | "author" | "date" | "toc" | "toc-depth" | "number-sections"
             | "number-depth" => {}
+            "callout-appearance" => {
+                if !matches!(
+                    Value::Yaml(&entry.value, source).string().as_deref(),
+                    Some("default" | "simple" | "minimal")
+                ) {
+                    diagnostics.push(error(
+                        DiagnosticCode::InvalidQmdMetadata,
+                        "Callout appearance must be default, simple, or minimal.",
+                        entry.span,
+                    ));
+                }
+            }
+            "callout-icon" => {
+                if Value::Yaml(&entry.value, source).boolean().is_none() {
+                    diagnostics.push(error(
+                        DiagnosticCode::InvalidQmdMetadata,
+                        "Callout icon must be true or false.",
+                        entry.span,
+                    ));
+                }
+            }
             "lightbox" => {
                 let value = Value::Yaml(&entry.value, source);
                 if value.boolean().is_none() && value.string().as_deref() != Some("auto") {

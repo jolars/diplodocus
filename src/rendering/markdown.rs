@@ -966,16 +966,44 @@ impl Markdown<'_, '_> {
                     output.push_str(&self.heading(*level, attributes, inlines, Some(*span))?);
                 }
                 Block::BlockQuote { blocks, .. } | Block::Callout { blocks, .. } => {
-                    if let Block::Callout { attributes, .. } = node
-                        && let Some(id) = &attributes.identifier
-                        && let Some(label) = self
-                            .site
-                            .local_cross_reference_label(self.resolved, Some(&id.value))
-                    {
-                        anchor(&mut output, &id.value);
-                        writeln!(output, "> **{}**\n>", escape(&label)).unwrap();
+                    let mut body = blocks.as_slice();
+                    if let Block::Callout { attributes, .. } = node {
+                        use super::callout::{Title, split};
+                        let (title, rest) = split(attributes, blocks);
+                        body = rest;
+                        let mut text = String::new();
+                        if let Some(id) = &attributes.identifier {
+                            anchor(&mut output, &id.value);
+                            if let Some(label) = self
+                                .site
+                                .local_cross_reference_label(self.resolved, Some(&id.value))
+                            {
+                                text = escape(&label);
+                            }
+                        }
+                        if let Some(title) = title {
+                            if !text.is_empty() {
+                                text.push_str(": ");
+                            }
+                            text.push_str(&match title {
+                                Title::Text(value) => escape(value),
+                                Title::Heading(attrs, inlines) => {
+                                    let identifier = super::anchors::heading_id(
+                                        &mut self.identifiers,
+                                        self.page.anchor_prefix.as_deref(),
+                                        attrs,
+                                        &super::html::plain(inlines),
+                                    );
+                                    anchor(&mut output, &identifier);
+                                    self.inlines(inlines)?
+                                }
+                            });
+                        }
+                        if !text.is_empty() {
+                            writeln!(output, "> **{text}**\n>").unwrap();
+                        }
                     }
-                    for line in self.blocks(blocks)?.trim_end().lines() {
+                    for line in self.blocks(body)?.trim_end().lines() {
                         writeln!(output, "> {line}").unwrap();
                     }
                     output.push('\n');

@@ -1,6 +1,7 @@
 //! Rendering of validated site models into static output.
 
 pub(crate) mod anchors;
+mod callout;
 pub(crate) mod cpp;
 mod footer;
 mod fragment_images;

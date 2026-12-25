@@ -357,6 +357,24 @@ blockquote,
   margin: 1rem 0;
 }
 
+.callout-title {
+  font-weight: 650;
+  padding: .5rem 1rem;
+  margin: -.2rem -1rem;
+}
+
+.callout-default > .callout-title {
+  background: color-mix(in srgb, var(--callout-border) 16%, transparent);
+}
+
+.callout > summary {
+  cursor: pointer;
+}
+
+.callout-minimal {
+  border: 1px solid var(--callout-border);
+}
+
 .unsupported {
   border-left: 4px solid var(--warning-border);
   padding-left: 1rem;

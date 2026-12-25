@@ -262,6 +262,28 @@ the lightbox with Escape. Without JavaScript, the image link opens the image
 directly. Images linked to another destination keep that link. Markdown exports
 preserve the images and captions in reading order.
 
+## Callouts
+
+In a Quarto Markdown guide, start a callout with a heading to give it a
+title. You can also set `title="Check the input"` on the opening line.
+Without a title, the callout displays its type.
+
+```markdown
+::: {.callout-tip collapse="true" appearance="simple"}
+## Check the input
+
+Run the example with a small dataset first.
+:::
+```
+
+Set `collapse="true"` to start closed or `collapse="false"` to start open.
+Omit `collapse` to keep the content visible.
+
+The default style has a shaded header and an icon. Use `appearance="simple"`
+to remove the shading or `appearance="minimal"` for a plain border without
+an icon. Set `icon="false"` to hide the icon in any style. To set defaults
+for a page, use `callout-appearance` and `callout-icon` in its front matter.
+
 ## Numbered cross-references
 
 Give a figure, table, display equation, listing, section, or callout a typed ID

@@ -2430,6 +2430,86 @@ impl Renderer<'_, '_> {
         Ok(html)
     }
 
+    fn callout(
+        &mut self,
+        html: &mut String,
+        kind: crate::ir::CalloutKind,
+        attributes: &Attributes,
+        blocks: &[Block],
+    ) -> Result<(), SiteError> {
+        use super::callout::{Title, option, split};
+        use crate::ir::CalloutKind;
+        let label = self.site.local_cross_reference_label(
+            self.resolved,
+            attributes.identifier.as_ref().map(|id| id.value.as_str()),
+        );
+        if !super::callout::is_quarto(attributes) {
+            let title = label.unwrap_or_else(|| format!("{kind:?}"));
+            write!(
+                html,
+                "<aside class=\"callout\"{}><p><strong>{}</strong></p>{}</aside>",
+                id(attributes),
+                escape(&title),
+                self.blocks(blocks)?
+            )
+            .unwrap();
+            return Ok(());
+        }
+        let (title, body) = split(attributes, blocks);
+        let mut anchor = String::new();
+        let title = match title {
+            Some(Title::Text(text)) => escape(text),
+            Some(Title::Heading(attrs, inlines)) => {
+                let identifier = self.heading_id(attrs, &plain(inlines));
+                anchor = format!(" id=\"{}\"", escape(&identifier));
+                self.inlines(inlines)?
+            }
+            None => String::new(),
+        };
+        let title = match label {
+            Some(label) if !title.is_empty() => format!("{}: {title}", escape(&label)),
+            Some(label) => escape(&label),
+            None if title.is_empty() => format!("{kind:?}"),
+            None => title,
+        };
+        let setting = |key, global| {
+            option(attributes, key).or_else(|| {
+                let document = self.page.document?;
+                match crate::assembly::citations::metadata(&document.document, global)? {
+                    MetadataValue::Scalar { value, .. } => Some(value.as_str()),
+                    _ => None,
+                }
+            })
+        };
+        let appearance = match setting("appearance", "callout-appearance") {
+            Some("simple") => "simple",
+            Some("minimal") => "minimal",
+            _ => "default",
+        };
+        let icon = if appearance == "minimal" || setting("icon", "callout-icon") == Some("false") {
+            ""
+        } else {
+            match kind {
+                CalloutKind::Note => "ⓘ",
+                CalloutKind::Tip => "✧",
+                CalloutKind::Warning => "⚠",
+                CalloutKind::Important => "❗",
+                CalloutKind::Caution => "⛔",
+            }
+        };
+        let (tag, header, open) = match option(attributes, "collapse") {
+            Some("true") => ("details", "summary", ""),
+            Some("false") => ("details", "summary", " open"),
+            _ => ("aside", "div", ""),
+        };
+        write!(html, "<{tag} class=\"callout callout-{appearance}\"{}{open}><{header} class=\"callout-title\"{anchor}>", id(attributes)).unwrap();
+        if !icon.is_empty() {
+            write!(html, "<span aria-hidden=\"true\">{icon}</span> ").unwrap();
+        }
+        write!(html, "{title}</{header}>{}</{tag}>", self.blocks(body)?).unwrap();
+        Ok(())
+    }
+
     fn blocks(&mut self, blocks: &[Block]) -> Result<String, SiteError> {
         let mut html = String::new();
         let mut rd_usage = false;
@@ -2847,22 +2927,7 @@ impl Renderer<'_, '_> {
                     attributes,
                     blocks,
                     ..
-                } => write!(
-                    html,
-                    "<aside class=\"callout\"{}><p><strong>{}</strong></p>{}</aside>",
-                    id(attributes),
-                    escape(
-                        &self
-                            .site
-                            .local_cross_reference_label(
-                                self.resolved,
-                                attributes.identifier.as_ref().map(|id| id.value.as_str())
-                            )
-                            .unwrap_or_else(|| format!("{kind:?}"))
-                    ),
-                    self.blocks(blocks)?
-                )
-                .unwrap(),
+                } => self.callout(&mut html, *kind, attributes, blocks)?,
                 Block::Unsupported {
                     source_kind, raw, ..
                 } => {

@@ -665,14 +665,33 @@ fn quarto_cross_references_survive_snapshot_generation_without_sources() {
     );
     root.write(
         "docs/results.qmd",
-        r##"# Results
+        r##"---
+callout-appearance: simple
+callout-icon: false
+---
+
+# Results
 
 ## Analysis {#sec-analysis}
 
 See @tip-example, @lst-setup, @lst-sample, and @Fig-plot.
 
-::: {#tip-example .callout-tip}
+::: {#tip-example .callout-tip collapse="true" appearance=default icon=true}
+## Check *this* {#check-this}
+
 Check the result.
+:::
+
+::: {.callout-warning title="A & B" collapse=false appearance=simple icon=false}
+Take care.
+:::
+
+::: {.callout-note}
+Page defaults.
+:::
+
+::: {.callout-note appearance=minimal}
+More detail.
 :::
 
 ![First plot](https://example.com/first.png){#fig-first}
@@ -736,6 +755,19 @@ print(x)
         );
         assert_eq!(results.matches(&format!("id=\"{id}\"")).count(), 1, "{id}");
     }
+    assert!(results.contains(r#"<details class="callout callout-default" id="tip-example"><summary class="callout-title" id="check-this">"#));
+    assert!(
+        results
+            .contains(r#"<span aria-hidden="true">✧</span> Tip 1: Check <em>this</em></summary>"#)
+    );
+    assert!(results.contains(
+        r#"<aside class="callout callout-simple"><div class="callout-title">Note</div>"#
+    ));
+    assert!(results.contains(r#"<details class="callout callout-simple" open><summary class="callout-title">A &amp; B</summary>"#));
+    assert!(results.contains(
+        r#"<aside class="callout callout-minimal"><div class="callout-title">Note</div>"#
+    ));
+    assert!(file("guide/results.md").contains("> **Tip 1: Check *this***"));
     assert!(results.contains("<figcaption>Figure 2: Loss plot</figcaption>"));
     assert!(results.contains("<caption>Table 1: Calculated results"));
     assert!(results.contains("Define the input"));
