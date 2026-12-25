@@ -2114,6 +2114,14 @@ test("console output stays separate and plain with and without JavaScript", asyn
         await expect(source).toBeVisible();
         expect(await source.locator("span").count()).toBeGreaterThan(0);
         const wide = output.locator("pre").filter({ hasText: "-".repeat(160) });
+        if (language === "python") {
+          const fold = page.locator("details.code-fold");
+          await expect(fold.locator("summary")).toHaveText("Show the separator");
+          await expect(fold.locator("pre")).toBeHidden();
+          await expect(wide).toBeVisible();
+          await fold.locator("summary").click();
+          await expect(fold.locator("pre")).toBeVisible();
+        }
         expect(await wide.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
         await expect(wide).toHaveAttribute("tabindex", "0");
         if (javaScriptEnabled) {

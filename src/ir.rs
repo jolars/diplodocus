@@ -492,8 +492,12 @@ impl CodeCell {
     }
 
     pub(crate) fn label(&self) -> Option<&String> {
+        self.scalar_option("label")
+    }
+
+    pub(crate) fn scalar_option(&self, key: &str) -> Option<&String> {
         self.resolved_options.iter().find_map(|option| {
-            if option.key == "label"
+            if option.key == key
                 && let CellOptionResolution::Resolved { declaration } = option.resolution
             {
                 return self.options.get(declaration)?.cooked_value.as_ref();

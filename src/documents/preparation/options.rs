@@ -31,6 +31,15 @@ pub(super) fn document_defaults(
             "layout" | "bibliography" | "csl" | "nocite" | "tbl-colwidths" | "subtitle"
             | "description" | "author" | "date" | "toc" | "toc-depth" | "number-sections"
             | "number-depth" => {}
+            key @ ("code-fold" | "code-summary") => {
+                if parse_option(key, Value::Yaml(&entry.value, source), engine).is_none() {
+                    diagnostics.push(error(
+                        DiagnosticCode::InvalidQmdMetadata,
+                        format!("Invalid value for `{key}`."),
+                        entry.span,
+                    ));
+                }
+            }
             "code-line-numbers" => {
                 if Value::Yaml(&entry.value, source).boolean().is_none() {
                     diagnostics.push(error(
@@ -248,7 +257,9 @@ fn supported(key: &str) -> bool {
     inheritable(key)
         || matches!(
             key,
-            "filename"
+            "code-fold"
+                | "code-summary"
+                | "filename"
                 | "code-line-numbers"
                 | "code-highlight-lines"
                 | "highlight-lines"
@@ -303,7 +314,10 @@ fn parse_option(
     engine: Option<ExecutionEngine>,
 ) -> Option<ParsedOption> {
     Some(match key {
-        "filename" if value.string().is_some_and(|s| !s.trim().is_empty()) => {
+        "code-fold" if value.boolean().is_some() || value.string().as_deref() == Some("show") => {
+            ParsedOption::Presentation
+        }
+        "code-summary" | "filename" if value.string().is_some_and(|s| !s.trim().is_empty()) => {
             ParsedOption::Presentation
         }
         "code-line-numbers" if value.boolean().is_some() => ParsedOption::Presentation,

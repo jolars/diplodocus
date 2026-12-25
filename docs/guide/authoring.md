@@ -241,6 +241,21 @@ ranges always count from the first line of the example, starting at 1.
 Executable cells accept `filename`, `code-line-numbers`, `start-from`, and
 `code-highlight-lines` in their `#|` options.
 
+### Fold cell source
+
+Set `code-fold: true` to hide the source until the reader opens it. Use
+`show` to start expanded or `false` to keep the source visible. The output
+stays outside the disclosure. Set `code-summary` to replace the default
+label, “Code”. Both options work in page front matter and on individual cells.
+
+````markdown
+```{python}
+#| code-fold: true
+#| code-summary: Show the calculation
+print(abs(5 - 3))
+```
+````
+
 ## Figures
 
 Put an image on its own line to display it as a figure. The text in brackets

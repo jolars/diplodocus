@@ -715,3 +715,12 @@ blockquote,
   background: color-mix(in srgb, var(--callout-border) 20%, transparent);
   box-shadow: -3px 0 var(--callout-border);
 }
+
+.code-fold {
+  margin-block: 1rem;
+}
+
+.code-fold > summary {
+  cursor: pointer;
+  font-weight: 600;
+}

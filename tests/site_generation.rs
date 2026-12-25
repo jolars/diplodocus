@@ -1983,3 +1983,40 @@ print(a)
     );
     assert!(md.contains("**cell.py**"));
 }
+
+#[test]
+fn qmd_code_folds_only_visible_cell_source() {
+    let (html, md) = render_code_guide(
+        r###"---
+code-fold: true
+code-summary: "A & B"
+---
+# Folds
+
+```{python}
+print(1)
+```
+
+```{python}
+#| code-fold: show
+#| code-summary: Expanded
+print(2)
+```
+
+```{python}
+#| code-fold: false
+print(3)
+```
+
+```python
+print(4)
+```
+"###,
+    );
+    assert_eq!(html.matches("class=\"code-fold\"").count(), 2);
+    assert!(html.contains("<details class=\"code-fold\"><summary>A &amp; B</summary>"));
+    assert!(html.contains("<details class=\"code-fold\" open><summary>Expanded</summary>"));
+    assert_eq!(code_blocks(&html).len(), 4);
+    assert!(md.contains("print(1)"));
+    assert!(!md.contains("<details"));
+}

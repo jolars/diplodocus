@@ -7,6 +7,8 @@ print('  <result>& "quoted"\n    second line')
 ```
 
 ```{python}
+#| code-fold: true
+#| code-summary: Show the separator
 print('-' * 160)
 ```
 
