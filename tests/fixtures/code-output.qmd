@@ -9,8 +9,11 @@ print('  <result>& "quoted"\n    second line')
 ```{python}
 #| code-fold: true
 #| code-summary: Show the separator
-print('-' * 160)
+#| code-annotations: select
+print('-' * 160)  # <1>
 ```
+
+1. Print a wide separator.
 
 ```{python}
 from IPython.display import display

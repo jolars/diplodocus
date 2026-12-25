@@ -7,7 +7,62 @@
   const observer = new ResizeObserver(entries => {
     for (const { target } of entries) focusOverflow(target);
   });
+  const enhanceAnnotations = group => {
+    const list = group.querySelector(':scope > ol');
+    const markers = [...group.querySelectorAll('span.code-marker')]
+      .filter(marker => marker.closest('.annotated-code') === group);
+    if (!list || !markers.length) return;
+    const mode = group.dataset.annotations;
+    const notes = [...list.children];
+    let selected = null;
+    const buttons = markers.map(marker => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'code-marker';
+      button.dataset.marker = marker.dataset.marker;
+      button.setAttribute('aria-label', 'Annotation ' + marker.dataset.marker);
+      const note = notes[Number(marker.dataset.marker) - 1];
+      if (note) button.setAttribute('aria-description', note.textContent.trim());
+      marker.replaceWith(button);
+      return button;
+    });
+    const display = number => {
+      list.hidden = mode !== 'below' && !number;
+      notes.forEach((note, index) => {
+        const active = index + 1 === Number(number);
+        note.value = index + 1;
+        note.hidden = mode !== 'below' && !active;
+        note.classList.toggle('annotation-active', active);
+      });
+      for (const button of buttons) {
+        const active = button.dataset.marker === number;
+        button.setAttribute('aria-pressed', String(active));
+        button.closest('.code-line').classList.toggle('annotation-active', active);
+      }
+    };
+    for (const button of buttons) {
+      const number = button.dataset.marker;
+      button.addEventListener('click', () => {
+        selected = selected === number ? null : number;
+        display(selected);
+      });
+      if (mode === 'hover') {
+        button.addEventListener('pointerenter', () => display(number));
+        button.addEventListener('focus', () => display(number));
+        button.addEventListener('blur', () => display(selected));
+      }
+    }
+    if (mode === 'hover') group.addEventListener('pointerleave', () => display(selected));
+    group.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        selected = null;
+        display(null);
+      }
+    });
+    display(null);
+  };
   const initialize = () => {
+    document.querySelectorAll('main .annotated-code').forEach(enhanceAnnotations);
     observer.disconnect();
     for (const code of document.querySelectorAll('main pre > code')) {
       const pre = code.parentElement;

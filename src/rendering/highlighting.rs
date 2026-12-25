@@ -29,6 +29,7 @@ impl Highlighter {
         source: &str,
         language: Option<&str>,
         settings: &crate::ir::CodePresentation,
+        markers: &[Option<usize>],
     ) -> String {
         use std::fmt::Write;
         use syntect::html::line_tokens_to_classed_spans;
@@ -43,7 +44,7 @@ impl Highlighter {
             .unwrap();
         }
         let numbered = settings.line_numbers.unwrap_or(settings.start.is_some());
-        if !numbered && settings.highlight.is_empty() {
+        if !numbered && settings.highlight.is_empty() && markers.is_empty() {
             html.push_str(&self.render(source, language));
             return html;
         }
@@ -73,6 +74,13 @@ impl Highlighter {
                 .unwrap();
             }
             html.push('>');
+            if let Some(Some(marker)) = markers.get(index) {
+                write!(
+                    html,
+                    "<span class=\"code-marker\" data-marker=\"{marker}\"></span>"
+                )
+                .unwrap();
+            }
             let content = parser.as_mut().and_then(|state| {
                 let ops = state.parse_line(line, &SYNTAXES).ok()?;
                 // Reopen multiline syntax scopes inside each independent line wrapper.

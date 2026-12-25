@@ -256,6 +256,34 @@ print(abs(5 - 3))
 ```
 ````
 
+### Explain lines of code
+
+End a line with a comment such as `# <1>` in Python, R, or Julia, or
+`// <1>` in Rust or C++. Follow the block immediately with a numbered list.
+Repeat a number to explain several lines together.
+
+````markdown
+```python
+difference = actual - predicted  # <1>
+error = abs(difference)  # <2>
+```
+
+1. Subtract the prediction from the observed value.
+2. Take the absolute value.
+````
+
+The numbers in a display block or executable cell must match the list.
+Otherwise the comments and list stay as written. In HTML, select a number
+to highlight its explanation and all matching lines. Press Escape to clear
+the selection. Copying the code omits the markers.
+
+Set `code-annotations` in page front matter, on a display fence, or in a
+cell's options. The default, `below`, keeps the whole list visible.
+Use `select` to show one explanation at a time or `hover` to preview it on
+hover or keyboard focus. Without JavaScript, readers see the full list.
+Choose `false` to leave the comments and list unchanged, or `none` to remove
+both the markers and their explanations.
+
 ## Figures
 
 Put an image on its own line to display it as a figure. The text in brackets

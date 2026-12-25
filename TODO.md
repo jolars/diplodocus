@@ -101,7 +101,7 @@ The gaps below concern writing and rendering guides for the web.
 
 ### Tutorials and worked examples
 
-- [ ] Support code annotations that tie numbered explanations to source lines.
+- [x] Support code annotations that tie numbered explanations to source lines.
   Add filenames, line numbers and highlighting, and foldable cell source so
   readers can reveal a worked example's code. [Quarto code
   annotations](https://quarto.org/docs/authoring/code-annotation.html)

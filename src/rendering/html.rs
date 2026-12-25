@@ -2514,7 +2514,20 @@ impl Renderer<'_, '_> {
         let mut html = String::new();
         let mut rd_usage = false;
         let mut authored_heading = 1;
-        for block in blocks {
+        let mut iter = blocks.iter().peekable();
+        while let Some(block) = iter.next() {
+            let annotations =
+                super::annotations::pair(self.page.document, block, iter.peek().copied());
+            if let Some(notes) = &annotations
+                && notes.mode != "none"
+            {
+                write!(
+                    html,
+                    "<div class=\"annotated-code\" data-annotations=\"{}\">",
+                    notes.mode
+                )
+                .unwrap();
+            }
             if let Block::Heading {
                 level: 2, inlines, ..
             } = block
@@ -2914,10 +2927,13 @@ impl Renderer<'_, '_> {
                             source,
                             language,
                             presentation.as_deref().cloned().unwrap_or_default(),
+                            annotations.as_ref(),
                         )
                     });
                 }
-                Block::CodeCell(cell) => html.push_str(&self.code_cell(cell)?),
+                Block::CodeCell(cell) => {
+                    html.push_str(&self.code_cell(cell, annotations.as_ref())?)
+                }
                 Block::Table {
                     caption,
                     rows,
@@ -2943,6 +2959,15 @@ impl Renderer<'_, '_> {
                         html.push_str("<p>Unsupported content</p>");
                         html.push_str(&render_preformatted_text(raw));
                     }
+                    html.push_str("</div>");
+                }
+            }
+            if let Some(notes) = annotations {
+                let list = iter.next().expect("paired annotation list");
+                // Visit even suppressed lists to keep nested cell ordinals aligned.
+                let explanations = self.blocks(std::slice::from_ref(list))?;
+                if notes.mode != "none" {
+                    html.push_str(&explanations);
                     html.push_str("</div>");
                 }
             }
@@ -3044,8 +3069,18 @@ impl Renderer<'_, '_> {
         }
     }
 
-    fn cell_source(&self, cell: &CodeCell, source: &str) -> String {
-        let code = self.present_code(source, cell.language.as_deref(), cell.presentation());
+    fn cell_source(
+        &self,
+        cell: &CodeCell,
+        source: &str,
+        annotations: Option<&super::annotations::Annotations>,
+    ) -> String {
+        let code = self.present_code(
+            source,
+            cell.language.as_deref(),
+            cell.presentation(),
+            annotations,
+        );
         let setting = |key| {
             cell.scalar_option(key)
                 .map(String::as_str)
@@ -3065,6 +3100,7 @@ impl Renderer<'_, '_> {
         source: &str,
         language: Option<&str>,
         mut settings: crate::ir::CodePresentation,
+        annotations: Option<&super::annotations::Annotations>,
     ) -> String {
         if settings.line_numbers.is_none()
             && settings.start.is_none()
@@ -3072,10 +3108,19 @@ impl Renderer<'_, '_> {
         {
             settings.line_numbers = value.parse().ok();
         }
-        self.highlighter.presented(source, language, &settings)
+        let (source, markers) = match annotations {
+            Some(notes) => (notes.source.as_str(), notes.markers.as_slice()),
+            None => (source, &[][..]),
+        };
+        self.highlighter
+            .presented(source, language, &settings, markers)
     }
 
-    fn code_cell(&mut self, cell: &CodeCell) -> Result<String, SiteError> {
+    fn code_cell(
+        &mut self,
+        cell: &CodeCell,
+        annotations: Option<&super::annotations::Annotations>,
+    ) -> Result<String, SiteError> {
         let ordinal = self.cell;
         self.cell += 1;
         let mut html = String::new();
@@ -3096,7 +3141,7 @@ impl Renderer<'_, '_> {
                 Some(&prepared.options),
             )
         } else {
-            return Ok(self.cell_source(cell, &cell.source));
+            return Ok(self.cell_source(cell, &cell.source, annotations));
         };
         let label = options
             .and_then(|o| o.label.value.as_ref())
@@ -3124,6 +3169,7 @@ impl Renderer<'_, '_> {
             html.push_str(&self.cell_source(
                 cell,
                 &source.iter().map(|s| s.text.as_str()).collect::<String>(),
+                annotations,
             ));
         }
         let mut figure = 0;

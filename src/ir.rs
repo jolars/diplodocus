@@ -439,6 +439,9 @@ pub struct CodeCell {
 /// Display options for code, independent of execution.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CodePresentation {
+    /// Presentation mode for numbered code explanations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotations: Option<String>,
     /// Filename shown above the source.
     pub filename: Option<String>,
     /// Override page-wide line numbering.
@@ -464,6 +467,7 @@ impl CodePresentation {
 
     pub(crate) fn set(&mut self, key: &str, value: &str) {
         match key {
+            "code-annotations" => self.annotations = Some(value.to_owned()),
             "filename" => self.filename = Some(value.to_owned()),
             "code-line-numbers" => self.line_numbers = value.parse().ok(),
             "startFrom" | "start-from" => self.start = value.parse().ok(),

@@ -699,3 +699,21 @@ fn complex_metadata_keys_are_rejected_even_without_an_execution_request() {
         );
     }
 }
+
+#[test]
+fn presentation_options_leave_executable_source_intact() {
+    let source = "```{python}\n#| code-fold: show\n#| code-summary: Read this\n#| filename: test.py\n#| code-line-numbers: true\n#| code-highlight-lines: 1\n#| code-annotations: hover\nprint(1)  # <1>\n```\n\n1. Print one.\n";
+    let page = prepare(source, true).preparation.unwrap();
+    assert_eq!(page.cells[0].cell.source, "print(1)  # <1>\n");
+    for invalid in [
+        "code-fold: always",
+        "code-summary: []",
+        "code-line-numbers: 1",
+        "code-annotations: popup",
+        "code-highlight-lines: 5-2",
+        "start-from: -2",
+    ] {
+        let input = format!("```{{python}}\n#| {invalid}\npass\n```\n");
+        assert!(prepare(&input, true).preparation.is_none(), "{invalid}");
+    }
+}

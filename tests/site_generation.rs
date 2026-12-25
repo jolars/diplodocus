@@ -2020,3 +2020,83 @@ print(4)
     assert!(md.contains("print(1)"));
     assert!(!md.contains("<details"));
 }
+
+#[test]
+fn qmd_code_annotations_match_lists_without_changing_execution_source() {
+    let (html, md) = render_code_guide(
+        r###"# Notes
+
+```python
+a = 1  # <1>
+b = 2  # <1>
+print(a+b)  # <2>
+```
+
+1. Set *both* values.
+2. Print the sum.
+
+```{python}
+#| code-annotations: select
+#| code-fold: show
+print(3)  # <1>
+```
+
+1. Print three.
+
+```{.rust code-annotations="none"}
+let x = 4; // <1>
+```
+
+1. Removed explanation.
+
+```python
+print(5)  # <2>
+```
+
+1. Ordinary list.
+"###,
+    );
+    assert_eq!(html.matches("data-marker=\"1\"").count(), 3);
+    assert_eq!(html.matches("data-marker=\"2\"").count(), 1);
+    assert!(html.contains("data-annotations=\"select\""));
+    assert!(html.contains("Set <em>both</em> values."));
+    let blocks = code_blocks(&html);
+    assert_eq!(blocks[0].1, "a = 1\nb = 2\nprint(a+b)\n");
+    assert_eq!(blocks[1].1, "print(3)\n");
+    assert_eq!(blocks[2].1, "let x = 4;\n");
+    assert_eq!(blocks[3].1, "print(5)  # <2>\n");
+    assert!(md.contains("print(3)  # <1>"));
+    assert!(md.contains("Print three."));
+    for output in [html, md] {
+        assert!(!output.contains("Removed explanation."));
+        assert!(output.contains("Ordinary list."));
+    }
+}
+
+#[test]
+fn qmd_code_annotations_allow_page_defaults_and_local_opt_out() {
+    let (html, md) = render_code_guide(
+        r###"---
+code-annotations: hover
+---
+# Examples
+
+```julia
+nothing # <1>
+```
+
+1. No value.
+
+```{.cpp code-annotations="false"}
+int x = 1; // <1>
+```
+
+1. Retain the comment.
+"###,
+    );
+    assert_eq!(html.matches("data-annotations=\"hover\"").count(), 1);
+    assert_eq!(html.matches("data-marker=\"1\"").count(), 1);
+    assert_eq!(code_blocks(&html)[1].1, "int x = 1; // <1>\n");
+    assert!(md.contains("nothing # <1>"));
+    assert!(md.contains("int x = 1; // <1>"));
+}

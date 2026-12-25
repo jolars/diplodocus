@@ -852,7 +852,12 @@ impl Markdown<'_, '_> {
     fn blocks(&mut self, nodes: &[Block]) -> Result<String, SiteError> {
         let mut output = String::new();
         let mut authored_heading = 1;
-        for node in nodes {
+        let mut iter = nodes.iter().peekable();
+        while let Some(node) = iter.next() {
+            // Retain comments alongside the numbered explanations in plain Markdown.
+            let removed = super::annotations::pair(self.page.document, node, iter.peek().copied())
+                .filter(|notes| notes.mode == "none");
+            let display_source = removed.as_ref().map(|notes| notes.source.as_str());
             match node {
                 Block::ApiDocumentation {
                     item,
@@ -1037,11 +1042,11 @@ impl Markdown<'_, '_> {
                     presentation,
                     ..
                 } => output.push_str(&named_fence(
-                    source,
+                    display_source.unwrap_or(source),
                     language.as_deref().unwrap_or(""),
                     presentation.as_deref().and_then(|p| p.filename.as_deref()),
                 )),
-                Block::CodeCell(cell) => output.push_str(&self.cell(cell)?),
+                Block::CodeCell(cell) => output.push_str(&self.cell(cell, display_source)?),
                 Block::Table {
                     caption,
                     rows,
@@ -1125,6 +1130,10 @@ impl Markdown<'_, '_> {
                 }
                 Block::Unsupported { raw, .. } => output.push_str(&fence(raw, "text")),
             }
+            if removed.is_some() {
+                let list = iter.next().expect("paired annotation list");
+                self.blocks(std::slice::from_ref(list))?;
+            }
         }
         Ok(output)
     }
@@ -1147,7 +1156,7 @@ impl Markdown<'_, '_> {
         writeln!(output, "| {} |", markers.join(" | ")).unwrap();
     }
 
-    fn cell(&mut self, cell: &CodeCell) -> Result<String, SiteError> {
+    fn cell(&mut self, cell: &CodeCell, display_source: Option<&str>) -> Result<String, SiteError> {
         let ordinal = self.cell;
         self.cell += 1;
         let (view, options) = if let Some(executed) = self.page.executed {
@@ -1168,7 +1177,7 @@ impl Markdown<'_, '_> {
             )
         } else {
             return Ok(named_fence(
-                &cell.source,
+                display_source.unwrap_or(&cell.source),
                 cell.language.as_deref().unwrap_or(""),
                 cell.presentation().filename.as_deref(),
             ));
@@ -1187,7 +1196,9 @@ impl Markdown<'_, '_> {
         }
         if let Some(source) = view.source {
             output.push_str(&named_fence(
-                &source.iter().map(|s| s.text.as_str()).collect::<String>(),
+                &display_source
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| source.iter().map(|s| s.text.as_str()).collect()),
                 cell.language.as_deref().unwrap_or(""),
                 cell.presentation().filename.as_deref(),
             ));

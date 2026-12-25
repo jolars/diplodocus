@@ -31,7 +31,7 @@ pub(super) fn document_defaults(
             "layout" | "bibliography" | "csl" | "nocite" | "tbl-colwidths" | "subtitle"
             | "description" | "author" | "date" | "toc" | "toc-depth" | "number-sections"
             | "number-depth" => {}
-            key @ ("code-fold" | "code-summary") => {
+            key @ ("code-fold" | "code-summary" | "code-annotations") => {
                 if parse_option(key, Value::Yaml(&entry.value, source), engine).is_none() {
                     diagnostics.push(error(
                         DiagnosticCode::InvalidQmdMetadata,
@@ -257,7 +257,8 @@ fn supported(key: &str) -> bool {
     inheritable(key)
         || matches!(
             key,
-            "code-fold"
+            "code-annotations"
+                | "code-fold"
                 | "code-summary"
                 | "filename"
                 | "code-line-numbers"
@@ -314,6 +315,15 @@ fn parse_option(
     engine: Option<ExecutionEngine>,
 ) -> Option<ParsedOption> {
     Some(match key {
+        "code-annotations"
+            if value.boolean().is_some()
+                || matches!(
+                    value.string().as_deref(),
+                    Some("below" | "hover" | "select" | "none")
+                ) =>
+        {
+            ParsedOption::Presentation
+        }
         "code-fold" if value.boolean().is_some() || value.string().as_deref() == Some("show") => {
             ParsedOption::Presentation
         }

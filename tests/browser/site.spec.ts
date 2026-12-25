@@ -2121,6 +2121,12 @@ test("console output stays separate and plain with and without JavaScript", asyn
           await expect(wide).toBeVisible();
           await fold.locator("summary").click();
           await expect(fold.locator("pre")).toBeVisible();
+          const note = page.getByText("Print a wide separator.");
+          if (javaScriptEnabled) {
+            await expect(note).toBeHidden();
+            await fold.getByRole("button", { name: "Annotation 1" }).click();
+          }
+          await expect(note).toBeVisible();
         }
         expect(await wide.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
         await expect(wide).toHaveAttribute("tabindex", "0");
@@ -2408,5 +2414,19 @@ test("QMD code lines preserve copyable source", async ({ page }, info) => {
   await expect(code.locator(".highlighted")).toHaveAttribute("data-line", "2");
   expect(await code.textContent()).toBe("difference = actual - predicted\nerror = abs(difference)\n");
   await fitsViewport(page);
+  const second = page.getByRole("button", { name: "Annotation 2" });
+  if (info.project.name === "mobile") {
+    const copy = await page.locator(".annotated-code .code-toolbar button").boundingBox();
+    const first = await code.locator(".code-line").first().boundingBox();
+    expect(copy!.y + copy!.height).toBeLessThanOrEqual(first!.y);
+  }
+  await expect(second).toHaveAccessibleDescription("Take the absolute value.");
+  await second.focus();
+  await page.keyboard.press("Enter");
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("li.annotation-active")).toHaveText("Take the absolute value.");
+  await page.keyboard.press("Escape");
+  await expect(second).toHaveAttribute("aria-pressed", "false");
+  await page.evaluate(() => window.scrollTo(0, 0));
   await capture(page, info, "qmd-code");
 });

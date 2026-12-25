@@ -686,7 +686,7 @@ blockquote,
 }
 
 .code-filename {
-  font: 600 .875rem var(--font-mono, monospace);
+  font: 600 .875rem var(--font-code);
   overflow-wrap: anywhere;
   margin-block: 1rem -.5rem;
 }
@@ -723,4 +723,55 @@ blockquote,
 .code-fold > summary {
   cursor: pointer;
   font-weight: 600;
+}
+
+.code-lines:has(.code-marker) .code-line {
+  position: relative;
+  padding-inline-start: 2rem;
+}
+
+.code-marker {
+  position: absolute;
+  inset-inline-start: .2rem;
+  top: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  min-width: 1.4rem;
+  line-height: 1.4rem;
+  font-size: .8rem;
+  font-weight: 600;
+  text-align: center;
+  background: var(--accent-background);
+  color: var(--on-accent);
+}
+
+.code-marker::before {
+  content: attr(data-marker);
+}
+
+button.code-marker {
+  cursor: pointer;
+}
+
+.code-marker:is(:focus-visible, :hover, [aria-pressed=true]) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.annotated-code > ol > li::marker {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.annotated-code .annotation-active {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  box-shadow: -3px 0 var(--accent);
+}
+
+@media (max-width: 640px) {
+  /* Keep the persistent copy button above the first line and its controls. */
+  .code-block pre.code-lines {
+    padding: 3rem 1rem 1rem;
+  }
 }

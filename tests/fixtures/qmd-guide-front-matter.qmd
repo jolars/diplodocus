@@ -47,6 +47,9 @@ Use the same units for all predictions.
 :::
 
 ```{.python filename="metrics.py" code-line-numbers="true" code-highlight-lines="2"}
-difference = actual - predicted
-error = abs(difference)
+difference = actual - predicted  # <1>
+error = abs(difference)  # <2>
 ```
+
+1. Subtract the prediction from the observed value.
+2. Take the absolute value.
