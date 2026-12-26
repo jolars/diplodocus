@@ -157,7 +157,7 @@ The gaps below concern writing and rendering guides for the web.
   available to preview and execution.
 - [x] Honor [warning and message controls](https://quarto.org/docs/computations/execution-options.html)
   in document defaults and individual cells where the engine supports them.
-- [ ] Support `code-overflow: wrap` and `scroll` on pages, cells, and fences,
+- [x] Support `code-overflow: wrap` and `scroll` on pages, cells, and fences,
   plus page-wide [code tools](https://quarto.org/docs/output-formats/html-code.html)
   for showing and hiding source.
 - [ ] Extend [conditional content](https://quarto.org/docs/authoring/conditional.html)

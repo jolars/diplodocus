@@ -61,7 +61,24 @@
     });
     display(null);
   };
+  const initializeTools = () => {
+    const tools = document.querySelector('main > .code-tools[hidden]');
+    if (!tools) return;
+    const sources = document.querySelectorAll('main .code-source');
+    if (!sources.length) return;
+    const setVisibility = show => {
+      for (const source of sources) {
+        const fold = source.closest('details.code-fold');
+        if (fold) fold.open = show;
+        else source.hidden = !show;
+      }
+    };
+    tools.querySelector('[data-show-code]').addEventListener('click', () => setVisibility(true));
+    tools.querySelector('[data-hide-code]').addEventListener('click', () => setVisibility(false));
+    tools.hidden = false;
+  };
   const initialize = () => {
+    initializeTools();
     document.querySelectorAll('main .annotated-code').forEach(enhanceAnnotations);
     observer.disconnect();
     for (const code of document.querySelectorAll('main pre > code')) {

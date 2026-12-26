@@ -14,6 +14,8 @@ pub(crate) struct GuideMetadata {
     pub description: Option<String>,
     pub authors: Vec<String>,
     pub date: Option<String>,
+    pub code_tools: bool,
+    pub code_overflow: Option<crate::ir::CodeOverflow>,
     pub toc: bool,
     pub toc_depth: Option<usize>,
     pub number_sections: Option<bool>,
@@ -47,6 +49,8 @@ impl GuideMetadata {
             description: None,
             authors: Vec::new(),
             date: None,
+            code_tools: false,
+            code_overflow: None,
             toc: true,
             toc_depth: None,
             number_sections: None,
@@ -83,9 +87,21 @@ impl GuideMetadata {
                     }
                     "must be a name or a list of names"
                 }
-                "toc" | "number-sections" => {
+                "code-overflow" => {
+                    if let Some(overflow) = scalar
+                        .string()
+                        .as_deref()
+                        .and_then(crate::ir::CodeOverflow::parse)
+                    {
+                        guide.code_overflow = Some(overflow);
+                        continue;
+                    }
+                    "must be wrap or scroll"
+                }
+                "code-tools" | "toc" | "number-sections" => {
                     if let Some(enabled) = scalar.boolean() {
                         match option {
+                            "code-tools" => guide.code_tools = enabled,
                             "toc" => guide.toc = enabled,
                             _ => guide.number_sections = Some(enabled),
                         }

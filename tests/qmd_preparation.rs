@@ -278,6 +278,8 @@ fn metadata_policy_rejects_unknown_keys_and_bad_types() {
         "date: []",
         "toc: \"false\"",
         "toc-depth: 0",
+        "code-overflow: clip",
+        "code-tools: 'true'",
         "callout-icon: yes",
         "callout-appearance: unknown",
         "number-sections: yes",
@@ -704,6 +706,9 @@ fn presentation_options_leave_executable_source_intact() {
     assert_eq!(page.cells[0].cell.source, "print(1)  # <1>\n");
     for invalid in [
         "code-fold: always",
+        "code-overflow: true",
+        "code-overflow: truncate",
+        "code-tools: true",
         "code-summary: []",
         "code-line-numbers: 1",
         "code-annotations: popup",

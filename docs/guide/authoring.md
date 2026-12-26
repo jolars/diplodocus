@@ -506,6 +506,23 @@ ranges always count from the first line of the example, starting at 1.
 Executable cells accept `filename`, `code-line-numbers`, `start-from`, and
 `code-highlight-lines` in their `#|` options.
 
+### Wrap long lines
+
+By default, readers can scroll long lines horizontally. Set
+`code-overflow: wrap` in page front matter or `_metadata.yml` to wrap source
+lines to the available width. Wrapping preserves the original line numbers
+and the text readers copy.
+
+Use `#| code-overflow: scroll` or `#| code-overflow: wrap` to override the
+page setting in a cell. On a static fence, use `.code-overflow-scroll` or
+`.code-overflow-wrap`.
+
+````markdown
+```{.python .code-overflow-wrap}
+predictions = model.predict(observations, include_uncertainty=True)
+```
+````
+
 ### Fold cell source
 
 Set `code-fold: true` to hide the source until the reader opens it. Use
@@ -520,6 +537,13 @@ label, “Code”. Both options work in page front matter and on individual cell
 print(abs(5 - 3))
 ```
 ````
+
+Set `code-tools: true` in page front matter to add **Show all code** and
+**Hide all code** buttons below the title. These controls open and close
+folds and toggle static examples and unfolded cell source. Results stay
+visible, and readers cannot reveal source omitted by `echo: false` or
+`include: false`. The buttons require JavaScript. Individual folds work
+without it.
 
 ### Explain lines of code
 

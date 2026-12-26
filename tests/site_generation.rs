@@ -2185,3 +2185,54 @@ not a graph
         assert!(md.contains(text));
     }
 }
+
+#[test]
+fn qmd_code_overflow_and_tools_survive_offline_generation() {
+    let (html, md) = render_code_guide(
+        r###"---
+code-tools: true
+code-overflow: wrap
+---
+# Long lines
+
+```{.python .code-overflow-scroll filename="example.py"}
+print(1)
+```
+
+```{.code-overflow-wrap .python .numberLines}
+print(2)
+```
+
+```{python}
+#| code-overflow: scroll
+print(3)
+```
+
+```text
+inherited
+```
+"###,
+    );
+    assert_eq!(html.matches("class=\"code-tools\"").count(), 1);
+    assert!(html.contains("Show all code") && html.contains("Hide all code"));
+    assert_eq!(
+        html.matches("class=\"code-source code-overflow-wrap\"")
+            .count(),
+        2
+    );
+    assert_eq!(
+        html.matches("class=\"code-source code-overflow-scroll\"")
+            .count(),
+        2
+    );
+    assert!(html.contains("class=\"code-filename\">example.py"));
+    let blocks = code_blocks(&html);
+    assert!(blocks[0].0 && blocks[1].0);
+    assert_eq!(blocks[1].1, "print(2)\n");
+    assert_eq!(blocks[2].1, "print(3)\n");
+    assert!(md.contains("print(3)") && !md.contains("Show all code"));
+    let (html, _) =
+        render_code_guide("---\ncode-tools: false\n---\n# Default\n\n```text\nsource\n```\n");
+    assert!(!html.contains("class=\"code-tools\""));
+    assert!(!html.contains("class=\"code-source"));
+}

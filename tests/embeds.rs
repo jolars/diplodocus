@@ -36,6 +36,17 @@ fn embeds_survive_offline_rendering() {
 {{< embed data.ipynb#results >}}
 "#,
     );
+    root.write(
+        "docs/_metadata.yml",
+        "code-overflow: wrap\ncode-tools: true\n",
+    );
+    root.write(
+        "docs/other.qmd",
+        format!(
+            "---\ncode-overflow: scroll\ncode-tools: false\n---\n{}",
+            root.read("docs/other.qmd")
+        ),
+    );
     let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
     let snapshot = Snapshot::from_sources(&sources, &resolve_workspace(&sources).unwrap()).unwrap();
     let artifact = tempfile::tempdir().unwrap();
@@ -49,6 +60,15 @@ fn embeds_survive_offline_rendering() {
     let file = |path: &str| String::from_utf8(rendered.files()[path].bytes.clone()).unwrap();
     let html = file("guide/index.html");
     let md = file("guide/index.md");
+    let other = file("guide/other.html");
+    assert!(!other.contains("class=\"code-tools\""));
+    assert!(other.contains("class=\"code-source code-overflow-scroll\""));
+    assert!(html.contains("class=\"code-tools\""));
+    assert_eq!(
+        html.matches("class=\"code-source code-overflow-wrap\"")
+            .count(),
+        2
+    );
     assert!(html.contains("<video "), "{md}");
     assert!(html.contains(".mp4#t=3"));
     assert!(html.contains("title=\"Project overview\""));

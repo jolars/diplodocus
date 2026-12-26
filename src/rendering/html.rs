@@ -972,6 +972,9 @@ impl PageRenderer<'_, '_> {
             }
             html.push_str("</div>");
         }
+        if standalone && page.guide.as_ref().is_some_and(|guide| guide.code_tools) {
+            html.push_str(r#"<div class="code-tools" role="group" aria-label="Code visibility" hidden><button type="button" data-show-code>Show all code</button><button type="button" data-hide-code>Hide all code</button></div>"#);
+        }
         if let Some(owner) = &page.owner
             && !package_overview
         {
@@ -3140,11 +3143,31 @@ impl Renderer<'_, '_> {
         mut settings: crate::ir::CodePresentation,
         annotations: Option<&super::annotations::Annotations>,
     ) -> String {
+        // An embedded cell keeps its own options but belongs to the host page's controls.
+        let guide = self
+            .site
+            .pages
+            .get(self.route)
+            .and_then(|page| page.guide.as_ref());
+        let overflow = settings
+            .overflow
+            .or_else(|| guide.and_then(|guide| guide.code_overflow));
+        let source_block = |code: String| {
+            let class = match overflow {
+                Some(crate::ir::CodeOverflow::Wrap) => "code-source code-overflow-wrap",
+                Some(crate::ir::CodeOverflow::Scroll) => "code-source code-overflow-scroll",
+                None if self.standalone && guide.is_some_and(|guide| guide.code_tools) => {
+                    "code-source"
+                }
+                None => return code,
+            };
+            format!(r#"<div class="{class}">{code}</div>"#)
+        };
         if let Some(diagram) = &settings.diagram
             && let Some(image) = diagram_image(source, language, &diagram.alt)
         {
             if diagram.echo {
-                return self.highlighter.render(source, language) + &image;
+                return source_block(self.highlighter.render(source, language)) + &image;
             }
             return image;
         }
@@ -3158,8 +3181,10 @@ impl Renderer<'_, '_> {
             Some(notes) => (notes.source.as_str(), notes.markers.as_slice()),
             None => (source, &[][..]),
         };
-        self.highlighter
-            .presented(source, language, &settings, markers)
+        source_block(
+            self.highlighter
+                .presented(source, language, &settings, markers),
+        )
     }
 
     fn embed(&mut self, target: &str, kind: &EmbedKind) -> Result<String, SiteError> {
@@ -3214,7 +3239,12 @@ impl Renderer<'_, '_> {
                     let (source, output) = embeds::visibility(kind, &cell.outputs);
                     html.push_str("<div class=\"code-cell\">");
                     if source {
-                        html.push_str(&self.highlighter.render(&cell.source, Some(&cell.language)));
+                        html.push_str(&self.present_code(
+                            &cell.source,
+                            Some(&cell.language),
+                            Default::default(),
+                            None,
+                        ));
                     }
                     if output {
                         for value in &cell.outputs {

@@ -42,7 +42,7 @@ pub(super) fn document_defaults(
             }
             "params" | "layout" | "bibliography" | "csl" | "nocite" | "tbl-colwidths"
             | "subtitle" | "description" | "author" | "date" | "toc" | "toc-depth"
-            | "number-sections" | "number-depth" => {}
+            | "number-sections" | "number-depth" | "code-overflow" | "code-tools" => {}
             key @ ("fig-width" | "fig-height" | "fig-align" | "out-width" | "out-height") => {
                 if let Some(value) = parse_option(key, Value::Yaml(&entry.value, source), engine) {
                     apply(
@@ -352,6 +352,7 @@ fn supported(key: &str) -> bool {
         || matches!(
             key,
             "code-annotations"
+                | "code-overflow"
                 | "code-fold"
                 | "code-summary"
                 | "filename"
@@ -435,6 +436,10 @@ fn parse_option(
                     Some("below" | "hover" | "select" | "none")
                 ) =>
         {
+            ParsedOption::Presentation
+        }
+        "code-overflow" => {
+            crate::ir::CodeOverflow::parse(&value.string()?)?;
             ParsedOption::Presentation
         }
         "code-fold" if value.boolean().is_some() || value.string().as_deref() == Some("show") => {

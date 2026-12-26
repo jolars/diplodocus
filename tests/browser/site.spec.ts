@@ -877,6 +877,25 @@ test("client navigation initializes code and tabsets on every visit without dupl
   }
 });
 
+test("code tools survive client navigation and wrapping preserves clipboard text", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/");
+  for (let visit = 0; visit < 2; visit++) {
+    await followFixtureLink(page, "/console-output/index.html");
+    const tools = page.getByRole("group", { name: "Code visibility" });
+    await expect(tools).toBeVisible();
+    const example = page.locator("main .code-source").filter({ hasText: "long.txt" });
+    await expect(example).toBeVisible();
+    await example.getByRole("button", { name: "Copy code" }).click();
+    await expect(example.getByRole("status")).toHaveText("Copied!");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("abcdefghij".repeat(15) + "\n");
+    await tools.getByRole("button", { name: "Hide all code" }).press("Enter");
+    await expect(example).toBeHidden();
+    await followFixtureLink(page, "/overview.html");
+    await expect(tools).toHaveCount(0);
+  }
+});
+
 test("client navigation cancels stale responses when another link or Back wins", async ({ page }) => {
   await page.goto("/overview.html");
   const pending: { release: () => void; finished: Promise<void> }[] = [];
@@ -2117,6 +2136,12 @@ test("console output stays separate and plain with and without JavaScript", asyn
         expect(await source.locator("span").count()).toBeGreaterThan(0);
         const wide = output.locator("pre").filter({ hasText: "-".repeat(160) });
         if (language === "python") {
+          const tools = page.getByRole("group", { name: "Code visibility" });
+          const wrapped = page.locator("main .code-overflow-wrap").filter({ hasText: "long.txt" }).locator("pre");
+          const longLine = "abcdefghij".repeat(15);
+          expect(await wrapped.textContent()).toBe(longLine + "\n");
+          expect(await wrapped.evaluate(pre => pre.scrollWidth <= pre.clientWidth)).toBe(true);
+          expect(await source.evaluate(pre => pre.scrollWidth > pre.clientWidth)).toBe(true);
           const fold = page.locator("details.code-fold");
           await expect(fold.locator("summary")).toHaveText("Show the separator");
           await expect(fold.locator("pre")).toBeHidden();
@@ -2129,6 +2154,21 @@ test("console output stays separate and plain with and without JavaScript", asyn
             await fold.getByRole("button", { name: "Annotation 1" }).click();
           }
           await expect(note).toBeVisible();
+          if (javaScriptEnabled) {
+            await tools.getByRole("button", { name: "Hide all code" }).click();
+            await expect(source).toBeHidden();
+            await expect(wrapped).toBeHidden();
+            await expect(page.getByText("long.txt")).toBeHidden();
+            await expect(fold.locator("pre")).toBeHidden();
+            await expect(wide).toBeVisible();
+            await tools.getByRole("button", { name: "Show all code" }).click();
+            await expect(source).toBeVisible();
+            await expect(wrapped).toBeVisible();
+            await expect(fold.locator("pre")).toBeVisible();
+            await expect(page.locator("main pre code").filter({ hasText: "print('Output from hidden source')" })).toHaveCount(0);
+          } else {
+            await expect(tools).toHaveCount(0);
+          }
         }
         expect(await wide.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
         await expect(wide).toHaveAttribute("tabindex", "0");

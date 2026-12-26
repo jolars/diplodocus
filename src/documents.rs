@@ -962,6 +962,11 @@ impl AdapterContext<'_> {
                 let class = token.text().trim_start_matches('.');
                 if class == "numberLines" {
                     presentation.line_numbers = Some(true);
+                } else if let Some(overflow) = class
+                    .strip_prefix("code-overflow-")
+                    .and_then(crate::ir::CodeOverflow::parse)
+                {
+                    presentation.overflow = Some(overflow);
                 } else if language.is_none() {
                     language = Some(class.to_owned());
                 }

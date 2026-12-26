@@ -730,6 +730,42 @@ blockquote,
   box-shadow: -3px 0 var(--callout-border);
 }
 
+.code-overflow-wrap pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.code-overflow-wrap .code-lines > code {
+  width: auto;
+}
+
+.code-tools:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-block: 1rem;
+}
+
+.code-tools button {
+  padding: .375rem .75rem;
+  border: 1px solid var(--border);
+  border-radius: .375rem;
+  background: var(--background);
+  color: var(--link);
+  font: inherit;
+  font-size: .875rem;
+  cursor: pointer;
+}
+
+.code-tools button:hover {
+  border-color: currentColor;
+}
+
+.code-tools button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .code-fold {
   margin-block: 1rem;
 }

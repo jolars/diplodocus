@@ -497,6 +497,26 @@ pub struct CodeCell {
     pub span: SourceSpan,
 }
 
+/// How long source lines fit within a guide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CodeOverflow {
+    /// Break long lines visually without changing their text.
+    Wrap,
+    /// Keep each line intact and allow horizontal scrolling.
+    Scroll,
+}
+
+impl CodeOverflow {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "wrap" => Some(Self::Wrap),
+            "scroll" => Some(Self::Scroll),
+            _ => None,
+        }
+    }
+}
+
 /// Display options for code, independent of execution.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CodePresentation {
@@ -508,6 +528,9 @@ pub struct CodePresentation {
     pub annotations: Option<String>,
     /// Filename shown above the source.
     pub filename: Option<String>,
+    /// Override the page's handling of long source lines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overflow: Option<CodeOverflow>,
     /// Override page-wide line numbering.
     pub line_numbers: Option<bool>,
     /// First displayed line number.
@@ -540,6 +563,7 @@ impl CodePresentation {
 
     pub(crate) fn set(&mut self, key: &str, value: &str) {
         match key {
+            "code-overflow" => self.overflow = CodeOverflow::parse(value),
             "code-annotations" => self.annotations = Some(value.to_owned()),
             "filename" => self.filename = Some(value.to_owned()),
             "code-line-numbers" => self.line_numbers = value.parse().ok(),

@@ -1,9 +1,16 @@
+---
+code-tools: true
+code-overflow: wrap
+---
+
 # Python console output
 
 Code keeps its shaded background and syntax colors. Results appear separately.
 
 ```{python}
 #| label: console-example
+#| code-overflow: scroll
+# abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij
 print('  <result>& "quoted"\n    second line')
 ```
 
@@ -11,6 +18,7 @@ print('  <result>& "quoted"\n    second line')
 #| code-fold: true
 #| code-summary: Show the separator
 #| code-annotations: select
+#| code-line-numbers: true
 print('-' * 160)  # <1>
 ```
 
@@ -52,4 +60,8 @@ png += png_chunk(b'IHDR', struct.pack('!2I5B', width, height, 8, 2, 0, 0, 0))
 png += png_chunk(b'IDAT', zlib.compress(rows))
 png += png_chunk(b'IEND', b'')
 Image(data=png)
+```
+
+```{.text .numberLines filename="long.txt"}
+abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij
 ```
