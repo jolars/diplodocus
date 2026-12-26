@@ -1011,9 +1011,13 @@ must stay inside the declared repository. GFM accepts `.md`; QMD accepts
 `.md` and `.qmd`. Double-quote paths containing spaces.
 
 Partials cannot declare frontmatter. The main page owns metadata, execution
-settings, and the working directory for included cells. Including a file does
-not change whether it also appears as a standalone page; keep partials outside
-the collection directory when they should have no route. Missing files and
+settings, and the working directory for included cells. In a QMD collection,
+start a file or directory name with an underscore (for example, `_intro.qmd`
+or `_parts/setup.md`) to include content without publishing it as a page.
+You can still configure such a file as an explicit page. In GFM, keep
+partials outside the collection directory to avoid publishing them.
+
+Missing files and
 include cycles fail validation, with diagnostics pointing to the original
 source and include chain.
 

@@ -410,6 +410,7 @@ pub(super) fn discover(
         for entry in entries {
             if entry.file_name() == ".git"
                 || entry.file_name() == "_freeze"
+                || format.is_partial(Path::new(&entry.file_name()))
                 || crate::generated_storage::is_reserved(&entry.path())
             {
                 continue;

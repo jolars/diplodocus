@@ -8,10 +8,11 @@ impl PreviewSources {
         &self,
         path: &Path,
     ) -> Option<&(PathBuf, ContentConfiguration, ResolvedRepositoryPaths)> {
-        let mut matches = self
-            .collections
-            .iter()
-            .filter(|(root, config, _)| path.starts_with(root) && config.format.matches_path(path));
+        let mut matches = self.collections.iter().filter(|(root, config, _)| {
+            path.strip_prefix(root)
+                .is_ok_and(|relative| !config.format.is_partial(relative))
+                && config.format.matches_path(path)
+        });
         let entry = matches.next()?;
         (matches.next().is_none()
             && matches!(

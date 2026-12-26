@@ -63,6 +63,14 @@ pub enum AuthoredFormat {
 }
 
 impl AuthoredFormat {
+    /// Only automatic discovery treats underscore-prefixed paths as partials.
+    pub(crate) fn is_partial(self, relative: &std::path::Path) -> bool {
+        self == Self::Qmd
+            && relative
+                .components()
+                .any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"_"))
+    }
+
     pub(crate) fn matches_path(self, path: &std::path::Path) -> bool {
         matches!(
             (

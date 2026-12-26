@@ -562,3 +562,42 @@ fn code_includes_diagnose_invalid_ranges_and_missing_files() {
         assert_eq!(&page[span.start..span.end], directive);
     }
 }
+
+#[test]
+fn qmd_discovery_skips_partials_but_allows_includes_and_explicit_pages() {
+    let root = workspace("qmd");
+    let config = root.read("diplodocus.yaml");
+    root.write(
+        "diplodocus.yaml",
+        config.replace("pages/index.qmd", "pages"),
+    );
+    root.write("pages/index.qmd", "# Main\n\n{{< include _intro.qmd >}}\n");
+    root.write(
+        "pages/_intro.qmd",
+        "First.\n\n{{< include _parts/setup.md >}}\n",
+    );
+    root.write("pages/_parts/setup.md", "Second.\n");
+    root.write("pages/_unused.md", "{{< include missing.md >}}\n");
+    let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+    assert_eq!(sources.prepared_pages().len(), 1);
+    let source = sources.prepared_pages().values().next().unwrap().source();
+    assert!(source.contains("First."));
+    assert!(source.contains("Second."));
+
+    root.write("diplodocus.yaml", config.replace("index.qmd", "_intro.qmd"));
+    let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+    assert_eq!(sources.prepared_pages().len(), 1);
+}
+
+#[test]
+fn gfm_discovery_keeps_underscore_pages() {
+    let root = workspace("gfm");
+    root.write(
+        "diplodocus.yaml",
+        root.read("diplodocus.yaml")
+            .replace("pages/index.md", "pages"),
+    );
+    root.write("pages/_intro.md", "# Intro\n");
+    let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+    assert_eq!(sources.prepared_pages().len(), 1);
+}

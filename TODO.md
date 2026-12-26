@@ -152,7 +152,7 @@ The gaps below concern writing and rendering guides for the web.
 
 ### 1. Everyday compatibility
 
-- [ ] Skip underscore-prefixed files and directories when discovering QMD
+- [x] Skip underscore-prefixed files and directories when discovering QMD
   pages. Keep [includes](https://quarto.org/docs/authoring/includes.html)
   available to preview and execution.
 - [ ] Honor [warning and message controls](https://quarto.org/docs/computations/execution-options.html)

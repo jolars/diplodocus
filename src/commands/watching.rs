@@ -1160,13 +1160,19 @@ impl Observer {
                 path: root.clone(),
             };
             let references = self.authored_references.entry(index).or_default();
+            let discovery_root = root.join(&content.path);
             discover(
-                &root.join(&content.path),
+                &discovery_root,
                 &self.output,
                 &mut observed,
                 &mut pages,
                 &mut self.directories,
                 &|p, is_dir| {
+                    if p.strip_prefix(&discovery_root)
+                        .is_ok_and(|relative| content.format.is_partial(relative))
+                    {
+                        return false;
+                    }
                     is_dir
                         || content.format == crate::documents::AuthoredFormat::Rmd
                         || content.format.matches_path(p)
@@ -2683,6 +2689,30 @@ packages:
         tokio::time::advance(Duration::from_millis(100)).await;
         poll_change_once(&mut watcher).await;
         assert_ne!(watcher.pending.as_ref().unwrap().0, first);
+    }
+
+    #[test]
+    fn watches_only_referenced_qmd_partials() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("diplodocus.yaml");
+        fs::write(&config, "project: {name: Includes}\nrepositories:\n  - {id: repo, path: .}\ncontent:\n  - {id: guide, owner: project, repository: repo, path: docs, mount: '', format: qmd}\n").unwrap();
+        let docs = root.path().join("docs");
+        fs::create_dir_all(docs.join("_parts")).unwrap();
+        fs::write(
+            docs.join("index.qmd"),
+            "# Main\n\n{{< include _parts/setup.md >}}\n",
+        )
+        .unwrap();
+        let part = docs.join("_parts/setup.md");
+        let unused = docs.join("_unused.qmd");
+        fs::write(&unused, "Unused").unwrap();
+        let mut observer = Observer::new(&config, &root.path().join("site")).unwrap();
+        assert_eq!(observer.capture()[&part], "NotFound");
+        fs::write(&part, "First").unwrap();
+        let first = observer.capture();
+        assert!(!first.contains_key(&unused));
+        fs::write(&part, "Second").unwrap();
+        assert_ne!(observer.capture()[&part], first[&part]);
     }
 
     #[test]
