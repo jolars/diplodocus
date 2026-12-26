@@ -147,3 +147,62 @@ The gaps below concern writing and rendering guides for the web.
   HTML, Markdown, and boolean metadata. [Quarto
   shortcodes](https://quarto.org/docs/authoring/shortcodes.html) [Quarto
   conditional content](https://quarto.org/docs/authoring/conditional.html)
+
+## Quarto compatibility roadmap
+
+### 1. Everyday compatibility
+
+- [ ] Skip underscore-prefixed files and directories when discovering QMD
+  pages. Keep [includes](https://quarto.org/docs/authoring/includes.html)
+  available to preview and execution.
+- [ ] Honor [warning and message controls](https://quarto.org/docs/computations/execution-options.html)
+  in document defaults and individual cells where the engine supports them.
+- [ ] Support `code-overflow: wrap` and `scroll` on pages, cells, and fences,
+  plus page-wide [code tools](https://quarto.org/docs/output-formats/html-code.html)
+  for showing and hiding source.
+- [ ] Extend [conditional content](https://quarto.org/docs/authoring/conditional.html)
+  to spans and code blocks.
+- [ ] Assess how to resolve links and nested includes from the main document
+  without breaking guides that use paths relative to the partial.
+
+### 2. Executable cross-references
+
+- [ ] Give executable [listings](https://quarto.org/docs/authoring/cross-references.html#code-listings)
+  their own `lst-label` and `lst-cap`, independent of output captions.
+- [ ] Generate [subfigure](https://quarto.org/docs/authoring/cross-references.html#subfigures)
+  targets such as `@fig-plot-1` and support `fig-subcap: true`.
+- [ ] Allow independent labels for [subtables](https://quarto.org/docs/authoring/cross-references.html#subtables).
+
+### 3. Scientific writing
+
+- [ ] Support [theorems and proofs](https://quarto.org/docs/authoring/cross-references.html#theorems-and-proofs),
+  including lemmas, corollaries, propositions, conjectures, definitions,
+  examples, exercises, solutions, and remarks.
+- [ ] Support `fig-cap-location`, `tbl-cap-location`, and computed captions.
+- [ ] Allow custom [cross-reference prefixes and numbering](https://quarto.org/docs/authoring/cross-reference-options.html).
+
+### 4. Guide navigation
+
+- [ ] Derive [breadcrumbs and previous and next links](https://quarto.org/docs/websites/website-navigation.html)
+  from the guide navigation order.
+- [ ] Preview [draft pages](https://quarto.org/docs/websites/website-drafts.html)
+  marked with `draft: true` and exclude them from published sites.
+
+### 5. Authoring workflows
+
+- [ ] Render Markdown in [variables](https://quarto.org/docs/authoring/variables.html).
+- [ ] Override [execution parameters](https://quarto.org/docs/computations/parameters.html)
+  with `-P` and `--execute-params`.
+- [ ] Expand [title blocks](https://quarto.org/docs/authoring/title-blocks.html)
+  with abstracts, keywords, affiliations, ORCID identifiers, and formatted dates.
+- [ ] Support [appendices](https://quarto.org/docs/authoring/appendices.html),
+  citation information, and reuse licenses.
+- [ ] Select [project profiles](https://quarto.org/docs/projects/profiles.html).
+- [ ] Generate [document listings](https://quarto.org/docs/websites/website-listings.html)
+  from page metadata.
+
+### 6. Automatic API linking
+
+- [ ] Implement [`code-link`](https://quarto.org/docs/output-formats/html-code.html#code-linking)
+  for highlighted code. Resolve names by language, link only unambiguous
+  public APIs, and preserve the original source when copying code.
