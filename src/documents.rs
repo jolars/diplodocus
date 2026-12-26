@@ -42,7 +42,7 @@ pub use fragments::{MarkdownFragmentOrigin, MarkdownFragmentParse, parse_markdow
 pub(crate) use layout::PageLayout;
 pub(crate) use preparation::prepare_collection_document_with_resources;
 pub(crate) use preparation::prepare_document_with_resources;
-pub use preparation::{PreparedDocument, QmdPreparation, prepare_collection_document};
+pub use preparation::{FreezeMode, PreparedDocument, QmdPreparation, prepare_collection_document};
 pub use rmarkdown::{RmdPreparation, parse_evaluated_rmd, prepare_rmd_document};
 
 /// Authored Markdown profile selected by a content collection.

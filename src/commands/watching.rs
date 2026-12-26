@@ -2696,6 +2696,23 @@ packages:
         }
     }
 
+    #[tokio::test]
+    async fn automatic_freeze_acknowledges_its_own_writes_and_keeps_external_edits() {
+        let root = tempfile::tempdir().unwrap();
+        let mut watcher = journal_watcher(root.path(), &[]);
+        let manifest = "_freeze/repo/guide/page.qmd/manifest.json";
+        let path = root.path().join(manifest);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "first").unwrap();
+        watcher.acknowledge(generated_attempt(root.path(), &[manifest]));
+        assert_eq!(watcher.observer.capture(), watcher.attempted);
+        fs::write(&path, "second").unwrap();
+        let attempt = generated_attempt(root.path(), &[manifest]);
+        fs::write(&path, "external").unwrap();
+        watcher.acknowledge(attempt);
+        assert_ne!(watcher.observer.capture(), watcher.attempted);
+    }
+
     #[test]
     fn watches_frozen_publication_and_replacement() {
         let root = tempfile::tempdir().unwrap();

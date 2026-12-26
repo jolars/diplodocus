@@ -32,6 +32,48 @@ pub struct PreparedDocument {
     pub preparation: Option<QmdPreparation>,
 }
 
+/// How an eligible QMD guide uses saved results during a build.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "serde_json::Value", into = "serde_json::Value")]
+pub enum FreezeMode {
+    /// Follow the collection's normal execution and caching policy.
+    #[default]
+    Off,
+    /// Require current results from an explicit refresh.
+    Manual,
+    /// Execute and save the guide if results are missing or stale.
+    Auto,
+}
+
+// Keep the original boolean representation for existing preparation records.
+impl From<FreezeMode> for serde_json::Value {
+    fn from(mode: FreezeMode) -> Self {
+        match mode {
+            FreezeMode::Off => false.into(),
+            FreezeMode::Manual => true.into(),
+            FreezeMode::Auto => "auto".into(),
+        }
+    }
+}
+
+impl TryFrom<serde_json::Value> for FreezeMode {
+    type Error = &'static str;
+    fn try_from(value: serde_json::Value) -> Result<Self, Self::Error> {
+        match value {
+            serde_json::Value::Bool(false) => Ok(Self::Off),
+            serde_json::Value::Bool(true) => Ok(Self::Manual),
+            serde_json::Value::String(s) if s == "auto" => Ok(Self::Auto),
+            _ => Err("expected true, false, or auto"),
+        }
+    }
+}
+
+impl FreezeMode {
+    fn is_off(&self) -> bool {
+        *self == Self::Off
+    }
+}
+
 /// Pure preparation under `qmd-mvp-v1`, before runtime or package selection.
 ///
 /// Valid disabled pages retain their cells and options. This record is not an
@@ -41,9 +83,9 @@ pub struct PreparedDocument {
 pub struct QmdPreparation {
     /// Effective inheritable options with winning declaration origins.
     pub defaults: ExecutionDefaults,
-    /// Use explicitly saved results for eligible cells during routine builds.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub freeze: bool,
+    /// Policy for reusing saved results for eligible cells.
+    #[serde(default, skip_serializing_if = "FreezeMode::is_off")]
+    pub freeze: FreezeMode,
     /// Top-level `execute: false`, which no cell can override.
     pub page_veto: bool,
     /// Fences, inline expressions, and parameter setup in execution order.

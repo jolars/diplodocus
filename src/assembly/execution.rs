@@ -1,4 +1,5 @@
 use super::*;
+use crate::documents::FreezeMode;
 use crate::execution::{ExecutionContext, ExecutionPage, PageExecutionRequest};
 #[cfg(target_os = "linux")]
 use crate::execution::{ExecutionEngine, JupyterEngine, identity::RepositoryFile};
@@ -45,9 +46,11 @@ impl WorkspaceSources {
                 .iter()
                 .filter(|(id, page)| {
                     self.jupyter_page(page)
-                        && self
-                            .guide_run
-                            .selects(id, page.preparation().is_some_and(|p| p.freeze))
+                        && self.guide_run.selects(
+                            id,
+                            page.preparation()
+                                .is_some_and(|p| p.freeze != FreezeMode::Off),
+                        )
                 })
                 .collect();
             order.sort_by_key(|(_, page)| (page.collection, &page.relative));
@@ -112,10 +115,19 @@ impl WorkspaceSources {
                     deadlines: options.deadlines,
                     cancellation: Box::pin(&mut options.cancellation),
                 };
-                let result = if preparation.freeze && !self.guide_run.refreshing() {
-                    frozen::restore_jupyter(&self, page, request, context)
-                        .map_err(|error| self.frozen_error(page, error))?
+                let restored =
+                    if preparation.freeze != FreezeMode::Off && !self.guide_run.refreshing() {
+                        frozen::restore_jupyter(&self, page, &request, &context)
+                            .map_err(|error| self.frozen_error(page, error))?
+                    } else {
+                        None
+                    };
+                let result = if let Some(result) = restored {
+                    result
                 } else {
+                    if preparation.freeze == FreezeMode::Auto {
+                        self.guide_run.record_refresh(id);
+                    }
                     #[cfg(not(target_os = "linux"))]
                     return Err(
                         std::io::Error::other("Live Jupyter execution requires Linux").into(),
@@ -144,7 +156,7 @@ impl WorkspaceSources {
                             &self.paths,
                             page.collection,
                         );
-                        if !self.guide_run.refreshing()
+                        if preparation.freeze == FreezeMode::Off
                             && !crate::incremental::bypassed()
                             && collection.incremental.cache
                                 != crate::configuration::IncrementalCache::Off

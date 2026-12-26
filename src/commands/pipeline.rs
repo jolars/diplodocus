@@ -56,7 +56,7 @@ pub(super) async fn freeze(
         .await?;
     let resolved = resolve_executed_workspace(&executed)?;
     resolved.revalidate()?;
-    executed.publish_frozen(&resolved)?;
+    executed.publish_frozen(&resolved, &mut Default::default())?;
     executed.discard()?;
     Ok(())
 }
@@ -322,6 +322,7 @@ async fn prepare_snapshot_inner(
                 .map_err(crate::snapshots::SnapshotError::Io)?;
             Ok::<_, crate::snapshots::SnapshotError>(snapshot)
         })?;
+        executed.publish_frozen(&resolved, &mut attempt.writes)?;
         if attempt.watch_sources && !publish_snapshot {
             attempt.preview =
                 super::preview_edits::PreviewSources::new(executed.sources(), &resolved);

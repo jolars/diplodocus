@@ -212,3 +212,94 @@ fn frozen_results_are_portable_checked_and_refreshed_explicitly() {
     assert_eq!(root.read("offline/page.md"), snapshot);
     assert_eq!(root.read("offline/page.html"), html);
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn auto_refreshes_only_missing_or_stale_guides_after_validation() {
+    let root = workspace();
+    let guide = GUIDE.replace("freeze: true", "freeze: auto");
+    root.write("docs/page.qmd", &guide);
+    let live = |command: &str| {
+        Command::new(env!("CARGO_BIN_EXE_diplodocus"))
+            .current_dir(root.path())
+            .arg(command)
+            .output()
+            .unwrap()
+    };
+    let run = |command: &str| {
+        let output = live(command);
+        assert!(
+            output.status.success(),
+            "{command}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    rejected(&root, &["check"]);
+    assert!(!root.path().join("_freeze").exists());
+    run("build");
+    root.remove("docs/ran");
+    let first = root.read(MANIFEST);
+    assert!(root.read("site/page.html").contains("The answer is 43."));
+    success(&root, &["check"]);
+    success(&root, &["build", "--no-cache"]);
+    assert!(!root.path().join("docs/ran").exists());
+    assert_eq!(root.read(MANIFEST), first);
+
+    // Reuse a current page even while another page needs a kernel.
+    root.write(
+        "docs/second.qmd",
+        guide
+            .replace("# Frozen", "# Second")
+            .replace("'ran'", "'second'"),
+    );
+    run("extract");
+    root.remove("docs/second");
+    assert!(!root.path().join("docs/ran").exists());
+    root.remove("docs/second.qmd");
+
+    let edited = guide.replace("count: 42", "count: 9");
+    root.write("docs/page.qmd", &edited);
+    rejected(&root, &["check"]);
+    assert_eq!(root.read(MANIFEST), first);
+    run("extract");
+    root.remove("docs/ran");
+    let updated = root.read(MANIFEST);
+    assert_ne!(updated, first);
+    success(&root, &["build"]);
+    assert!(root.read("site/page.html").contains("The answer is 10."));
+
+    root.write("data.txt", "changed");
+    run("build");
+    root.remove("docs/ran");
+    let current = root.read(MANIFEST);
+    assert_ne!(current, updated);
+
+    root.write(
+        "docs/page.qmd",
+        edited.replace("Path('ran').touch()", "raise ValueError('bad refresh')"),
+    );
+    assert!(!live("build").status.success());
+    assert_eq!(root.read(MANIFEST), current);
+    // A successful kernel run can still produce invalid documentation.
+    root.write("docs/page.qmd", edited.replace("Path('ran').touch()",
+        "from IPython.display import Markdown\ndisplay(Markdown('[`missing-generated-reference`]'))"));
+    let invalid = live("extract");
+    let error = String::from_utf8_lossy(&invalid.stderr);
+    assert!(
+        !invalid.status.success() && error.contains("unresolved-item-reference"),
+        "{error}"
+    );
+    assert_eq!(root.read(MANIFEST), current);
+    root.write("docs/page.qmd", &edited);
+    success(&root, &["build"]);
+
+    // Reject tampered results without silently authorizing a fallback run.
+    root.write(MANIFEST, current.replace("Frozen counts", "Damaged counts"));
+    rejected(&root, &["build"]);
+    assert!(!root.path().join("docs/ran").exists());
+    success(&root, &["freeze", "docs/page.qmd"]);
+    root.remove("docs/ran");
+    success(&root, &["check"]);
+    success(&root, &["freeze", "--all"]);
+    root.remove("docs/ran");
+}

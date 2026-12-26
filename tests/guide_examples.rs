@@ -286,6 +286,17 @@ fn assert_shared_guide(extension: &str, guide: &str, format: &str, failure: &str
         success(command(&root, &["build", "--no-cache"]));
         assert!(!root.path().join("docs/executed").exists());
         assert_eq!(root.read("site/guide.html"), html);
+        // Switching policy changes the source. Refresh once, then reuse both
+        // sessions and the visible and hidden R plots on the next build.
+        root.write(
+            &guide_path,
+            format!("---\nexecute:\n  freeze: auto\n---\n\n{guide}"),
+        );
+        success(command(&root, &["extract"]));
+        root.remove("docs/executed");
+        success(command(&root, &["build"]));
+        assert!(!root.path().join("docs/executed").exists());
+        assert_eq!(root.read("site/guide.html"), html);
         root.write(
             "generated_demo/__init__.py",
             "def answer():\n    return 17\n",

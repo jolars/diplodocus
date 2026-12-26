@@ -884,16 +884,37 @@ fn output_options_validate_each_tier_and_preserve_cell_source() {
 
 #[test]
 fn freeze_is_a_page_policy_and_never_grants_execution() {
-    for (value, expected) in [("true", true), ("false", false)] {
+    use diplodocus::documents::FreezeMode;
+    for (value, expected) in [
+        ("true", FreezeMode::Manual),
+        ("false", FreezeMode::Off),
+        ("auto", FreezeMode::Auto),
+        ("'auto'", FreezeMode::Auto),
+    ] {
         let source = format!("---\nexecute:\n  freeze: {value}\n---\n\n```{{python}}\npass\n```\n");
         for execute in [false, true] {
             let page = prepare(&source, execute).preparation.unwrap();
             assert_eq!(page.freeze, expected);
+            let wire = serde_json::to_value(&page).unwrap();
+            assert_eq!(
+                wire.get("freeze").cloned().unwrap_or(json!(false)),
+                match expected {
+                    FreezeMode::Off => json!(false),
+                    FreezeMode::Manual => json!(true),
+                    FreezeMode::Auto => json!("auto"),
+                }
+            );
+            assert_eq!(
+                serde_json::from_value::<diplodocus::documents::QmdPreparation>(wire).unwrap(),
+                page
+            );
             assert_eq!(page.execution_eligible, execute);
         }
     }
     for source in [
-        "---\nexecute:\n  freeze: auto\n---\n",
+        "---\nexecute:\n  freeze: always\n---\n",
+        "---\nexecute:\n  freeze: 'true'\n---\n",
+        "```{python}\n#| freeze: auto\npass\n```\n",
         "```{python}\n#| freeze: true\npass\n```\n",
     ] {
         assert!(prepare(source, true).preparation.is_none());

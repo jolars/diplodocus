@@ -9,18 +9,18 @@ use crate::execution::{
 };
 use crate::ir::{CellOption, CellOptionSource, CodeCell, MetadataEntry, MetadataValue};
 
-use super::error;
 use super::scalars::Value;
+use super::{FreezeMode, error};
 
 pub(super) fn document_defaults(
     source: &str,
     metadata: Option<&MetadataValue>,
     engine: Option<ExecutionEngine>,
     diagnostics: &mut Vec<Diagnostic>,
-) -> (EffectiveCellOptions, bool, bool) {
+) -> (EffectiveCellOptions, bool, FreezeMode) {
     let mut options = EffectiveCellOptions::default();
     let mut veto = false;
-    let mut freeze = false;
+    let mut freeze = FreezeMode::Off;
     let Some(MetadataValue::Mapping { entries, .. }) = metadata else {
         // The authority validator already diagnoses a non-mapping document.
         return (options, veto, freeze);
@@ -127,14 +127,18 @@ pub(super) fn document_defaults(
                             continue;
                         }
                         if key == "freeze" {
-                            if let Some(value) = Value::Yaml(&option.value, source).boolean() {
-                                freeze = value;
-                            } else {
-                                diagnostics.push(error(
+                            let value = Value::Yaml(&option.value, source);
+                            match value.boolean() {
+                                Some(true) => freeze = FreezeMode::Manual,
+                                Some(false) => freeze = FreezeMode::Off,
+                                None if value.string().as_deref() == Some("auto") => {
+                                    freeze = FreezeMode::Auto
+                                }
+                                None => diagnostics.push(error(
                                     DiagnosticCode::InvalidQmdMetadata,
-                                    "Document `execute.freeze` must be true or false.",
+                                    "Document `execute.freeze` must be true, false, or auto.",
                                     option.span,
-                                ));
+                                )),
                             }
                             continue;
                         }

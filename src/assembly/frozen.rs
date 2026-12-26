@@ -1,6 +1,8 @@
 //! Portable guide results. Only the manifest commits a new generation.
 //! Treat checked-in records as untrusted input, just like snapshots.
+use super::r_native::GeneratedWrites;
 use super::*;
+use crate::documents::FreezeMode;
 use crate::ir::{DocumenterOutput, GuideExampleOutcome};
 use crate::snapshots::StoredPage;
 use crate::validation::ContentAsset;
@@ -29,6 +31,8 @@ enum Results {
     Jupyter(Box<StoredPage>),
     Native(Vec<GuideExampleOutcome>),
 }
+
+type SavedResults = (Results, BTreeMap<String, ContentAsset>);
 
 struct Store {
     root: PathBuf,
@@ -128,14 +132,25 @@ impl Store {
         Ok(path)
     }
 
-    fn load(&self) -> io::Result<(Results, BTreeMap<String, ContentAsset>)> {
+    fn load(&self, auto: bool) -> io::Result<Option<SavedResults>> {
+        match self.read_results() {
+            Ok(None) if !auto => Err(invalid("stale results")),
+            Err(error) if auto && error.kind() == io::ErrorKind::NotFound => Ok(None),
+            result => result,
+        }
+    }
+
+    fn read_results(&self) -> io::Result<Option<SavedResults>> {
         let dir = self.directory(false)?;
         let manifest: Manifest = serde_json::from_slice(&read(&dir.join("manifest.json"))?)?;
-        if manifest.schema != SCHEMA || manifest.inputs != self.inputs {
-            return Err(invalid("incompatible or stale results"));
+        if manifest.schema != SCHEMA {
+            return Err(invalid("incompatible frozen results"));
         }
         if manifest.digest != fingerprint_bytes(&serde_json::to_vec(&manifest.results)?) {
             return Err(invalid("damaged results"));
+        }
+        if manifest.inputs != self.inputs {
+            return Ok(None);
         }
         let mut assets = BTreeMap::new();
         let mut load = |fingerprint: &Fingerprint, media: &str| -> io::Result<()> {
@@ -173,10 +188,15 @@ impl Store {
                 }
             }
         }
-        Ok((manifest.results, assets))
+        Ok(Some((manifest.results, assets)))
     }
 
-    fn publish(self, results: Results, assets: &BTreeMap<String, ContentAsset>) -> io::Result<()> {
+    fn publish(
+        self,
+        results: Results,
+        assets: &BTreeMap<String, ContentAsset>,
+        writes: &mut GeneratedWrites,
+    ) -> io::Result<()> {
         let dir = self.directory(true)?;
         let manifest = Manifest {
             schema: SCHEMA.into(),
@@ -190,9 +210,9 @@ impl Store {
             if fingerprint_bytes(&asset.bytes).value != *key {
                 return Err(invalid("asset changed during publication"));
             }
-            publish(&dir, key, &asset.bytes)?;
+            publish(&dir, key, &asset.bytes, writes)?;
         }
-        publish(&dir, "manifest.json", &bytes)
+        publish(&dir, "manifest.json", &bytes, writes)
     }
 }
 
@@ -203,25 +223,42 @@ fn read(path: &Path) -> io::Result<Vec<u8>> {
     fs::read(path)
 }
 
-fn publish(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+fn publish(dir: &Path, name: &str, bytes: &[u8], writes: &mut GeneratedWrites) -> io::Result<()> {
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
     temp.write_all(bytes)?;
-    temp.persist(dir.join(name))?;
+    let path = dir.join(name);
+    temp.persist(&path)?;
+    writes.insert(path, Some(fingerprint_bytes(bytes)));
     Ok(())
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) enum GuideRun {
-    #[default]
-    Build,
+    Build(BTreeSet<String>),
     Check,
     Refresh(BTreeSet<String>),
 }
 
+impl Default for GuideRun {
+    fn default() -> Self {
+        Self::Build(BTreeSet::new())
+    }
+}
+
 impl GuideRun {
+    pub(super) fn automatic(&self, mode: FreezeMode) -> bool {
+        matches!(self, Self::Build(_)) && mode == FreezeMode::Auto
+    }
+
+    pub(super) fn record_refresh(&mut self, id: &str) {
+        if let Self::Build(ids) = self {
+            ids.insert(id.to_owned());
+        }
+    }
+
     pub(super) fn selects(&self, id: &str, frozen: bool) -> bool {
         match self {
-            Self::Build => true,
+            Self::Build(_) => true,
             Self::Check => frozen,
             Self::Refresh(ids) => ids.contains(id),
         }
@@ -247,9 +284,10 @@ impl WorkspaceSources {
             }
         }
         if path.is_some() && selected.len() != 1 {
-            return Err(
-                invalid("Select one executable QMD guide with `execute.freeze: true`.").into(),
-            );
+            return Err(invalid(
+                "Select one executable QMD guide with `execute.freeze` set to true or auto.",
+            )
+            .into());
         }
         self.guide_run = GuideRun::Refresh(selected);
         Ok(())
@@ -277,17 +315,19 @@ impl WorkspaceSources {
 
 fn is_frozen(page: &PreparedPage) -> bool {
     page.preparation()
-        .is_some_and(|p| p.freeze && p.execution_eligible)
+        .is_some_and(|p| p.freeze != FreezeMode::Off && p.execution_eligible)
 }
 
 impl ExecutedWorkspace {
     pub(crate) fn publish_frozen(
         &self,
         resolved: &crate::validation::ResolvedWorkspace,
+        writes: &mut GeneratedWrites,
     ) -> Result<(), AssemblyError> {
         let sources = self.sources();
-        let GuideRun::Refresh(ids) = &sources.guide_run else {
-            unreachable!()
+        let ids = match &sources.guide_run {
+            GuideRun::Build(ids) | GuideRun::Refresh(ids) if !ids.is_empty() => ids,
+            _ => return Ok(()),
         };
 
         sources.revalidate()?;
@@ -337,7 +377,7 @@ impl ExecutedWorkspace {
                     Results::Native(examples.clone()),
                 )
             };
-            store.publish(results, &assets)?;
+            store.publish(results, &assets, writes)?;
         }
         Ok(())
     }
@@ -347,13 +387,17 @@ pub(super) fn restore_native(
     sources: &WorkspaceSources,
     page: &PreparedPage,
     plan: &[crate::documents::guide_examples::Example],
-) -> io::Result<(
-    Vec<GuideExampleOutcome>,
-    BTreeMap<DiagnosticPath, ContentAsset>,
-)> {
-    let (Results::Native(results), assets) =
-        Store::new(sources, page, plan.iter().map(|x| &x.package))?.load()?
+) -> io::Result<Option<super::guide_examples::GuideResults>> {
+    let store = Store::new(sources, page, plan.iter().map(|x| &x.package))?;
+    let Some((results, assets)) = store.load(
+        sources
+            .guide_run
+            .automatic(page.preparation().unwrap().freeze),
+    )?
     else {
+        return Ok(None);
+    };
+    let Results::Native(results) = results else {
         return Err(invalid("wrong engine"));
     };
     if plan.len() != results.len() {
@@ -376,36 +420,45 @@ pub(super) fn restore_native(
             }
         }
     }
-    Ok((results, images))
+    Ok(Some((results, images)))
 }
 
 pub(super) fn restore_jupyter(
     sources: &WorkspaceSources,
     page: &PreparedPage,
-    request: crate::execution::PageExecutionRequest,
-    context: crate::execution::ExecutionContext<'_>,
-) -> io::Result<PageExecutionResult> {
+    request: &crate::execution::PageExecutionRequest,
+    context: &crate::execution::ExecutionContext<'_>,
+) -> io::Result<Option<PageExecutionResult>> {
     use crate::execution::{
         PreparedExecution, assets::PageAssetStore, output_safety::AuthoredOutputContext,
     };
-    let (Results::Jupyter(stored), assets) = Store::new(sources, page, &[])?.load()? else {
+    let preparation = page.preparation().unwrap();
+    let Some((results, assets)) =
+        Store::new(sources, page, &[])?.load(sources.guide_run.automatic(preparation.freeze))?
+    else {
+        return Ok(None);
+    };
+    let Results::Jupyter(stored) = results else {
         return Err(invalid("wrong engine"));
     };
     let output_context = AuthoredOutputContext::new(
         page.location.clone(),
         request.page.collection.clone(),
-        page.preparation().unwrap().authored_anchors.clone(),
+        preparation.authored_anchors.clone(),
     );
-    let prepared =
-        PreparedExecution::checked(request, page.source.as_bytes().to_vec(), output_context)
-            .map_err(io::Error::other)?;
+    let prepared = PreparedExecution::checked(
+        request.clone(),
+        page.source.as_bytes().to_vec(),
+        output_context,
+    )
+    .map_err(io::Error::other)?;
     let checked = stored
         .restore(&prepared, &assets)
         .map_err(io::Error::other)?;
     let mut store = PageAssetStore::new(
         prepared.request().page.clone(),
-        context.repository_root,
-        context.asset_staging_directory,
+        context.repository_root.clone(),
+        context.asset_staging_directory.clone(),
     )
     .map_err(io::Error::other)?;
     for asset in stored.assets() {
@@ -413,5 +466,7 @@ pub(super) fn restore_jupyter(
             .stage_cached(asset, &assets[&asset.reference.fingerprint.value].bytes)
             .map_err(io::Error::other)?;
     }
-    PageExecutionResult::retain(checked, store).map_err(io::Error::other)
+    PageExecutionResult::retain(checked, store)
+        .map(Some)
+        .map_err(io::Error::other)
 }

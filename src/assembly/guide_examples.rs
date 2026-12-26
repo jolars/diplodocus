@@ -9,6 +9,11 @@ use std::io::Read;
 use std::process::Stdio;
 use std::time::Duration;
 
+pub(super) type GuideResults = (
+    Vec<GuideExampleOutcome>,
+    BTreeMap<DiagnosticPath, ContentAsset>,
+);
+
 type Plans = BTreeMap<String, (GuidePage, Vec<Example>)>;
 
 fn failure(page: &GuidePage, span: SourceSpan, message: impl Into<String>) -> AssemblyError {
@@ -181,17 +186,28 @@ impl WorkspaceSources {
         for (id, (page, examples)) in self.guide_plans()? {
             self.revalidate()?;
             let page = &page;
-            let frozen = page.preparation.as_ref().is_some_and(|p| p.freeze);
+            let frozen = page
+                .preparation
+                .as_ref()
+                .is_some_and(|p| p.freeze != crate::documents::FreezeMode::Off);
             if !self.guide_run.selects(&id, frozen) {
                 continue;
             }
-            let (results, assets) = if frozen && !self.guide_run.refreshing() {
+            let restored = if frozen && !self.guide_run.refreshing() {
                 let prepared = self.prepared_pages.get(&id).ok_or_else(|| {
                     std::io::Error::other("Frozen guide requires its source workspace")
                 })?;
                 frozen::restore_native(self, prepared, &examples)
                     .map_err(|error| self.frozen_error(prepared, error))?
             } else {
+                None
+            };
+            let (results, assets) = if let Some(results) = restored {
+                results
+            } else {
+                if frozen {
+                    self.guide_run.record_refresh(&id);
+                }
                 self.run_native_guide(&id, page, &examples, deadlines, cancellation)
                     .await?
             };
@@ -235,13 +251,7 @@ impl WorkspaceSources {
         examples: &[Example],
         deadlines: ExecutionDeadlines,
         cancellation: &mut ExecutionCancellation<'_>,
-    ) -> Result<
-        (
-            Vec<GuideExampleOutcome>,
-            BTreeMap<DiagnosticPath, ContentAsset>,
-        ),
-        AssemblyError,
-    > {
+    ) -> Result<GuideResults, AssemblyError> {
         let source_staging = self
             .bundles
             .deferred_guides

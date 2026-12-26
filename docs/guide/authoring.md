@@ -124,34 +124,43 @@ execute:
 ---
 ```
 
-Run the guide in an environment that has its dependencies. Use a path
-relative to your current directory.
+Choose how `build`, `extract`, and `serve` handle saved results.
+
+| `execute.freeze` | When results are current | When results are missing or stale |
+| --- | --- | --- |
+| `true` | Reuse them | Stop and print the refresh command |
+| `auto` | Reuse them | Run the guide and save the new results |
+| `false` (default) | Follow the collection’s execution and cache settings | Follow the same settings |
+
+Use `true` when the build environment lacks the guide’s dependencies. Use
+`auto` when the environment can run the guide and write to the checkout.
+Both modes reuse current results even with `--no-cache`. `check` reports
+missing or stale results without running cells or updating saved output.
+
+Any edit to the guide, including prose, parameters, or included text, makes
+its results stale. Changes to declared environment inputs, execution
+settings, or selected native packages can also make results stale. If
+execution fails, the previous saved results remain in place.
+
+To refresh either mode explicitly, run the guide in an environment that has
+its dependencies. Use a path relative to your current directory.
 
 ```sh
 diplodocus freeze docs/comparison.qmd
 diplodocus check
 ```
 
+Refresh explicitly if a data source changes without a corresponding file
+change or Diplodocus reports damaged results. To recompute every opted-in
+guide, run `diplodocus freeze --all`.
+
 Review and commit the guide and the `_freeze/` directory beside
 `diplodocus.yaml`. Saved results can include source code, hidden outputs,
 diagnostics, and figures. Check for sensitive data before sharing them.
+Diplodocus cannot read Quarto’s own frozen results.
 
-`build`, `extract`, and `serve` use the saved results even with `--no-cache`.
-`check` verifies them without running the cells. Other guides still follow
-their own execution settings. Extracting package APIs and running API
-examples may still require the language runtimes.
-
-Refresh after any edit to the guide, including prose, parameters, or included
-text. Changes to declared environment inputs, execution settings, or the
-selected native packages can also make results stale. If results are missing,
-stale, or damaged, Diplodocus stops and prints the refresh command. When an
-external data source changes without a corresponding file change, refresh
-the guide yourself.
-
-To recompute every opted-in guide, run `diplodocus freeze --all`. To resume
-normal execution for a guide, remove `freeze` or set it to `false`.
-Diplodocus supports explicit refresh only. It cannot read Quarto’s own
-frozen results.
+Other guides still follow their own execution settings. Extracting package
+APIs and running API examples may still require the language runtimes.
 
 #### Use computed values in prose
 
