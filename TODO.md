@@ -123,7 +123,7 @@ The gaps below concern writing and rendering guides for the web.
   native plots. [Quarto execution
   options](https://quarto.org/docs/computations/execution-options.html)
   [Quarto tables](https://quarto.org/docs/authoring/tables.html)
-- [ ] Let authors opt into frozen execution results for selected guides so
+- [x] Let authors opt into frozen execution results for selected guides so
   routine site builds can use saved output without their kernels. Diplodocus
   can generate a site offline from a snapshot. Quarto also exposes this
   choice during a regular project render. [Quarto execution

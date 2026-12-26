@@ -110,6 +110,49 @@ Cells on a page share one kernel session. Jupyter also supports `error`,
 `output: asis`, and `tbl-cap`. Both Jupyter and native R plots support
 `fig-alt`, `fig-cap`, and `fig-subcap`.
 
+#### Freeze guide results
+
+If a guide needs a kernel, a data source, or a long computation that is
+unavailable during routine builds, save its results alongside the guide.
+Enable Jupyter or native execution in the collection and add this setting
+to the guide’s frontmatter.
+
+```yaml
+---
+execute:
+  freeze: true
+---
+```
+
+Run the guide in an environment that has its dependencies. Use a path
+relative to your current directory.
+
+```sh
+diplodocus freeze docs/comparison.qmd
+diplodocus check
+```
+
+Review and commit the guide and the `_freeze/` directory beside
+`diplodocus.yaml`. Saved results can include source code, hidden outputs,
+diagnostics, and figures. Check for sensitive data before sharing them.
+
+`build`, `extract`, and `serve` use the saved results even with `--no-cache`.
+`check` verifies them without running the cells. Other guides still follow
+their own execution settings. Extracting package APIs and running API
+examples may still require the language runtimes.
+
+Refresh after any edit to the guide, including prose, parameters, or included
+text. Changes to declared environment inputs, execution settings, or the
+selected native packages can also make results stale. If results are missing,
+stale, or damaged, Diplodocus stops and prints the refresh command. When an
+external data source changes without a corresponding file change, refresh
+the guide yourself.
+
+To recompute every opted-in guide, run `diplodocus freeze --all`. To resume
+normal execution for a guide, remove `freeze` or set it to `false`.
+Diplodocus supports explicit refresh only. It cannot read Quarto’s own
+frozen results.
+
 #### Use computed values in prose
 
 Put a language marker and an expression inside single backticks. The

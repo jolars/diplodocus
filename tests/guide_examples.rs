@@ -275,6 +275,29 @@ fn assert_shared_guide(extension: &str, guide: &str, format: &str, failure: &str
     assert_eq!(fs::read(&database).unwrap(), snapshot);
     assert_eq!(root.read("site/guide.html"), html);
 
+    if extension == "qmd" {
+        root.write(
+            &guide_path,
+            format!("---\nexecute:\n  freeze: true\n---\n\n{guide}"),
+        );
+        success(command(&root, &["freeze", &guide_path]));
+        fs::remove_file(root.path().join("docs/executed")).unwrap();
+        success(command(&root, &["check"]));
+        success(command(&root, &["build", "--no-cache"]));
+        assert!(!root.path().join("docs/executed").exists());
+        assert_eq!(root.read("site/guide.html"), html);
+        root.write(
+            "generated_demo/__init__.py",
+            "def answer():\n    return 17\n",
+        );
+        let stale = command(&root, &["check"]);
+        let error = String::from_utf8_lossy(&stale.stderr);
+        assert!(
+            !stale.status.success() && error.contains("diplodocus freeze"),
+            "{error}"
+        );
+        fs::remove_dir_all(root.path().join("_freeze")).unwrap();
+    }
     for directory in ["generated_demo", "r", "docs"] {
         fs::remove_dir_all(root.path().join(directory)).unwrap();
     }
