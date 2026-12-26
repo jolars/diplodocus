@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.24.0](https://github.com/jolars/diplodocus/compare/v0.23.1...v0.24.0) (2026-12-26)
+
+### Features
+
+- support independently labeled Quarto subtables ([`6ac390e`](https://github.com/jolars/diplodocus/commit/6ac390e885504f3e885de46dddcedeb5f2332661))
+- support generated QMD subfigure references and automatic captions ([`6274876`](https://github.com/jolars/diplodocus/commit/62748765197e705133ac8045f0afa86623009226))
+- support captions and cross-references for executable QMD listings ([`bae99c0`](https://github.com/jolars/diplodocus/commit/bae99c06fd9a7c64a4f809b7dcf0c0d85bf548ea))
+- support document-relative paths in QMD includes ([`dd19b97`](https://github.com/jolars/diplodocus/commit/dd19b97336c144042451dea182e0b4a9281ce7cb))
+- support conditional QMD spans and static code fences ([`6c6e35d`](https://github.com/jolars/diplodocus/commit/6c6e35da5175c2eb24adb5d098274fad981a1f6f))
+- wrap QMD code and toggle source visibility across a guide ([`9d5b15c`](https://github.com/jolars/diplodocus/commit/9d5b15cbe0a8ed8c3f560ba9848fa65d7b1f7eb4))
+- control QMD warnings and native R messages per page or cell ([`96d3da5`](https://github.com/jolars/diplodocus/commit/96d3da5b836883cda400c06d15d30d7cf8d284c9))
+- skip underscore-prefixed QMD partials during page discovery ([`0ebbb0a`](https://github.com/jolars/diplodocus/commit/0ebbb0a1d6469d2b3c80d21fd721823550e669b8))
+- render QMD margin notes and inline asides with responsive fallbacks ([`ddd49a4`](https://github.com/jolars/diplodocus/commit/ddd49a45a5332a7e018264f2920fc6fe63203d87))
+- arrange QMD blocks in responsive rows and columns ([`d71431a`](https://github.com/jolars/diplodocus/commit/d71431ab016b4f9cc8e7253f9a6318353f0721a6))
+- widen individual QMD blocks within the article gutters ([`96f5ff2`](https://github.com/jolars/diplodocus/commit/96f5ff201f39a96cce393489349796bc613c3135))
+- support Quarto variables, metadata shortcodes, keyboard shortcuts, and conditional divs ([`60b6172`](https://github.com/jolars/diplodocus/commit/60b617207e9c4a84bddf53ff386fa007f58cd553))
+- inherit Quarto metadata from collection and directory defaults ([`f12fe2e`](https://github.com/jolars/diplodocus/commit/f12fe2e5062a0ddbfaadbd149ef870a957bdb5ee))
+- automatically refresh missing and stale frozen QMD results ([`3b63cd9`](https://github.com/jolars/diplodocus/commit/3b63cd99a67cf77f26de14482e67418b1d3e0976))
+- freeze selected Jupyter and native QMD guides for offline reuse ([`6c2cb51`](https://github.com/jolars/diplodocus/commit/6c2cb516b18ae1b6f3328d85614924a0f4635d73))
+- size and arrange Quarto cell outputs and caption generated tables ([`488ba63`](https://github.com/jolars/diplodocus/commit/488ba634ad7f1f2a2e83ebad9585910a27330fba))
+- evaluate inline expressions and document parameters in Quarto guides ([`8e0746f`](https://github.com/jolars/diplodocus/commit/8e0746f19dc9d10bd861fa435eb52a55935d28bb))
+- embed videos and selected notebook cells in Quarto guides ([`a6d0902`](https://github.com/jolars/diplodocus/commit/a6d09028da7a9c2f8b64c5581d2e48db9ba235ae))
+- render Mermaid and Graphviz diagrams in Quarto guides ([`ba96a15`](https://github.com/jolars/diplodocus/commit/ba96a15f3216032fd72578965a629979233c1731))
+- connect Quarto code annotations to numbered explanations ([`48a7137`](https://github.com/jolars/diplodocus/commit/48a71373768ed2a53224ae7d3dbad3fb6ed42588))
+- fold Quarto cell source independently of its output ([`ce5ebcb`](https://github.com/jolars/diplodocus/commit/ce5ebcb74d7ca71159afc66748556f8cba0e0c48))
+- show filenames, line numbers and highlights in Quarto code blocks ([`60716f9`](https://github.com/jolars/diplodocus/commit/60716f9ca59a0c88ef34c961b7a893fa071df008))
+- honor Quarto callout titles and presentation options ([`d72870c`](https://github.com/jolars/diplodocus/commit/d72870caadd30770b868baf2fcb4db4f03629ca9))
+- separate header navigation from utility controls ([`49821df`](https://github.com/jolars/diplodocus/commit/49821dfa2e577ab58f3a2afb01b349a359014fef))
+- simplify the search button to an icon ([`57bce77`](https://github.com/jolars/diplodocus/commit/57bce7794bbed9db692eb7fdbf45a89ca8b368dc))
+- support Quarto guide title blocks and navigation ([`1568b77`](https://github.com/jolars/diplodocus/commit/1568b7777b3d1257b2afd22b81599d8015fc2b35))
+- extend Quarto citation support ([`75cd5f9`](https://github.com/jolars/diplodocus/commit/75cd5f9f646916c398e6a6ecb1e27b8dc5aebc94))
+- support Quarto grid and list tables ([`929dffb`](https://github.com/jolars/diplodocus/commit/929dffb1f7be292405da621877d254a4a20890a7))
+- support footnotes in Quarto guides ([`c383289`](https://github.com/jolars/diplodocus/commit/c38328938f655dcbfa549357d2adecd7b1bf47f8))
+- support Quarto figure panels and lightboxes ([`d5a1362`](https://github.com/jolars/diplodocus/commit/d5a13629f6bb367bbbdf689b7b738428d3f20b30))
+- resolve numbered Quarto guide cross-references ([`439c9aa`](https://github.com/jolars/diplodocus/commit/439c9aa7f4d93bdcaf06ad2add2090edb8d08c56))
+- support Pandoc citations in Quarto guides ([`d4f6cf3`](https://github.com/jolars/diplodocus/commit/d4f6cf3f1388aa9936378a12a5ef69bec5fbcca5))
+
+### Bug Fixes
+
+- **deps:** update rust crate serde-saphyr to v3.2.0 (#90) ([`68a9948`](https://github.com/jolars/diplodocus/commit/68a99489a437dc1493ad0c9bec7d5306bdb8483d))
+- keep wrapped code beside its line number ([`47d77ce`](https://github.com/jolars/diplodocus/commit/47d77ce95dc0eb61629f84c5609734066e9492e5))
+- **deps:** update cargo dependencies (#88) ([`d1a4b2e`](https://github.com/jolars/diplodocus/commit/d1a4b2e0ce7f1aae5ce114f1304e38fec2ab9c6d))
+- **deps:** update cargo dependencies (#85) ([`10c76cf`](https://github.com/jolars/diplodocus/commit/10c76cfbc27561f09aa7abe796d009548fc48679))
+- **deps:** update rust crate notify to v9.0.1 (#84) ([`b61815d`](https://github.com/jolars/diplodocus/commit/b61815d732b39aba7e77897a2dd19332b69c828b))
+- **deps:** update rust crate fatou-parser to v1.0.1 (#83) ([`6b194ab`](https://github.com/jolars/diplodocus/commit/6b194ab7c591bd00d1237ba3f3b7d11631948019))
+- balance spacing between header controls ([`e039f55`](https://github.com/jolars/diplodocus/commit/e039f553ec53aaf0558e65137a1fa375f3e6b6ff))
+- **deps:** update ruff python crates to v0.0.25 (#82) ([`35fb1a1`](https://github.com/jolars/diplodocus/commit/35fb1a1d08722c8f3c9e73b2aa8d2c54199f8737))
+
 ## [0.23.1](https://github.com/jolars/diplodocus/compare/v0.23.0...v0.23.1) (2026-12-17)
 
 ### Bug Fixes
