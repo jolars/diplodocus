@@ -136,9 +136,8 @@ The gaps below concern writing and rendering guides for the web.
   section numbering. [Quarto title
   blocks](https://quarto.org/docs/authoring/title-blocks.html) [Quarto HTML
   options](https://quarto.org/docs/output-formats/html-basics.html)
-- [ ] Support within-page layout controls such as wide blocks, side-by-side
-  content, and margin notes. The `docs`, `wide`, and `full` layouts apply to
-  the whole page. [Quarto article
+- [x] Support wide blocks, side-by-side content, and margin notes within
+  QMD pages. [Quarto article
   layout](https://quarto.org/docs/authoring/article-layout.html)
 - [x] Share QMD defaults through collection and directory `_metadata.yml`
   files, with per-page overrides for settings such as table-of-contents

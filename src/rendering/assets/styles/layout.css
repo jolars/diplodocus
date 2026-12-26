@@ -160,9 +160,51 @@ main {
 
 /* Only top-level blocks can borrow the main column's gutters. */
 main > .column-page {
-  margin-inline: calc(-.5 * var(--article-gutter));
+  margin-inline: calc(-.5 * var(--article-gutter)) calc(-.5 * var(--note-gutter, var(--article-gutter)));
 }
 
 main > .column-screen {
-  margin-inline: calc(-1 * var(--article-gutter));
+  margin-inline: calc(-1 * var(--article-gutter)) calc(-1 * var(--note-gutter, var(--article-gutter)));
+}
+
+.column-margin,
+.aside {
+  display: block;
+  margin-block: 1rem;
+  padding-inline-start: 1rem;
+  border-inline-start: 2px solid var(--border);
+  color: var(--muted);
+  font-size: .875rem;
+  line-height: 1.55;
+}
+
+.column-margin > :first-child { margin-top: 0; }
+.column-margin > :last-child { margin-bottom: 0; }
+
+/* Reserve a note column inside main, separate from the sticky page navigation.
+   Floats follow their source paragraph and clear earlier notes of any height. */
+@media (min-width: 1240px) {
+  [data-layout=docs] main:has(> .column-margin, > p > .aside) {
+    --article-gutter: 2rem;
+    max-width: 62rem;
+  }
+
+  main:has(> .column-margin, > p > .aside) {
+    --note-gutter: 15rem;
+    padding-inline-end: var(--note-gutter);
+    display: flow-root;
+  }
+
+  main > .column-margin,
+  main > p > .aside {
+    float: inline-end;
+    clear: inline-end;
+    width: 12rem;
+    margin-block: 0 1rem;
+    margin-inline-end: -13.5rem;
+  }
+
+  main > :is(.column-page, .column-screen) {
+    clear: both;
+  }
 }

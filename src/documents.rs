@@ -1250,6 +1250,26 @@ impl AdapterContext<'_> {
                 span: span(code.syntax().text_range()),
             },
             InlineNode::Unknown(node) => {
+                if self.qmd_syntax
+                    && node.syntax_kind() == SyntaxKind::BRACKETED_SPAN
+                    && let Some(syntax) = node.syntax_element().as_node()
+                    && let Some(attrs) = syntax
+                        .children()
+                        .find(|c| c.kind() == SyntaxKind::SPAN_ATTRIBUTES)
+                    && matches!(
+                        attrs.text().to_string().as_str(),
+                        "{.aside}" | "{.column-margin}"
+                    )
+                    && let Some(content) = syntax
+                        .children()
+                        .find(|c| c.kind() == SyntaxKind::SPAN_CONTENT)
+                {
+                    return Inline::Styled {
+                        style: crate::ir::InlineStyle::Aside,
+                        inlines: self.inlines(content.children_with_tokens().map(InlineNode::cast)),
+                        span: span(fallback_range),
+                    };
+                }
                 if let Some(notes) = &mut self.qmd_footnotes
                     && let Some(syntax) = node.syntax_element().as_node()
                     && let Some(reference) = notes.reference(syntax, &mut self.diagnostics)

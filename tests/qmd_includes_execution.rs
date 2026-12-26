@@ -495,3 +495,36 @@ The {{< var layout >}} result is `{python} answer`.
     assert!(!html.contains("Hidden result") && !html.contains("answer = 42"));
     assert!(root.read("site/index.md").contains("Hidden result"));
 }
+
+#[test]
+fn article_layouts_keep_executable_cells_and_inline_note_values() {
+    let root = workspace("python3");
+    root.write(
+        "pages/index.qmd",
+        r#"# Layout
+
+:::: {.column-page}
+
+::: {layout-nrow=1}
+
+```{python}
+answer = 42
+print(answer)
+```
+
+The result is `{python} answer`.
+
+:::
+
+::::
+
+Check the calculation. [Half is `{python} answer // 2`.]{.aside}
+"#,
+    );
+    build(&root, &root.path().join("site"));
+    let html = root.read("site/index.html");
+    assert!(html.contains("--layout-columns:2"));
+    assert!(html.contains("The result is 42."));
+    assert!(html.contains("Half is 21."));
+    assert!(root.read("site/index.md").contains("(Half is 21.)"));
+}

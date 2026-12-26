@@ -2239,6 +2239,7 @@ impl Renderer<'_, '_> {
             match inline {
                 Inline::Styled { style, inlines, .. } => {
                     let tag = match style {
+                        InlineStyle::Aside => "span class=\"aside\" role=\"note\"",
                         InlineStyle::Keyboard => "kbd",
                         InlineStyle::Superscript => "sup",
                         InlineStyle::Subscript => "sub",
@@ -2654,6 +2655,7 @@ impl Renderer<'_, '_> {
                     let (tag, class) = match kind {
                         DocumentContainerKind::LayoutGrid { .. } => ("div", "layout-grid"),
                         DocumentContainerKind::LayoutCell => ("div", "layout-cell"),
+                        DocumentContainerKind::MarginNote => ("aside", "column-margin"),
                         DocumentContainerKind::PageColumn => ("div", "column-page"),
                         DocumentContainerKind::ScreenColumn => ("div", "column-screen"),
                         DocumentContainerKind::Conditional { html: false, .. } => continue,

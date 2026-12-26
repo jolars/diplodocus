@@ -792,6 +792,13 @@ impl Markdown<'_, '_> {
                 } => {
                     output.push_str(&code(&crate::documents::inline_text(inlines)));
                 }
+                Inline::Styled {
+                    style: InlineStyle::Aside,
+                    inlines,
+                    ..
+                } => {
+                    write!(output, "({})", self.inlines(inlines)?).unwrap();
+                }
                 Inline::Styled { inlines, .. } => output.push_str(&self.inlines(inlines)?),
                 Inline::Citation { raw, inlines, .. } => {
                     if inlines.is_empty() {
@@ -995,7 +1002,14 @@ impl Markdown<'_, '_> {
                     if let DocumentContainerKind::QmdFootnote { number } = kind {
                         writeln!(output, "**{number}.**\n").unwrap();
                     }
-                    output.push_str(&self.blocks(blocks)?);
+                    if *kind == DocumentContainerKind::MarginNote {
+                        for line in self.blocks(blocks)?.trim_end().lines() {
+                            writeln!(output, "> {line}").unwrap();
+                        }
+                        output.push('\n');
+                    } else {
+                        output.push_str(&self.blocks(blocks)?);
+                    }
                 }
                 Block::DisplayMath { latex, .. } => write!(output, "$$\n{latex}\n$$\n\n").unwrap(),
                 Block::Paragraph { inlines, .. } => {

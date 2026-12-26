@@ -2516,5 +2516,15 @@ test("QMD article layouts stay inside the navigation", async ({ page }, info) =>
     expect(right.x).toBeGreaterThan(left.x + left.width);
     expect(right.y).toBeCloseTo(left.y, 1);
   }
+  for (const selector of ["main .aside", "main .column-margin"]) {
+    const note = (await page.locator(selector).boundingBox())!;
+    if (info.project.name === "mobile") {
+      expect(note.x).toBeCloseTo(text.x, 1);
+      expect(note.width).toBeCloseTo(text.width, 1);
+    } else {
+      expect(note.x).toBeGreaterThan(text.x + text.width);
+      expect(note.x + note.width).toBeLessThan(main.x + main.width);
+    }
+  }
   await capture(page, info, "article-layout");
 });

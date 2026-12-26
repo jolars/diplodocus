@@ -903,6 +903,28 @@ Measure prediction error on the test set.
 Columns stack in reading order on small screens. Markdown exports preserve
 that order. Use a separate outer div to widen the entire grid.
 
+### Add margin notes
+
+Use `.aside` for a short note attached to a sentence. For a separate note
+with several paragraphs, a list, or a figure, use a `.column-margin` div
+before the passage it accompanies.
+
+```markdown
+Keep a test set for evaluation. [Use it only after fitting the model.]{.aside}
+
+::: {.column-margin}
+
+Use the same units for both measures.
+
+:::
+
+Compare the mean absolute error and the root mean squared error.
+```
+
+On wide screens, notes sit between the text and the table of contents.
+On smaller screens and inside other blocks, they appear in reading order.
+Markdown exports put short notes in parentheses and block notes in quotes.
+
 ## Tabsets
 
 Use a fenced div with the `.panel-tabset` class to present alternatives in tabs.

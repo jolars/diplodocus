@@ -1,6 +1,6 @@
 # Comparing models
 
-Use the same observations to compare the error for each model.
+Use the same observations to compare the error for each model. [Keep the *test set* separate from the training set.]{.aside}
 
 ## Predictions
 
@@ -21,6 +21,12 @@ errors = [mean_absolute_error(observed, predicted) for predicted in predictions]
 :::
 
 ## Error measures
+
+::: {.column-margin}
+
+Use the same units for both measures.
+
+:::
 
 :::: {layout-ncol=2}
 

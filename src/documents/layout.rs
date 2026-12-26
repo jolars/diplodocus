@@ -88,6 +88,7 @@ impl super::AdapterContext<'_> {
             .iter()
             .find_map(|class| match class.value.as_str() {
                 "column-page" => Some(DocumentContainerKind::PageColumn),
+                "column-margin" | "aside" => Some(DocumentContainerKind::MarginNote),
                 "column-screen" => Some(DocumentContainerKind::ScreenColumn),
                 _ => None,
             })?;

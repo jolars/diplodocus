@@ -128,10 +128,14 @@ fn article_layout_survives_offline_rendering() {
         assert!(html.contains(r#"<div class="layout-grid" style="--layout-columns:2">"#));
         assert_eq!(html.matches("class=\"layout-cell\"").count(), 2);
         assert!(!html.contains("<figure"));
+        assert!(html.contains(r#"<aside class="column-margin">"#));
+        assert!(html.contains(r#"<span class="aside" role="note">Keep the <em>test set</em>"#));
     }
     let markdown = std::str::from_utf8(&rendered.files()["guide/index.md"].bytes).unwrap();
     assert!(markdown.contains("model.predict") && markdown.contains("mean_absolute_error"));
     assert!(!markdown.contains("column-screen"));
+    assert!(markdown.contains("(Keep the *test set* separate"));
+    assert!(markdown.contains("> Use the same units"));
     assert!(
         markdown.find("Mean absolute error").unwrap()
             < markdown.find("Root mean squared error").unwrap()

@@ -356,6 +356,8 @@ impl Block {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DocumentContainerKind {
+    /// A block note beside the article when space permits.
+    MarginNote,
     /// A block extending partway into the article gutters.
     PageColumn,
     /// A block spanning the available article width.
@@ -435,6 +437,8 @@ pub enum FigureAlignment {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum InlineStyle {
+    /// A note attached to a passage of prose.
+    Aside,
     /// A keyboard shortcut.
     Keyboard,
     /// Raised inline content.
