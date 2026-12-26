@@ -378,6 +378,13 @@ pub enum DocumentContainerKind {
     },
     /// An authored block with a typed Quarto cross-reference identifier.
     CrossReference,
+    /// A numbered QMD statement or an unnumbered proof.
+    Theorem {
+        /// Proofs never receive a number.
+        proof: bool,
+        /// The first paragraph contains the name, separate from the body.
+        named: bool,
+    },
     /// A disclosure whose first paragraph is its summary and remaining blocks are its body.
     Disclosure {
         /// Whether the disclosure is initially expanded in HTML.

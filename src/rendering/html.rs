@@ -2642,6 +2642,38 @@ impl Renderer<'_, '_> {
                     html.push_str(&self.tabset(attributes, blocks)?);
                 }
                 Block::Container {
+                    kind: DocumentContainerKind::Theorem { proof, named },
+                    identifier,
+                    blocks,
+                    ..
+                } => {
+                    let (name, body) = super::theorem_parts(*named, blocks)?;
+                    let label = if *proof {
+                        "Proof".to_owned()
+                    } else {
+                        self.site
+                            .local_cross_reference_label(self.resolved, identifier.as_deref())
+                            .ok_or(SiteError::Evidence)?
+                    };
+                    let class = if *proof { "theorem proof" } else { "theorem" };
+                    write!(html, r#"<div class="{class}""#).unwrap();
+                    if let Some(id) = identifier {
+                        write!(html, r#" id="{}""#, escape(id)).unwrap();
+                    }
+                    write!(
+                        html,
+                        r#"><p class="theorem-title"><strong>{}</strong>"#,
+                        escape(&label)
+                    )
+                    .unwrap();
+                    if !name.is_empty() {
+                        write!(html, " ({})", self.inlines(name)?).unwrap();
+                    }
+                    html.push_str("</p>");
+                    html.push_str(&self.blocks(body)?);
+                    html.push_str("</div>");
+                }
+                Block::Container {
                     kind: DocumentContainerKind::TablePanel { columns },
                     identifier,
                     blocks,
@@ -2739,6 +2771,7 @@ impl Renderer<'_, '_> {
                         DocumentContainerKind::Definition => ("dd", "definition-body"),
                         DocumentContainerKind::Figure => ("figure", "article-figure"),
                         DocumentContainerKind::AuthoredFigure { .. }
+                        | DocumentContainerKind::Theorem { .. }
                         | DocumentContainerKind::TablePanel { .. } => {
                             unreachable!("authored panel rendered above")
                         }

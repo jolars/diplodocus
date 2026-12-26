@@ -595,6 +595,16 @@ impl AdapterContext<'_> {
                     }
                 }
                 let Some(callout) = div.quarto_callout() else {
+                    if self.cross_references
+                        && let Some(attrs) = div.attributes().map(attributes)
+                        && let Some(statement) = cross_references::theorem(
+                            attrs,
+                            div.block_nodes().filter_map(|block| self.block(block)),
+                            span(fallback_range),
+                        )
+                    {
+                        return Some(statement);
+                    }
                     if self.authored_tables
                         && let Some(attributes) = div.attributes().map(attributes)
                         && attributes

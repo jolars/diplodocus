@@ -2360,3 +2360,68 @@ Other results
     assert!(file("guide/index.html").contains("href=\"results.html#tbl-right\">1 (b)</a>"));
     assert!(file("guide/index.md").contains("[Table 1 (a)](<results.html#tbl-left>)"));
 }
+
+#[test]
+fn quarto_statements_have_independent_counters_and_proofs_are_unnumbered() {
+    let statements = [
+        ("thm", "Theorem"),
+        ("lem", "Lemma"),
+        ("cor", "Corollary"),
+        ("prp", "Proposition"),
+        ("cnj", "Conjecture"),
+        ("def", "Definition"),
+        ("exm", "Example"),
+        ("exr", "Exercise"),
+        ("sol", "Solution"),
+        ("rem", "Remark"),
+        ("alg", "Algorithm"),
+    ];
+    let mut source = String::from("# Results\n\nSee [@Thm-first; -@thm-second].\n\n");
+    for (prefix, _) in statements {
+        source.push_str(&format!(
+            "See @{prefix}-first.\n\n::: {{#{prefix}-first}}\n\nBody for {prefix}.\n\n:::\n\n"
+        ));
+    }
+    source.push_str(
+        r#"
+::: {.proof}
+
+### Using @lem-first
+
+1. First step
+2. Second step
+
+:::
+
+::: {#thm-second name="A & B"}
+
+See @thm-first.
+
+:::
+
+::: {.proof}
+Immediate.
+:::
+"#,
+    );
+    let (html, md) = render_code_guide(&source);
+    for (prefix, title) in statements {
+        let id = format!("{prefix}-first");
+        assert!(
+            html.contains(&format!("href=\"#{id}\">{title} 1</a>")),
+            "{id}"
+        );
+        assert!(md.contains(&format!("[{title} 1](<#{id}>)")), "{id}");
+        for page in [&html, &md] {
+            assert_eq!(page.matches(&format!("id=\"{id}\"")).count(), 1);
+            assert!(page.contains(&format!("Body for {prefix}.")));
+        }
+    }
+    assert!(html.contains("href=\"#thm-second\">2</a>"));
+    assert!(html.contains("<strong>Theorem 2</strong> (A &amp; B)"));
+    assert!(html.contains("<strong>Proof</strong> (Using <a class=\"cross-reference\" href=\"#lem-first\">Lemma 1</a>)"));
+    assert!(md.contains("**Proof** (Using [Lemma 1](<#lem-first>))"));
+    assert_eq!(md.matches("**Proof**").count(), 2);
+    assert_eq!(md.matches('□').count(), 2);
+    assert!(md.contains("First step") && md.contains("Second step"));
+}

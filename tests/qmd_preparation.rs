@@ -1017,3 +1017,21 @@ fn automatic_subcaptions_preserve_precedence_and_do_not_set_a_count() {
     let invalid = "```{python}\n#| fig-subcap: 'true'\npass\n```\n";
     assert!(prepare(invalid, true).preparation.is_none());
 }
+
+#[test]
+fn theorem_names_do_not_create_sections_or_hide_duplicate_ids() {
+    let source = "::: {#lem-bound}\n\n## Upper bound\n\nFirst statement.\n:::\n";
+    let result = prepare(source, false);
+    assert_eq!(
+        result.preparation.unwrap().authored_anchors,
+        ["lem-bound".into()].into()
+    );
+    let duplicate = prepare(
+        &format!("{source}\n## Another bound {{#lem-bound}}\n"),
+        false,
+    );
+    assert!(duplicate.preparation.is_none());
+    let diagnostic = &duplicate.parsed.diagnostics[0];
+    assert_eq!(diagnostic.code, DiagnosticCode::UnresolvedDocumentReference);
+    assert_eq!(diagnostic.related_spans.len(), 1);
+}

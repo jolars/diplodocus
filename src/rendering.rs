@@ -49,7 +49,22 @@ use crate::execution::{
     CellExecutionResult, EffectiveCellOptions, ExecutionFailure, ExecutionOutput, ExecutionPage,
     PreparedCell, validate_figure_options,
 };
-use crate::ir::SourceSegment;
+use crate::ir::{Block, Inline, SourceSegment};
+
+/// The optional name is a paragraph so links and math follow the same
+/// rendering path as the body in both output formats.
+fn theorem_parts(
+    named: bool,
+    blocks: &[Block],
+) -> Result<(&[Inline], &[Block]), crate::site::SiteError> {
+    if !named {
+        return Ok((&[], blocks));
+    }
+    let Some((Block::Paragraph { inlines, .. }, body)) = blocks.split_first() else {
+        return Err(crate::site::SiteError::Evidence);
+    };
+    Ok((inlines, body))
+}
 
 pub(crate) fn signature_title(
     name: &str,

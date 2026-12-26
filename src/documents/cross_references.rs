@@ -7,7 +7,7 @@ use panache_parser::syntax::{
     AstNode, AttributeNode, CodeInfo, DisplayMath, SyntaxKind, SyntaxNode,
 };
 
-use crate::ir::{Block, CalloutKind, DocumentContainerKind, Inline, SourceSpan};
+use crate::ir::{Attributes, Block, CalloutKind, DocumentContainerKind, Inline, SourceSpan};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Kind {
@@ -21,6 +21,7 @@ pub(crate) enum Kind {
     Warning,
     Important,
     Caution,
+    Theorem(&'static str),
 }
 
 impl Kind {
@@ -44,6 +45,17 @@ impl Kind {
             "wrn" => Self::Warning,
             "imp" => Self::Important,
             "cau" => Self::Caution,
+            "thm" => Self::Theorem("Theorem"),
+            "lem" => Self::Theorem("Lemma"),
+            "cor" => Self::Theorem("Corollary"),
+            "prp" => Self::Theorem("Proposition"),
+            "cnj" => Self::Theorem("Conjecture"),
+            "def" => Self::Theorem("Definition"),
+            "exm" => Self::Theorem("Example"),
+            "exr" => Self::Theorem("Exercise"),
+            "sol" => Self::Theorem("Solution"),
+            "rem" => Self::Theorem("Remark"),
+            "alg" => Self::Theorem("Algorithm"),
             _ => return None,
         })
     }
@@ -70,8 +82,61 @@ impl Kind {
             Self::Warning => "Warning",
             Self::Important => "Important",
             Self::Caution => "Caution",
+            Self::Theorem(name) => name,
         }
     }
+}
+
+pub(super) fn theorem(
+    attrs: Attributes,
+    blocks: impl Iterator<Item = Block>,
+    span: SourceSpan,
+) -> Option<Block> {
+    let proof = attrs.classes.iter().any(|class| class.value == "proof");
+    if !proof
+        && !matches!(
+            Kind::of(&attrs.identifier.as_ref()?.value),
+            Some(Kind::Theorem(_))
+        )
+    {
+        return None;
+    }
+    let mut blocks: Vec<_> = blocks.collect();
+    // Keep formatted names in the normal inline traversal without creating
+    // a section, a heading slug, or an entry in the page navigation.
+    let named = if let Some(Block::Heading { inlines, span, .. }) = blocks.first_mut() {
+        let title = Block::Paragraph {
+            inlines: std::mem::take(inlines),
+            span: *span,
+        };
+        blocks[0] = title;
+        true
+    } else if let Some(name) = attrs
+        .key_values
+        .into_iter()
+        .find(|kv| kv.key.value == "name" && !kv.value.value.trim().is_empty())
+    {
+        let span = name.value.span;
+        blocks.insert(
+            0,
+            Block::Paragraph {
+                inlines: vec![Inline::Text {
+                    value: name.value.value,
+                    span,
+                }],
+                span,
+            },
+        );
+        true
+    } else {
+        false
+    };
+    Some(Block::Container {
+        kind: DocumentContainerKind::Theorem { proof, named },
+        identifier: attrs.identifier.map(|id| id.value),
+        blocks,
+        span,
+    })
 }
 
 pub(super) fn equation(paragraph: &SyntaxNode) -> Option<Block> {
@@ -403,7 +468,10 @@ pub(crate) fn numbers(blocks: &[Block]) -> BTreeMap<String, Number> {
         }
         let target = match block {
             Block::Container {
-                kind: DocumentContainerKind::CrossReference | DocumentContainerKind::Figure,
+                kind:
+                    DocumentContainerKind::CrossReference
+                    | DocumentContainerKind::Figure
+                    | DocumentContainerKind::Theorem { proof: false, .. },
                 identifier: Some(id),
                 ..
             } => Kind::of(id).map(|kind| (id, kind)),
@@ -480,7 +548,8 @@ pub(crate) fn retained_mode(blocks: &[Block]) -> super::ParseMode {
                 | Block::Container {
                     kind: DocumentContainerKind::Bibliography
                         | DocumentContainerKind::LayoutGrid { .. }
-                        | DocumentContainerKind::TablePanel { .. },
+                        | DocumentContainerKind::TablePanel { .. }
+                        | DocumentContainerKind::Theorem { .. },
                     ..
                 }
         );

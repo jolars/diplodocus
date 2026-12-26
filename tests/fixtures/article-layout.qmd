@@ -47,3 +47,19 @@ Give large errors more weight by squaring each difference.
 :::
 
 ::::
+
+## Comparing the errors
+
+@thm-error-bound explains why the second measure is at least as large as the first.
+
+::: {#thm-error-bound}
+
+### A bound on *mean absolute error*
+
+For any nonempty sample, the mean absolute error is at most the root mean squared error.
+:::
+
+::: {.proof name="By Cauchy–Schwarz"}
+Apply the Cauchy–Schwarz inequality to the absolute errors and a vector of ones.
+Divide both sides by the number of observations.
+:::

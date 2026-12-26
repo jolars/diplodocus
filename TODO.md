@@ -177,9 +177,9 @@ The gaps below concern writing and rendering guides for the web.
 
 ### 3. Scientific writing
 
-- [ ] Support [theorems and proofs](https://quarto.org/docs/authoring/cross-references.html#theorems-and-proofs),
+- [x] Support [theorems and proofs](https://quarto.org/docs/authoring/cross-references.html#theorems-and-proofs),
   including lemmas, corollaries, propositions, conjectures, definitions,
-  examples, exercises, solutions, and remarks.
+  examples, exercises, solutions, remarks, and algorithms.
 - [ ] Support `fig-cap-location`, `tbl-cap-location`, and computed captions.
 - [ ] Allow custom [cross-reference prefixes and numbering](https://quarto.org/docs/authoring/cross-reference-options.html).
 

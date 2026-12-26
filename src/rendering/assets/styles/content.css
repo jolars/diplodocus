@@ -918,3 +918,28 @@ button.code-marker {
 .table-panel > figcaption {
   text-align: center;
 }
+
+.theorem {
+  margin-block: 1.5rem;
+  padding-inline-start: 1rem;
+  border-inline-start: 3px solid var(--link);
+  scroll-margin-top: calc(var(--header-height) + 1rem);
+}
+
+.theorem > .theorem-title {
+  margin: 0 0 .4rem;
+}
+
+.theorem-title + p {
+  margin-top: 0;
+}
+
+.theorem.proof {
+  border-inline-start-color: var(--border);
+}
+
+.proof > p:last-child::after,
+.proof:not(:has(> p:last-child))::after {
+  content: "□";
+  margin-inline-start: .5em;
+}

@@ -918,6 +918,33 @@ impl Markdown<'_, '_> {
                     attributes, blocks, ..
                 } => output.push_str(&self.tabset(attributes, blocks)?),
                 Block::Container {
+                    kind: DocumentContainerKind::Theorem { proof, named },
+                    identifier,
+                    blocks,
+                    ..
+                } => {
+                    let (name, body) = super::theorem_parts(*named, blocks)?;
+                    let label = if *proof {
+                        "Proof".to_owned()
+                    } else {
+                        self.site
+                            .local_cross_reference_label(self.resolved, identifier.as_deref())
+                            .ok_or(SiteError::Evidence)?
+                    };
+                    if let Some(id) = identifier {
+                        anchor(&mut output, id);
+                    }
+                    write!(output, "**{}**", escape(&label)).unwrap();
+                    if !name.is_empty() {
+                        write!(output, " ({})", self.inlines(name)?).unwrap();
+                    }
+                    output.push_str("\n\n");
+                    output.push_str(&self.blocks(body)?);
+                    if *proof {
+                        output.push_str("□\n\n");
+                    }
+                }
+                Block::Container {
                     kind: DocumentContainerKind::TablePanel { .. },
                     identifier,
                     blocks,

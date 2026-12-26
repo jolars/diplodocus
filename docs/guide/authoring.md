@@ -838,6 +838,46 @@ If this is the first table on the page, `@tbl-sales` links to Table 1 and
 `@tbl-summer` links to Table 1 (b). To show only the letter above a subtable,
 omit the caption text and keep the ID, as in `: {#tbl-summer}`.
 
+### Theorems and proofs
+
+Give a fenced div a `thm-` ID to number a theorem. The first heading inside
+the div names the theorem without adding a section to the table of contents.
+You can also supply a name with the `name` attribute. Use the `.proof` class
+for an unnumbered proof.
+
+> ```markdown
+> By @thm-even, the sum is even.
+>
+> ::: {#thm-even}
+>
+> ## Sum of two even integers
+>
+> The sum of two even integers is even.
+> :::
+>
+> ::: {.proof name="By substitution"}
+> Write the integers as $2m$ and $2n$. Their sum is $2(m+n)$.
+> :::
+> ```
+
+Each type has its own counter on each page. For example, the first theorem
+and the first lemma appear as **Theorem 1** and **Lemma 1**. Use
+`[-@thm-even]` to link with just the number.
+
+| ID prefix | Type        |
+|-----------|-------------|
+| `thm-`    | Theorem     |
+| `lem-`    | Lemma       |
+| `cor-`    | Corollary   |
+| `prp-`    | Proposition |
+| `cnj-`    | Conjecture  |
+| `def-`    | Definition  |
+| `exm-`    | Example     |
+| `exr-`    | Exercise    |
+| `sol-`    | Solution    |
+| `rem-`    | Remark      |
+| `alg-`    | Algorithm   |
+
 ## Grid and list tables
 
 Use a grid table or a list table when cells need multiple paragraphs, lists,

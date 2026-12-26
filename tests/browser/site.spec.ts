@@ -2641,3 +2641,17 @@ test("Generated subtables link to Markdown and HTML results", async ({ page }, i
     await expect(page.locator("#" + id)).toBeInViewport();
   }
 });
+
+test("Quarto theorem names stay out of section navigation", async ({ page }, info) => {
+  await page.goto("/console-output/article-layout.html");
+  const theorem = page.locator("#thm-error-bound");
+  await expect(theorem.locator(".theorem-title")).toHaveText("Theorem 1 (A bound on mean absolute error)");
+  await expect(theorem.locator("em")).toHaveText("mean absolute error");
+  await expect(page.getByRole("heading", { name: /A bound on/ })).toHaveCount(0);
+  await expect(page.locator(".proof .theorem-title")).toHaveText("Proof (By Cauchy–Schwarz)");
+  await page.getByRole("link", { name: "Theorem 1", exact: true }).click();
+  await expect(page).toHaveURL(/#thm-error-bound$/);
+  await expect(theorem).toBeInViewport();
+  await fitsViewport(page);
+  await capture(page, info, "theorems", false);
+});

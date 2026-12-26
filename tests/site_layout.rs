@@ -111,6 +111,7 @@ fn article_layout_survives_offline_rendering() {
         "docs/index.qmd",
         include_str!("fixtures/article-layout.qmd"),
     );
+    root.write("docs/other.qmd", "# Other\n\nSee @thm-error-bound.\n");
     let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
     let snapshot = Snapshot::from_sources(&sources, &resolve_workspace(&sources).unwrap()).unwrap();
     let portable = support::TestWorkspace::new();
@@ -128,12 +129,23 @@ fn article_layout_survives_offline_rendering() {
         assert!(html.contains(r#"<div class="layout-grid" style="--layout-columns:2">"#));
         assert_eq!(html.matches("class=\"layout-cell\"").count(), 2);
         assert!(!html.contains("<figure"));
+        assert!(html.contains(r##"href="#thm-error-bound">Theorem 1</a>"##));
+        assert!(
+            html.contains("<strong>Theorem 1</strong> (A bound on <em>mean absolute error</em>)")
+        );
+        assert!(html.contains("<strong>Proof</strong> (By Cauchy–Schwarz)"));
+        assert!(!html.contains("a-bound-on-mean-absolute-error"));
         assert!(html.contains(r#"<aside class="column-margin">"#));
         assert!(html.contains(r#"<span class="aside" role="note">Keep the <em>test set</em>"#));
     }
     let markdown = std::str::from_utf8(&rendered.files()["guide/index.md"].bytes).unwrap();
     assert!(markdown.contains("model.predict") && markdown.contains("mean_absolute_error"));
     assert!(!markdown.contains("column-screen"));
+    assert!(markdown.contains("**Theorem 1** (A bound on *mean absolute error*)"));
+    assert!(markdown.contains("**Proof** (By Cauchy–Schwarz)"));
+    let other = std::str::from_utf8(&rendered.files()["guide/other.html"].bytes).unwrap();
+    assert!(other.contains(r#"href="index.html#thm-error-bound">Theorem 1</a>"#));
+    assert!(markdown.contains('□'));
     assert!(markdown.contains("(Keep the *test set* separate"));
     assert!(markdown.contains("> Use the same units"));
     assert!(
