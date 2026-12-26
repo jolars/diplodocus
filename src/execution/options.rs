@@ -102,6 +102,55 @@ impl Default for ExecutionDefaults {
     }
 }
 
+/// Arrangement of visible output slots, independent of the code listing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OutputLayout {
+    /// Equal-width columns.
+    Columns(std::num::NonZeroU8),
+    /// Divide the results over this many rows.
+    Rows(std::num::NonZeroU8),
+    /// Relative column widths by row. Negative entries reserve space.
+    Weighted(Vec<Vec<i16>>),
+}
+
+/// Vertical alignment within a row of outputs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OutputVerticalAlignment {
+    /// Align top edges.
+    Top,
+    /// Align centers.
+    Center,
+    /// Align bottom edges.
+    Bottom,
+}
+
+/// Display settings for cell results. Plot device sizes are in CSS pixels
+/// (96 pixels per inch). Display overrides preserve their CSS units.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutputPresentation {
+    /// Plot width.
+    pub width: Option<u32>,
+    /// Plot height.
+    pub height: Option<u32>,
+    /// Display width, overriding the plot width.
+    pub out_width: Option<String>,
+    /// Display height, overriding the plot height.
+    pub out_height: Option<String>,
+    /// Horizontal figure placement.
+    pub alignment: Option<crate::ir::FigureAlignment>,
+    /// Horizontal alignment within each layout column.
+    pub layout_align: Option<crate::ir::FigureAlignment>,
+    /// Vertical alignment within each layout row.
+    pub layout_valign: Option<OutputVerticalAlignment>,
+    /// Responsive arrangement of results.
+    pub layout: Option<OutputLayout>,
+    /// Literal caption for generated tables.
+    pub table_caption: Option<String>,
+}
+
 /// Complete effective cell options under `qmd-mvp-v1`.
 ///
 /// Constructing or decoding these records does not validate author input or
@@ -115,6 +164,9 @@ pub struct EffectiveCellOptions {
     pub package: Option<String>,
     /// Effective inherited options after cell overrides.
     pub execution: ExecutionDefaults,
+    /// Presentation only. The cache restores it from the prepared source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presentation: Option<Box<OutputPresentation>>,
     /// Optional page-local cell anchor.
     pub label: EffectiveOption<Option<String>>,
     /// Optional plain-text alt text for selected figures.
@@ -129,6 +181,7 @@ impl Default for EffectiveCellOptions {
     fn default() -> Self {
         Self {
             package: None,
+            presentation: None,
             execution: ExecutionDefaults::default(),
             label: EffectiveOption::defaulted(None),
             fig_alt: EffectiveOption::defaulted(None),

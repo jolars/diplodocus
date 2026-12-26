@@ -1,0 +1,37 @@
+---
+fig-width: 4
+fig-height: 2
+---
+
+# Comparing fitted trends
+
+Both models predict the same four observations. See @fig-trends and @tbl-errors.
+
+```{python}
+#| echo: false
+#| label: fig-trends
+#| layout-ncol: 2
+#| out-width: 100%
+#| fig-align: center
+#| fig-alt: Observed values and fitted trend
+#| fig-subcap: [Linear fit, Curved fit]
+#| fig-cap: The curved fit follows the observations more closely.
+from IPython.display import display
+for path in ["M 20 130 L 364 42", "M 20 152 Q 150 20 364 60"]:
+    points = ''.join(f'<circle cx="{x}" cy="{y}" r="6" fill="#144c5b"/>' for x,y in [(38,135),(132,77),(232,58),(336,56)])
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="384" height="192" viewBox="0 0 384 192">
+    <rect width="384" height="192" fill="#edf6f6" rx="8"/>
+    <path d="M 20 22 V 168 H 364" stroke="#7997a0" fill="none"/>
+    <path d="{path}" stroke="#0f9885" stroke-width="4" fill="none"/>
+    {points}</svg>'''
+    display({"image/svg+xml":svg}, raw=True)
+```
+
+## Model errors
+
+```{python}
+#| echo: false
+#| label: tbl-errors
+#| tbl-cap: Mean absolute error by model
+display({"text/html": "<div><table><thead><tr><th>Model</th><th>Error</th></tr></thead><tbody><tr><td>Linear</td><td>1.8</td></tr><tr><td>Curved</td><td>0.4</td></tr></tbody></table></div>"}, raw=True)
+```

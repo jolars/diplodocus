@@ -927,14 +927,32 @@ impl Markdown<'_, '_> {
                 Block::Container {
                     kind: DocumentContainerKind::GeneratedOutput,
                     blocks,
+                    span,
                     ..
                 } => {
+                    let options = self.page.prepared_cell(*span).map(|p| &p.options);
+                    let mut figures = 0;
                     for block in blocks {
                         if let Block::CodeBlock { source, .. } = block {
                             output.push_str(&fence(source, "text"));
                         } else {
                             output.push_str(&self.blocks(std::slice::from_ref(block))?);
+                            if let Block::Paragraph { inlines, .. } = block
+                                && matches!(inlines.as_slice(), [Inline::Image { .. }])
+                            {
+                                if let Some(caption) =
+                                    options.and_then(|o| o.fig_subcap.value.get(figures))
+                                {
+                                    writeln!(output, "{}\n", escape(caption)).unwrap();
+                                }
+                                figures += 1;
+                            }
                         }
+                    }
+                    if figures > 0
+                        && let Some(caption) = options.and_then(|o| o.fig_cap.value.as_ref())
+                    {
+                        writeln!(output, "{}\n", escape(caption)).unwrap();
                     }
                 }
                 Block::Container {
@@ -1262,6 +1280,10 @@ impl Markdown<'_, '_> {
                 cell.presentation().filename.as_deref(),
             ));
         }
+        let table_caption = options
+            .and_then(|o| o.presentation.as_deref())
+            .and_then(|s| s.table_caption.as_deref());
+        let mut figures = 0;
         for record in view.outputs {
             let executed = self.page.executed.ok_or(SiteError::Evidence)?;
             if let Some(representation) =
@@ -1269,11 +1291,14 @@ impl Markdown<'_, '_> {
             {
                 match representation {
                     ValidatedRepresentationRef::Text(text) => output.push_str(&fence(text, "text")),
-                    ValidatedRepresentationRef::Markdown(value) => {
-                        output.push_str(&self.blocks(value.blocks())?)
-                    }
+                    ValidatedRepresentationRef::Markdown(value) => output.push_str(
+                        &self.blocks(&super::outputs::tables(value.blocks(), table_caption))?,
+                    ),
                     ValidatedRepresentationRef::Html(value) => {
-                        output.push_str(&self.html_nodes(value.nodes())?);
+                        output.push_str(&self.html_nodes(&super::outputs::html_tables(
+                            value.nodes(),
+                            table_caption,
+                        ))?);
                         output.push_str("\n\n");
                     }
                     ValidatedRepresentationRef::Asset(asset) => {
@@ -1285,6 +1310,11 @@ impl Markdown<'_, '_> {
                             .and_then(|o| o.fig_alt.value.as_deref())
                             .unwrap_or("");
                         writeln!(output, "![{}]({})\n", escape(alt), link_url(&url)).unwrap();
+                        if let Some(caption) = options.and_then(|o| o.fig_subcap.value.get(figures))
+                        {
+                            writeln!(output, "{}\n", escape(caption)).unwrap();
+                        }
+                        figures += 1;
                     }
                 }
             } else if let CellOutputKind::Error {
@@ -1300,6 +1330,11 @@ impl Markdown<'_, '_> {
             } else {
                 output.push_str("Unsupported cell output\n\n");
             }
+        }
+        if figures > 0
+            && let Some(caption) = options.and_then(|o| o.fig_cap.value.as_ref())
+        {
+            writeln!(output, "{}\n", escape(caption)).unwrap();
         }
         Ok(output)
     }

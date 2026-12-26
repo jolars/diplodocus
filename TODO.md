@@ -118,10 +118,9 @@ The gaps below concern writing and rendering guides for the web.
   examples can use the same inputs. [Quarto inline
   code](https://quarto.org/docs/computations/inline-code.html) [Quarto
   parameters](https://quarto.org/docs/computations/parameters.html)
-- [ ] Add figure sizing and output layout options for executable cells,
+- [x] Add figure sizing and output layout options for executable cells,
   `tbl-cap` for generated tables, and caption and alt-text options for
-  native plots. Jupyter already accepts `fig-alt`, `fig-cap`, and
-  `fig-subcap`. [Quarto execution
+  native plots. [Quarto execution
   options](https://quarto.org/docs/computations/execution-options.html)
   [Quarto tables](https://quarto.org/docs/authoring/tables.html)
 - [ ] Let authors opt into frozen execution results for selected guides so

@@ -2473,3 +2473,23 @@ test("QMD embeds reuse selected outputs and fit the viewport", async ({ page }, 
   await fitsViewport(page);
   await capture(page, info, "embeds", false);
 });
+
+test("QMD plots share a row on desktop and stack on mobile", async ({ page }, info) => {
+  await page.goto("/console-output/output-layout.html");
+  const plots = page.locator("#fig-trends .output-grid img");
+  await expect(plots).toHaveCount(2);
+  await expect(page.locator("#fig-trends figcaption")).toHaveText(["Linear fit", "Curved fit"]);
+  await expect(plots.first()).toHaveAttribute("alt", "Observed values and fitted trend");
+  const boxes = await plots.evaluateAll(images => images.map(image => image.getBoundingClientRect()));
+  expect(boxes[0].width).toBeGreaterThan(100);
+  if (info.project.name === "mobile") {
+    expect(boxes[1].top).toBeGreaterThan(boxes[0].bottom);
+  } else {
+    expect(boxes[1].top).toBeCloseTo(boxes[0].top);
+    expect(boxes[1].left).toBeGreaterThan(boxes[0].right);
+  }
+  await expect(page.getByRole("table", { name: "Mean absolute error by model" })).toBeVisible();
+  await expect(page.locator("main a[href$='#tbl-errors']").first()).toHaveText("Table 1");
+  await fitsViewport(page);
+  await capture(page, info, "output-layout", false);
+});

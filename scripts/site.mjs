@@ -132,7 +132,7 @@ if (mode === "serve-test") {
     cpSync(join(root, "tests/fixtures/code-output.qmd"), join(workspace, "console-output/index.qmd"));
     cpSync(join(root, "tests/fixtures/qmd-guide-front-matter.qmd"), join(workspace, "console-output/guide-front-matter.qmd"));
     cpSync(join(root, "tests/fixtures/diagrams.qmd"), join(workspace, "console-output/diagrams.qmd"));
-    for (const file of ["embeds.qmd", "embeds.ipynb"]) {
+    for (const file of ["embeds.qmd", "embeds.ipynb", "output-layout.qmd"]) {
       cpSync(join(root, "tests/fixtures", file), join(workspace, "console-output", file));
     }
     const consoleCollection = `  - id: console-output

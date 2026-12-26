@@ -2645,7 +2645,7 @@ impl Renderer<'_, '_> {
                     kind,
                     identifier,
                     blocks,
-                    ..
+                    span,
                 } => {
                     if *kind == DocumentContainerKind::QmdFootnotes && blocks.is_empty() {
                         continue;
@@ -2762,13 +2762,29 @@ impl Renderer<'_, '_> {
                         )
                         .unwrap();
                     } else if *kind == DocumentContainerKind::GeneratedOutput {
+                        let options = self.page.prepared_cell(*span).map(|p| &p.options);
+                        let mut slots = Vec::new();
+                        let mut figures = 0;
                         for block in blocks {
-                            if let Block::CodeBlock { source, .. } = block {
-                                html.push_str(&render_preformatted_text(source));
+                            let slot = if let Block::CodeBlock { source, .. } = block {
+                                render_preformatted_text(source)
+                            } else if let Some(options) = options
+                                && let Block::Paragraph { inlines, .. } = block
+                                && let [image @ Inline::Image { .. }] = inlines.as_slice()
+                            {
+                                let slot = super::outputs::figure(
+                                    &self.image(image, false, false)?,
+                                    options,
+                                    figures,
+                                );
+                                figures += 1;
+                                slot
                             } else {
-                                html.push_str(&self.blocks(std::slice::from_ref(block))?);
-                            }
+                                self.blocks(std::slice::from_ref(block))?
+                            };
+                            slots.push(slot);
                         }
+                        html.push_str(&super::outputs::group(slots, options, figures));
                     } else if *kind == DocumentContainerKind::Figure {
                         if let Some(number) = number {
                             let (body, caption) = match blocks.split_last() {
@@ -3288,28 +3304,36 @@ impl Renderer<'_, '_> {
             ));
         }
         let mut figure = 0;
+        let table_caption = options
+            .and_then(|o| o.presentation.as_deref())
+            .and_then(|s| s.table_caption.as_deref());
+        let mut slots = Vec::new();
         for output in view.outputs {
+            let mut slot = String::new();
             let page = executed.ok_or(SiteError::Evidence)?;
             if let Some(representation) = page.representation(output.owning_cell, output.slot, 0) {
                 match representation {
                     ValidatedRepresentationRef::Text(text) => {
-                        html.push_str(&render_console_output(text))
+                        slot.push_str(&render_console_output(text))
                     }
                     ValidatedRepresentationRef::Markdown(value) => {
                         // Executed output must not become part of the document's navigation.
                         self.document_navigation = false;
-                        let output = self.blocks(value.blocks());
+                        let output =
+                            self.blocks(&super::outputs::tables(value.blocks(), table_caption));
                         self.document_navigation = true;
-                        html.push_str(&output?);
+                        slot.push_str(&output?);
                     }
                     ValidatedRepresentationRef::Html(value) => {
-                        html.push_str(&self.html_nodes(value.nodes())?)
+                        slot.push_str(&self.html_nodes(&super::outputs::html_tables(
+                            value.nodes(),
+                            table_caption,
+                        ))?)
                     }
                     ValidatedRepresentationRef::Asset(asset) => {
                         let options = options.ok_or(SiteError::Evidence)?;
-                        write!(
-                            html,
-                            "<figure><img src=\"{}\" alt=\"{}\"{}{}>",
+                        let image = format!(
+                            "<img src=\"{}\" alt=\"{}\"{}{}>",
                             escape(&self.site.url(
                                 self.route,
                                 &self.site.asset_route(&asset.reference.fingerprint.value)?
@@ -3323,13 +3347,9 @@ impl Renderer<'_, '_> {
                                 ImageRole::Content,
                                 self.standalone
                             )?
-                        )
-                        .unwrap();
-                        if let Some(caption) = options.fig_subcap.value.get(figure) {
-                            write!(html, "<figcaption>{}</figcaption>", escape(caption)).unwrap();
-                        }
+                        );
+                        slot = super::outputs::figure(&image, options, figure);
                         figure += 1;
-                        html.push_str("</figure>");
                     }
                 }
             } else if let CellOutputKind::Error {
@@ -3338,19 +3358,16 @@ impl Renderer<'_, '_> {
                 traceback,
             } = &output.output.kind
             {
-                html.push_str(&render_console_output(&format!(
+                slot.push_str(&render_console_output(&format!(
                     "{name}: {message}\n{}",
                     traceback.join("\n")
                 )));
             } else {
-                html.push_str("<p class=\"unsupported\">Unsupported cell output</p>");
+                slot.push_str("<p class=\"unsupported\">Unsupported cell output</p>");
             }
+            slots.push(slot);
         }
-        if !view.outputs.is_empty()
-            && let Some(caption) = options.and_then(|o| o.fig_cap.value.as_ref())
-        {
-            write!(html, "<p class=\"caption\">{}</p>", escape(caption)).unwrap();
-        }
+        html.push_str(&super::outputs::group(slots, options, figure));
         html.push_str("</div>");
         Ok(html)
     }

@@ -10,7 +10,9 @@ use crate::configuration::{
     ContentConfiguration, ExecutionConfigurationError, ExecutionEngine, ExecutionMode,
 };
 use crate::diagnostics::{Diagnostic, DiagnosticCode, Severity};
-use crate::execution::{EffectiveOption, ExecutionDefaults, OptionOrigin, PreparedCell};
+use crate::execution::{
+    EffectiveCellOptions, EffectiveOption, ExecutionDefaults, OptionOrigin, PreparedCell,
+};
 use crate::ir::{Attributes, Block, CodeCell, Inline, SourceSpan};
 use crate::validation::validate_document_execution;
 
@@ -146,7 +148,7 @@ pub(crate) fn prepare_document_with_resources(
         .iter()
         .any(|d| d.severity == Severity::Error))
     .then_some(QmdPreparation {
-        defaults,
+        defaults: defaults.execution,
         page_veto,
         cells,
         authored_anchors,
@@ -162,7 +164,7 @@ struct PreparationContext<'a> {
     source: &'a str,
     diagnostics: &'a mut Vec<Diagnostic>,
     cells: Vec<PreparedCell>,
-    defaults: &'a ExecutionDefaults,
+    defaults: &'a EffectiveCellOptions,
     anchors: BTreeMap<String, Vec<Anchor>>,
     engine: Option<ExecutionEngine>,
 }

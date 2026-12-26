@@ -64,9 +64,7 @@ fn native_qmd_prepares_package_options_and_core_controls() {
     for declarations in [
         "#| error: true",
         "#| output: asis",
-        "#| fig-alt: Plot",
-        "#| fig-cap: Plot",
-        "#| fig-subcap: [Plot]",
+        "#| tbl-cap: Table",
         "#| package: false",
         "#| package: ''",
         "#| package: first\n#| package: second",
@@ -196,7 +194,7 @@ fn unsupported_options_and_classes_keep_declaration_ranges() {
         "results: asis",
         "cache: true",
         "timeout: 1",
-        "fig-width: 4",
+        "fig-format: jpg",
         "tags: [hide]",
         "classes: [hidden]",
     ] {
@@ -843,4 +841,43 @@ Result `{julia} count * 2`.
             .contains(r#"var"count" = params["count"]"#)
     );
     assert_eq!(page.cells[1].cell.source, "print((count * 2))");
+}
+
+#[test]
+fn output_options_validate_each_tier_and_preserve_cell_source() {
+    use diplodocus::execution::OutputLayout;
+    let source = "---\nfig-width: 6\nfig-height: 3.5\n---\n\n```{python fig-width=5}\n#| fig-width: 4\n#| out-width: 80%\n#| layout: [[2, -1, 1], [1]]\n#| tbl-cap: 'A < B'\nprint(42)\n```\n";
+    let prepared = prepare(source, true).preparation.unwrap();
+    let cell = &prepared.cells[0];
+    assert_eq!(cell.cell.source, "print(42)\n");
+    let display = cell.options.presentation.as_ref().unwrap();
+    assert_eq!((display.width, display.height), (Some(384), Some(336)));
+    assert_eq!(display.out_width.as_deref(), Some("80%"));
+    assert_eq!(display.table_caption.as_deref(), Some("A < B"));
+    assert_eq!(
+        display.layout,
+        Some(OutputLayout::Weighted(vec![vec![2, -1, 1], vec![1]]))
+    );
+    for option in [
+        "out-width: '40%; color:red'",
+        "out-height: -2",
+        "fig-height: .inf",
+        "fig-width: 0",
+        "fig-align: middle",
+        "layout-nrow: 0",
+        "layout-ncol: 2.5",
+        "layout: []",
+        "layout: [[-1, -2]]",
+        "layout: [0, 1]",
+        "layout-nrow: 2\n#| layout-ncol: 3",
+        "tbl-cap: [one]",
+    ] {
+        let source = format!("```{{python}}\n#| eval: false\n#| {option}\npass\n```\n");
+        assert!(prepare(&source, false).preparation.is_none(), "{option}");
+    }
+    assert!(
+        prepare("---\nfig-width: -1\n---\n\n# Test\n", false)
+            .preparation
+            .is_none()
+    );
 }

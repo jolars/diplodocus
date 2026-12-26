@@ -54,7 +54,7 @@ pub(super) fn inline(
         ));
         return;
     }
-    let mut execution = context.defaults.clone();
+    let mut execution = context.defaults.execution.clone();
     execution.echo = EffectiveOption::defaulted(false);
     if execution.output.value == OutputVisibility::AsIs {
         execution.output = EffectiveOption::defaulted(OutputVisibility::Show);

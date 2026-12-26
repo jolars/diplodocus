@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use crate::configuration::ExecutionEngine;
 use crate::diagnostics::{Diagnostic, DiagnosticCode};
 use crate::execution::{
-    EffectiveCellOptions, EffectiveOption, ExecutionDefaults, OptionOrigin, OutputVisibility,
+    EffectiveCellOptions, EffectiveOption, OptionOrigin, OutputLayout, OutputVisibility,
 };
 use crate::ir::{CellOption, CellOptionSource, CodeCell, MetadataEntry, MetadataValue};
 
@@ -17,12 +17,12 @@ pub(super) fn document_defaults(
     metadata: Option<&MetadataValue>,
     engine: Option<ExecutionEngine>,
     diagnostics: &mut Vec<Diagnostic>,
-) -> (ExecutionDefaults, bool) {
+) -> (EffectiveCellOptions, bool) {
     let mut options = EffectiveCellOptions::default();
     let mut veto = false;
     let Some(MetadataValue::Mapping { entries, .. }) = metadata else {
         // The authority validator already diagnoses a non-mapping document.
-        return (options.execution, veto);
+        return (options, veto);
     };
     duplicate_metadata(entries, diagnostics);
     for entry in entries {
@@ -31,6 +31,21 @@ pub(super) fn document_defaults(
             "params" | "layout" | "bibliography" | "csl" | "nocite" | "tbl-colwidths"
             | "subtitle" | "description" | "author" | "date" | "toc" | "toc-depth"
             | "number-sections" | "number-depth" => {}
+            key @ ("fig-width" | "fig-height" | "fig-align" | "out-width" | "out-height") => {
+                if let Some(value) = parse_option(key, Value::Yaml(&entry.value, source), engine) {
+                    apply(
+                        &mut options,
+                        value,
+                        OptionOrigin::Document { span: entry.span },
+                    );
+                } else {
+                    diagnostics.push(error(
+                        DiagnosticCode::InvalidQmdMetadata,
+                        format!("Invalid value for `{key}`."),
+                        entry.span,
+                    ));
+                }
+            }
             key @ ("code-fold" | "code-summary" | "code-annotations") => {
                 if parse_option(key, Value::Yaml(&entry.value, source), engine).is_none() {
                     diagnostics.push(error(
@@ -144,7 +159,7 @@ pub(super) fn document_defaults(
             )),
         }
     }
-    (options.execution, veto)
+    (options, veto)
 }
 
 fn duplicate_metadata(entries: &[MetadataEntry], diagnostics: &mut Vec<Diagnostic>) {
@@ -165,14 +180,11 @@ fn duplicate_metadata(entries: &[MetadataEntry], diagnostics: &mut Vec<Diagnosti
 pub(super) fn cell_options(
     source: &str,
     cell: &CodeCell,
-    defaults: &ExecutionDefaults,
+    defaults: &EffectiveCellOptions,
     engine: Option<ExecutionEngine>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> EffectiveCellOptions {
-    let mut options = EffectiveCellOptions {
-        execution: defaults.clone(),
-        ..EffectiveCellOptions::default()
-    };
+    let mut options = defaults.clone();
     for tier in [CellOptionSource::InlineInfo, CellOptionSource::HashpipeYaml] {
         let mut declarations = BTreeMap::<&str, Vec<&CellOption>>::new();
         for declaration in cell.options.iter().filter(|d| d.source == tier) {
@@ -185,6 +197,18 @@ pub(super) fn cell_options(
                 continue;
             };
             declarations.entry(key).or_default().push(declaration);
+        }
+        let mut layouts = declarations
+            .iter()
+            .filter(|(key, _)| matches!(**key, "layout" | "layout-ncol" | "layout-nrow"));
+        if layouts.next().is_some()
+            && let Some((_, group)) = layouts.next()
+        {
+            diagnostics.push(error(
+                DiagnosticCode::InvalidCellOption,
+                "Choose one of `layout`, `layout-ncol`, or `layout-nrow`.",
+                group[0].span,
+            ));
         }
         for (key, group) in declarations {
             if group.len() > 1 {
@@ -282,6 +306,17 @@ fn supported(key: &str) -> bool {
                 | "fig-alt"
                 | "fig-cap"
                 | "fig-subcap"
+                | "fig-width"
+                | "fig-height"
+                | "out-width"
+                | "out-height"
+                | "fig-align"
+                | "layout-align"
+                | "layout-valign"
+                | "layout-ncol"
+                | "layout-nrow"
+                | "layout"
+                | "tbl-cap"
         )
 }
 
@@ -289,10 +324,7 @@ fn engine_supports(engine: Option<ExecutionEngine>, key: &str) -> bool {
     !matches!(
         (engine, key),
         (Some(ExecutionEngine::Jupyter), "package")
-            | (
-                Some(ExecutionEngine::Native),
-                "error" | "fig-alt" | "fig-cap" | "fig-subcap"
-            )
+            | (Some(ExecutionEngine::Native), "error" | "tbl-cap")
     )
 }
 
@@ -316,6 +348,15 @@ enum ParsedOption {
     Include(bool),
     Error(bool),
     Label(String),
+    FigWidth(u32),
+    FigHeight(u32),
+    OutWidth(String),
+    OutHeight(String),
+    Alignment(crate::ir::FigureAlignment),
+    LayoutAlign(crate::ir::FigureAlignment),
+    LayoutValign(crate::execution::OutputVerticalAlignment),
+    Layout(OutputLayout),
+    TableCaption(String),
     FigAlt(String),
     FigCap(String),
     FigSubcap(Vec<String>),
@@ -372,6 +413,41 @@ fn parse_option(
             None => return None,
         }),
         "label" => ParsedOption::Label(value.string().filter(|s| valid_label(s))?),
+        "fig-width" => ParsedOption::FigWidth(pixels(value)?),
+        "fig-height" => ParsedOption::FigHeight(pixels(value)?),
+        "out-width" => {
+            ParsedOption::OutWidth(crate::documents::figures::dimension(scalar(value)?)?)
+        }
+        "out-height" => {
+            ParsedOption::OutHeight(crate::documents::figures::dimension(scalar(value)?)?)
+        }
+        "fig-align" | "layout-align" => {
+            use crate::ir::FigureAlignment;
+            let align = match value.string()?.as_str() {
+                "left" => FigureAlignment::Left,
+                "center" | "default" => FigureAlignment::Center,
+                "right" => FigureAlignment::Right,
+                _ => return None,
+            };
+            if key == "fig-align" {
+                ParsedOption::Alignment(align)
+            } else {
+                ParsedOption::LayoutAlign(align)
+            }
+        }
+        "layout-valign" => {
+            use crate::execution::OutputVerticalAlignment;
+            ParsedOption::LayoutValign(match value.string()?.as_str() {
+                "top" | "default" => OutputVerticalAlignment::Top,
+                "center" => OutputVerticalAlignment::Center,
+                "bottom" => OutputVerticalAlignment::Bottom,
+                _ => return None,
+            })
+        }
+        "layout-ncol" => ParsedOption::Layout(OutputLayout::Columns(scalar(value)?.parse().ok()?)),
+        "layout-nrow" => ParsedOption::Layout(OutputLayout::Rows(scalar(value)?.parse().ok()?)),
+        "layout" => ParsedOption::Layout(weighted(value)?),
+        "tbl-cap" => ParsedOption::TableCaption(value.string()?),
         "fig-alt" => ParsedOption::FigAlt(value.string()?),
         "fig-cap" => ParsedOption::FigCap(value.string()?),
         "fig-subcap" => ParsedOption::FigSubcap(value.strings()?),
@@ -382,6 +458,27 @@ fn parse_option(
 fn apply(options: &mut EffectiveCellOptions, value: ParsedOption, origin: OptionOrigin) {
     match value {
         ParsedOption::Presentation => {}
+        ParsedOption::FigWidth(v) => options.presentation.get_or_insert_default().width = Some(v),
+        ParsedOption::FigHeight(v) => options.presentation.get_or_insert_default().height = Some(v),
+        ParsedOption::OutWidth(v) => {
+            options.presentation.get_or_insert_default().out_width = Some(v)
+        }
+        ParsedOption::OutHeight(v) => {
+            options.presentation.get_or_insert_default().out_height = Some(v)
+        }
+        ParsedOption::Alignment(v) => {
+            options.presentation.get_or_insert_default().alignment = Some(v)
+        }
+        ParsedOption::LayoutAlign(v) => {
+            options.presentation.get_or_insert_default().layout_align = Some(v)
+        }
+        ParsedOption::LayoutValign(v) => {
+            options.presentation.get_or_insert_default().layout_valign = Some(v)
+        }
+        ParsedOption::Layout(v) => options.presentation.get_or_insert_default().layout = Some(v),
+        ParsedOption::TableCaption(v) => {
+            options.presentation.get_or_insert_default().table_caption = Some(v)
+        }
         ParsedOption::Package(value) => options.package = Some(value),
         ParsedOption::Eval(value) => options.execution.eval = EffectiveOption { value, origin },
         ParsedOption::Echo(value) => options.execution.echo = EffectiveOption { value, origin },
@@ -410,4 +507,52 @@ fn apply(options: &mut EffectiveCellOptions, value: ParsedOption, origin: Option
         }
         ParsedOption::FigSubcap(value) => options.fig_subcap = EffectiveOption { value, origin },
     }
+}
+
+fn scalar(value: Value<'_>) -> Option<&str> {
+    match value {
+        Value::Yaml(MetadataValue::Scalar { value, .. }, _) => Some(value.trim()),
+        Value::Inline(raw) => Some(raw.trim_matches(['\'', '"'])),
+        _ => None,
+    }
+}
+
+fn pixels(value: Value<'_>) -> Option<u32> {
+    let px = (scalar(value)?.parse::<f64>().ok()? * 96.0).round();
+    (1.0..=u32::MAX as f64).contains(&px).then_some(px as u32)
+}
+
+fn weighted(value: Value<'_>) -> Option<OutputLayout> {
+    fn row(items: &[MetadataValue]) -> Option<Vec<i16>> {
+        items
+            .iter()
+            .map(|item| scalar(Value::Yaml(item, ""))?.parse().ok())
+            .collect()
+    }
+    let rows = match value {
+        Value::Yaml(MetadataValue::Sequence { items, .. }, _) => {
+            if matches!(items.first(), Some(MetadataValue::Sequence { .. })) {
+                items
+                    .iter()
+                    .map(|item| match item {
+                        MetadataValue::Sequence { items, .. } => row(items),
+                        _ => None,
+                    })
+                    .collect::<Option<Vec<_>>>()?
+            } else {
+                vec![row(items)?]
+            }
+        }
+        _ => {
+            let text = value.string()?;
+            serde_json::from_str::<Vec<Vec<i16>>>(&text)
+                .or_else(|_| serde_json::from_str(&text).map(|row| vec![row]))
+                .ok()?
+        }
+    };
+    (!rows.is_empty()
+        && rows
+            .iter()
+            .all(|row| !row.contains(&0) && row.iter().any(|&v| v > 0)))
+    .then_some(OutputLayout::Weighted(rows))
 }

@@ -54,6 +54,12 @@ print("Python result:", value)
 
 ```{r}
 #| label: fig-r-result
+#| fig-width: 5
+#| fig-height: 3.5
+#| fig-cap: Native plot
+#| fig-alt: Three observations
+#| fig-subcap: [Series A]
+#| out-width: 75%
 stopifnot(readLines("executed", warn = FALSE) == "python")
 writeLines("r", "executed")
 value <- answer()
@@ -154,6 +160,13 @@ fn assert_shared_guide(extension: &str, guide: &str, format: &str, failure: &str
         assert!(html.contains("href=\"#fig-r-result\">Figure 1</a>"));
         assert!(html.contains("id=\"fig-r-result\""));
         assert!(html.contains("illustrative fence ran"));
+        assert!(html.contains("alt=\"Three observations\""));
+        assert!(html.contains("Native plot"));
+        assert!(html.contains("Series A"));
+        assert!(html.contains("width:75%"));
+        let md = root.read("site/guide.md");
+        assert!(md.contains("![Three observations]"));
+        assert!(md.contains("Native plot") && md.contains("Series A"));
         assert!(!html.contains("hidden setup output"));
         assert!(!html.contains("hidden figure output"));
         assert_eq!(html.matches("<img ").count(), 1);
@@ -179,6 +192,10 @@ fn assert_shared_guide(extension: &str, guide: &str, format: &str, failure: &str
         .expect("R plot between the two output blocks");
     let figure = fs::read(root.path().join("site").join(plot)).unwrap();
     assert!(figure.starts_with(b"\x89PNG\r\n\x1a\n"));
+    if extension == "qmd" {
+        let image = image::load_from_memory(&figure).unwrap();
+        assert_eq!((image.width(), image.height()), (480, 336));
+    }
     let database = root.path().join(".diplodocus/documentation.sqlite");
     let snapshot = fs::read(&database).unwrap();
 

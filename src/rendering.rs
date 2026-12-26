@@ -18,6 +18,7 @@ mod markdown;
 mod math;
 pub(crate) mod members;
 mod navigation;
+mod outputs;
 mod package_metadata;
 mod publish;
 pub(crate) mod python;

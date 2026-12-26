@@ -107,7 +107,8 @@ Install the kernel you need and set the collection’s
 [`execution`](../reference/configuration.md#collection-execution) to
 `mode: execute`, `engine: jupyter`, and a `kernel` such as `python3`.
 Cells on a page share one kernel session. Jupyter also supports `error`,
-`output: asis`, `fig-alt`, `fig-cap`, and `fig-subcap`.
+`output: asis`, and `tbl-cap`. Both Jupyter and native R plots support
+`fig-alt`, `fig-cap`, and `fig-subcap`.
 
 #### Use computed values in prose
 
@@ -151,6 +152,62 @@ sets defaults, put `#| tags: [parameters]` at the top of that cell.
 Diplodocus applies the frontmatter values immediately after the tagged cell.
 Without a tagged cell, it sets the parameters before the first expression
 or code cell.
+
+#### Size and arrange generated figures
+
+Set `fig-width` and `fig-height` in inches in the page frontmatter or on an
+individual cell. A cell can override either dimension. Native R guides
+create PNGs at 96 pixels per inch. For Jupyter, these settings size the
+image on the page. Use the plotting library to change its resolution.
+
+Use `out-width` or `out-height` to change the displayed size independently of
+the plot device. A number means pixels. You can also use a percentage or a
+length such as `24rem`. With only `out-width`, the image keeps its proportions.
+Set `fig-align` to `left`, `center`, or `right`.
+
+````markdown
+```{r}
+#| label: fig-distributions
+#| fig-width: 5
+#| fig-height: 4
+#| out-width: 100%
+#| layout-ncol: 2
+#| fig-alt: Distribution of recorded temperatures
+#| fig-cap: July and August temperatures in New York
+#| fig-subcap: [July, August]
+hist(airquality$Temp[airquality$Month == 7])
+hist(airquality$Temp[airquality$Month == 8])
+```
+````
+
+Use one subcaption per plot. The group caption appears below the plots.
+The alt text describes the plots for readers who cannot see them.
+
+Choose one layout per cell. `layout-ncol` sets the number of columns and
+`layout-nrow` sets the number of rows. For unequal widths, use `layout` with
+integer weights. For example, `layout: [[2, 1], [1]]` gives the first result
+twice the width of the second and puts the third on its own row. A negative
+weight reserves empty space. Use `layout-align` for horizontal placement
+and `layout-valign` for vertical placement (`top`, `center`, or `bottom`).
+On small screens the results stack in reading order. Markdown exports keep
+that order and the captions.
+
+#### Caption a generated table
+
+Set `tbl-cap` on a Jupyter cell that returns an HTML or Markdown table.
+The caption replaces any existing caption. Give the cell a `tbl-` label
+to reference the table from prose.
+
+````markdown
+See @tbl-counts for the sample sizes.
+
+```{python}
+#| label: tbl-counts
+#| tbl-cap: Observations by group
+from IPython.display import Markdown
+Markdown("| Group | Count |\n| --- | ---: |\n| A | 12 |\n| B | 18 |")
+```
+````
 
 ### Runnable GFM blocks
 

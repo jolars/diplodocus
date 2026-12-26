@@ -305,6 +305,12 @@ impl WorkspaceSources {
                             "Native R execution requires extracted package metadata.",
                         ));
                     };
+                    request["plot_sizes"] = serde_json::json!(
+                        group
+                            .iter()
+                            .map(|(_, block)| block.plot_size)
+                            .collect::<Vec<_>>()
+                    );
                     request["name"] = serde_json::json!(metadata.description.name);
                     request["version"] = serde_json::json!(metadata.description.version);
                     fs::write(
@@ -395,6 +401,13 @@ impl WorkspaceSources {
                         let outputs =
                             decode_outputs(outputs, index, session.staging.path(), &mut assets)
                                 .map_err(|error| failure(page, block.span, error.to_string()))?;
+                        if !block.valid_figure_count(&outputs) {
+                            return Err(failure(
+                                page,
+                                block.span,
+                                "The number of figure subcaptions must match the number of plots.",
+                            ));
+                        }
                         results.insert(
                             *ordinal,
                             GuideExampleOutcome {

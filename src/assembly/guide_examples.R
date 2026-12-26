@@ -15,7 +15,8 @@ local({
       if (inherits(event, "source")) next
       if (inherits(event, "recordedplot")) {
         file <- sprintf("figure-%d-%d.png", index, length(outputs))
-        grDevices::png(file.path(staging, file), width = 1000L, height = 700L)
+        grDevices::png(file.path(staging, file),
+                       width = request$plot_sizes[i, 1L], height = request$plot_sizes[i, 2L])
         grDevices::replayPlot(event)
         grDevices::dev.off()
         output <- list(type = "image", file = file)

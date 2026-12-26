@@ -10,7 +10,23 @@ pub(crate) struct Example {
     pub language: String,
     pub package: String,
     pub code: String,
+    pub plot_size: [u32; 2],
+    pub subcaptions: usize,
 }
+
+impl Example {
+    pub fn valid_figure_count(&self, outputs: &[DocumenterOutput]) -> bool {
+        self.subcaptions == 0
+            || self.subcaptions
+                == outputs
+                    .iter()
+                    .filter(|o| matches!(o, DocumenterOutput::Image { .. }))
+                    .count()
+    }
+}
+
+// Preserve the existing device defaults unless the author supplies dimensions.
+const DEFAULT_PLOT: [u32; 2] = [1000, 700];
 
 pub(crate) fn enabled(collection: &ContentCollection) -> bool {
     matches!(collection.format, AuthoredFormat::Gfm | AuthoredFormat::Qmd)
@@ -52,7 +68,20 @@ pub(crate) fn plan(
                     &available,
                 )
                 .map_err(|message| (span, message))?;
+                let settings = cell.options.presentation.as_deref();
+                let plot_size = [
+                    settings.and_then(|s| s.width).unwrap_or(DEFAULT_PLOT[0]),
+                    settings.and_then(|s| s.height).unwrap_or(DEFAULT_PLOT[1]),
+                ];
+                if language == "r" && !crate::execution::assets::plot_fits(plot_size) {
+                    return Err((
+                        span,
+                        "The requested plot exceeds the decoded image size limit.".into(),
+                    ));
+                }
                 Ok(Example {
+                    plot_size,
+                    subcaptions: cell.options.fig_subcap.value.len(),
                     span,
                     language,
                     package,
@@ -101,6 +130,8 @@ pub(crate) fn plan(
             language,
             package,
             code: code.code_source(),
+            plot_size: DEFAULT_PLOT,
+            subcaptions: 0,
         });
     }
     Ok(examples)
@@ -330,7 +361,19 @@ fn project_qmd(
                 identifier: None,
                 blocks: outputs
                     .iter()
-                    .map(|output| super::documenter::rendered_output(output, span))
+                    .map(|output| {
+                        let mut block = super::documenter::rendered_output(output, span);
+                        if let Block::Paragraph { inlines, .. } = &mut block
+                            && let [Inline::Image { alt, .. }] = inlines.as_mut_slice()
+                            && let Some(value) = &prepared.options.fig_alt.value
+                        {
+                            alt.push(Inline::Text {
+                                value: value.clone(),
+                                span,
+                            });
+                        }
+                        block
+                    })
                     .collect(),
                 span,
             });

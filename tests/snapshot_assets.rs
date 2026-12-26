@@ -267,3 +267,114 @@ async fn generated_figures_survive_without_sources_staging_or_execution_cache() 
     let png_digest = fingerprint_bytes(&expected[1].2).value;
     assert!(html.contains(&format!("href=\"../assets/{png_digest}.png\"")));
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn output_layout_and_table_captions_survive_cache_and_offline_generation() {
+    use diplodocus::assembly::WorkspaceExecution;
+    use diplodocus::validation::resolve_executed_workspace;
+    let root = workspace(true);
+    let source = format!(
+        "{}\n{}",
+        include_str!("fixtures/output-layout.qmd"),
+        r#"
+```{python}
+#| echo: false
+#| tbl-cap: 'Values <by> group'
+#| layout: [[2, -1, 1]]
+display({"text/markdown": "| Group | Value |\n| --- | --- |\n| A | 2 |"}, raw=True)
+display({"text/html": "<table><caption>Original</caption><tr><td>Other</td></tr></table>"}, raw=True)
+```
+
+```{python}
+#| echo: false
+#| layout-nrow: 3
+#| layout-valign: bottom
+#| layout-align: right
+#| fig-cap: Not a figure
+#| tbl-cap: Not a table
+for i in range(4):
+    display({"text/plain":str(i)}, raw=True)
+```
+"#
+    );
+    root.write("guide/index.qmd", source);
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("outputs.sqlite");
+    for cached in [false, true] {
+        let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+        let executed = sources
+            .execute(WorkspaceExecution {
+                staging_parent: temp.path(),
+                deadlines: Default::default(),
+                cancellation: Box::pin(std::future::pending()),
+            })
+            .await
+            .unwrap();
+        let page = executed
+            .executed_pages()
+            .values()
+            .next()
+            .unwrap()
+            .validated();
+        assert_eq!(
+            cached,
+            matches!(
+                page.record()
+                    .provenance
+                    .as_ref()
+                    .unwrap()
+                    .execution
+                    .activity,
+                diplodocus::ir::ProvenanceActivity::Execution {
+                    origin: diplodocus::ir::ExecutionOrigin::Cache,
+                    ..
+                }
+            )
+        );
+        let resolved = resolve_executed_workspace(&executed).unwrap();
+        let snapshot = Snapshot::from_executed(&executed, &resolved).unwrap();
+        if cached {
+            snapshot.publish(&path).unwrap();
+        }
+        executed.discard().unwrap();
+    }
+    drop(root);
+    let snapshot = Snapshot::load(&path).unwrap();
+    let site = Site::new(&snapshot).unwrap();
+    let rendered = render_site(&site).unwrap();
+    let file = |name: &str| std::str::from_utf8(&rendered.files()[name].bytes).unwrap();
+    let html = file("guide/index.html");
+    let md = file("guide/index.md");
+    assert_eq!(
+        html.matches("class=\"output-figure figure-center\"")
+            .count(),
+        2
+    );
+    assert_eq!(html.matches("--plot-width:100%").count(), 2);
+    assert_eq!(html.matches("--output-columns:repeat(2,").count(), 2);
+    assert!(html.contains("class=\"output-spacer\""));
+    assert_eq!(html.matches("grid-column-start:1").count(), 3);
+    assert!(html.contains("align-items:end;justify-items:end"));
+    assert!(html.contains("<caption>Mean absolute error by model</caption>"));
+    assert_eq!(
+        html.matches("<caption>Values &lt;by&gt; group</caption>")
+            .count(),
+        2,
+        "{md}"
+    );
+    for text in [html, md] {
+        for caption in [
+            "Linear fit",
+            "Curved fit",
+            "The curved fit follows",
+            "Mean absolute error by model",
+            "Observed values and fitted trend",
+        ] {
+            assert!(text.contains(caption), "{caption}");
+        }
+        for absent in ["Not a figure", "Not a table", "Original"] {
+            assert!(!text.contains(absent), "{absent}");
+        }
+    }
+}

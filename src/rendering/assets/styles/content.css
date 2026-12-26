@@ -792,3 +792,40 @@ button.code-marker {
   background: #111;
   border-radius: .5rem;
 }
+
+.output-figure {
+  margin: 1rem 0;
+  min-width: 0;
+  text-align: center;
+}
+
+.output-figure.figure-left { text-align: left; }
+.output-figure.figure-right { text-align: right; }
+
+.output-figure img {
+  width: var(--plot-width, auto);
+  height: var(--plot-height, auto);
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.output-grid {
+  display: grid;
+  grid-template-columns: var(--output-columns);
+  gap: 1rem;
+  align-items: start;
+  margin: 1rem 0;
+}
+
+.output-grid > div {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.output-grid .output-figure { margin: 0; }
+
+@media (max-width: 640px) {
+  .output-grid { grid-template-columns: minmax(0, 1fr); }
+  .output-spacer { display: none; }
+}

@@ -112,6 +112,7 @@ pub(super) fn validate(
             require(
                 block.span == result.span
                     && block.package == result.package
+                    && block.valid_figure_count(&result.outputs)
                     && !result.runtime_version.trim().is_empty(),
                 "guide execution result association",
             )?;

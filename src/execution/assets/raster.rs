@@ -8,7 +8,7 @@ use zune_core::{bytestream::ZCursor, options::DecoderOptions};
 
 use super::AssetError;
 
-const MAX_DECODED_BYTES: usize = 512 * 1024 * 1024;
+pub(super) const MAX_DECODED_BYTES: usize = 512 * 1024 * 1024;
 
 pub(super) fn validate(format: ImageFormat, bytes: &[u8]) -> Result<(), AssetError> {
     match format {

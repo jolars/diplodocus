@@ -26,6 +26,11 @@ mod svg;
 #[cfg(test)]
 mod tests;
 
+/// Bound an RGBA drawing surface before the native plot device allocates it.
+pub(crate) fn plot_fits([width, height]: [u32; 2]) -> bool {
+    u64::from(width) * u64::from(height) <= (raster::MAX_DECODED_BYTES / 4) as u64
+}
+
 /// Portable asset rejection or failure, without local paths or OS error strings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum AssetError {
