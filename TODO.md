@@ -140,9 +140,9 @@ The gaps below concern writing and rendering guides for the web.
   content, and margin notes. The `docs`, `wide`, and `full` layouts apply to
   the whole page. [Quarto article
   layout](https://quarto.org/docs/authoring/article-layout.html)
-- [ ] Share authoring defaults across collections or directories, such as a
-  bibliography or table-of-contents depth, with per-page overrides. Quarto
-  uses project and directory metadata for this workflow. [Quarto project
+- [x] Share QMD defaults through collection and directory `_metadata.yml`
+  files, with per-page overrides for settings such as table-of-contents
+  depth. [Quarto project
   metadata](https://quarto.org/docs/projects/quarto-projects.html#metadata-merging)
 - [ ] Add built-in shortcodes for repeated values and keyboard shortcuts (`var`,
   `meta`, and `kbd`), and support conditional blocks for output formats or

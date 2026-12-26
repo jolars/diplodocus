@@ -18,7 +18,7 @@ pub(crate) enum IncludeError {
     Diagnostics(Vec<Diagnostic>),
 }
 
-fn source(location: &SourceLocation) -> DiagnosticSource {
+pub(super) fn source(location: &SourceLocation) -> DiagnosticSource {
     DiagnosticSource::Repository {
         repository: location.repository.clone(),
         path: location.path.clone(),
@@ -29,6 +29,8 @@ pub(crate) struct Expanded {
     pub text: String,
     pub ranges: Vec<IncludeSourceRange>,
     pub inputs: Vec<(SourceLocation, String)>,
+    pub metadata_paths: Vec<PathBuf>,
+    pub citation_dirs: Vec<PathBuf>,
 }
 
 pub(crate) fn expand(
@@ -37,8 +39,13 @@ pub(crate) fn expand(
     root: &Path,
     repository: &crate::paths::ResolvedRepositoryPaths,
     format: AuthoredFormat,
+    collection: Option<&crate::configuration::ContentConfiguration>,
 ) -> Result<Expanded, IncludeError> {
-    expand_with_inputs(text, path, root, repository, format, &mut |_| {})
+    let mut expanded = expand_with_inputs(text, path, root, repository, format, &mut |_| {})?;
+    if format == AuthoredFormat::Qmd {
+        super::defaults::apply(&mut expanded, text, path, root, repository, collection)?;
+    }
+    Ok(expanded)
 }
 
 /// Retain attempted paths even when a missing nested target prevents expansion.
@@ -81,6 +88,8 @@ fn expand_with_inputs(
         text: String::new(),
         ranges: Vec::new(),
         inputs: Vec::new(),
+        metadata_paths: Vec::new(),
+        citation_dirs: Vec::new(),
     };
     if !matches!(format, AuthoredFormat::Gfm | AuthoredFormat::Qmd) {
         expanded.text = text.to_owned();
@@ -667,7 +676,11 @@ pub(crate) fn remap(diagnostic: &mut Diagnostic, ranges: &[IncludeSourceRange]) 
     else {
         return;
     };
-    let original = range.original.span.unwrap();
+    let Some(original) = range.original.span else {
+        diagnostic.span = None;
+        diagnostic.related_spans.clear();
+        return;
+    };
     let translate = |s: SourceSpan| SourceSpan {
         start: original.start + s.start - range.expanded.start,
         end: original.start + s.end.min(range.expanded.end) - range.expanded.start,

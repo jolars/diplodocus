@@ -168,6 +168,8 @@ pub(super) async fn assemble(
                             text,
                             ranges: Vec::new(),
                             inputs: Vec::new(),
+                            metadata_paths: Vec::new(),
+                            citation_dirs: Vec::new(),
                         },
                         DiagnosticSource::Configuration {
                             path: context.config_name.clone(),
@@ -185,6 +187,7 @@ pub(super) async fn assemble(
                             &resolved.source_root,
                             repository,
                             collection.format,
+                            Some(collection),
                         )?,
                         source(&location),
                         Some(fingerprint),
@@ -301,7 +304,12 @@ pub(super) async fn assemble(
             let mut citation_inputs = Vec::new();
             let mut citation_paths = Vec::new();
             if citations::needs_resolution(collection.format, &mut parsed.document) {
-                citation_paths = citations::inputs(&parsed.document, &path, repository)?;
+                citation_paths = citations::inputs_from(
+                    &parsed.document,
+                    &path,
+                    repository,
+                    &expanded.citation_dirs,
+                )?;
                 for file in &citation_paths {
                     let contents = fs::read_to_string(file)?;
                     let location = repository.source_location(file, None)?;
@@ -358,6 +366,7 @@ pub(super) async fn assemble(
                 id,
                 PreparedPage {
                     source_ranges: expanded.ranges,
+                    metadata_paths: expanded.metadata_paths,
                     included_resource_targets: prepared.included_resource_targets,
                     source: text,
                     path,

@@ -48,6 +48,37 @@ Collections use Quarto Markdown (`format: qmd`) by default. Write new pages as
 :   [Julia Documenter pages](extraction/julia.md#documenter-pages) (`.md`) with
     API links and directives.
 
+### Share defaults across pages
+
+For a QMD collection rooted at `docs`, put shared frontmatter settings in
+`docs/_metadata.yml`. For example, to use one bibliography and show two
+levels of headings on each page, write the following YAML.
+
+```yaml
+bibliography: references.bib
+toc-depth: 2
+execute:
+  echo: false
+```
+
+Save the bibliography as `docs/references.bib`. Diplodocus resolves each
+`bibliography` and `csl` path from the file that declares it.
+
+Add `docs/tutorials/_metadata.yml` to change the defaults for tutorials.
+Diplodocus reads settings from the collection root down to the page’s
+directory, then applies the page’s frontmatter. For a single-file collection,
+it checks only the file’s directory. Use either `_metadata.yml` or
+`_metadata.yaml` in each directory.
+
+A closer setting replaces a scalar such as `toc-depth`. Mappings merge by
+key, so a page can set `execute.output` and keep the shared `execute.echo`.
+Lists combine in order, starting at the collection root. To add a second
+bibliography, use a list such as `bibliography: [extra.bib]` in the page.
+
+Shared metadata accepts the same options as page frontmatter. The collection
+still controls whether code can run and which engine it uses. These defaults
+apply only to QMD pages read from files.
+
 ### Executable cells {#qmd-cells}
 
 In the default format, use braces around the language, such as `{python}` on
@@ -138,9 +169,9 @@ Both modes reuse current results even with `--no-cache`. `check` reports
 missing or stale results without running cells or updating saved output.
 
 Any edit to the guide, including prose, parameters, or included text, makes
-its results stale. Changes to declared environment inputs, execution
-settings, or selected native packages can also make results stale. If
-execution fails, the previous saved results remain in place.
+its results stale. Changes to inherited settings, declared environment
+inputs, execution settings, or selected native packages can also make results
+stale. If execution fails, the previous saved results remain in place.
 
 To refresh either mode explicitly, run the guide in an environment that has
 its dependencies. Use a path relative to your current directory.

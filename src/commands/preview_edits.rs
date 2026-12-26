@@ -76,7 +76,8 @@ impl PreviewSources {
             let collection = &sources.configuration().content[prepared.collection];
             let paths = &sources.paths().content[prepared.collection];
             let repository = &sources.paths().repositories[paths.repository_index];
-            if paths.generator.is_none()
+            if prepared.metadata_paths.is_empty()
+                && paths.generator.is_none()
                 && includes::include_prefix(collection.format).is_some()
                 && collection.execution.mode == ExecutionMode::Never
                 && prepared

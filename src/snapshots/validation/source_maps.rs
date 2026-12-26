@@ -32,10 +32,26 @@ pub(super) fn validate(
         let bytes = text
             .get(range.expanded.start..range.expanded.end)
             .ok_or(SnapshotError::Invalid("source map expanded range"))?;
-        let original = range
-            .original
-            .span
-            .ok_or(SnapshotError::Invalid("source map original range"))?;
+        let Some(original) = range.original.span else {
+            require(
+                cursor == 0
+                    && range.expanded.start == 0
+                    && range.expanded.end > 0
+                    && range.original == *source
+                    && range.line == 1
+                    && range.include_chain.is_empty()
+                    && matches!(
+                        document.source_format,
+                        DocumentFormat::Authored {
+                            format: crate::documents::AuthoredFormat::Qmd
+                        }
+                    )
+                    && crate::documents::defaults::header_end(text) == range.expanded.end,
+                "source map generated metadata header",
+            )?;
+            cursor = range.expanded.end;
+            continue;
+        };
         require(
             range.expanded.start == cursor
                 && original.end.checked_sub(original.start) == Some(bytes.len())

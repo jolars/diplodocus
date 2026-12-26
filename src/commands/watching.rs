@@ -1237,6 +1237,24 @@ fn authored_assets(
         return;
     };
     if let Some(source_root) = source_root {
+        if content.format == crate::documents::AuthoredFormat::Qmd {
+            for file in crate::documents::defaults::candidates(source_root, path) {
+                observe(&file, observed);
+                if file.symlink_metadata().is_ok_and(|m| m.is_file())
+                    && let Ok(source) = fs::read_to_string(&file)
+                {
+                    observe_references(
+                        output,
+                        &file,
+                        content,
+                        repository,
+                        references,
+                        observed,
+                        &crate::documents::defaults::frame(&source).0,
+                    );
+                }
+            }
+        }
         for input in crate::assembly::include_watch_inputs(
             &text,
             path,
@@ -1254,6 +1272,20 @@ fn authored_assets(
         }
     }
 
+    observe_references(
+        output, path, content, repository, references, observed, &text,
+    );
+}
+
+fn observe_references(
+    output: &Path,
+    path: &Path,
+    content: &ContentConfiguration,
+    repository: &crate::paths::ResolvedRepositoryPaths,
+    references: &mut CollectionReferences,
+    observed: &mut Observation,
+    text: &str,
+) {
     // Reuse only the parsed destinations. Nested includes, missing targets
     // and symlinks can change even while the referring document is unchanged.
     let digest = fingerprint_bytes(text.as_bytes()).value;
@@ -1261,7 +1293,7 @@ fn authored_assets(
     if entry.digest != digest {
         entry.digest = digest;
         entry.files.clear();
-        if let Ok(prepared) = crate::documents::prepare_collection_document(&text, content) {
+        if let Ok(prepared) = crate::documents::prepare_collection_document(text, content) {
             let document = &prepared.parsed.document;
             document_paths(document, |file| entry.files.push(file.to_owned()));
             if matches!(
@@ -2650,6 +2682,33 @@ packages:
         tokio::time::advance(Duration::from_millis(100)).await;
         poll_change_once(&mut watcher).await;
         assert_ne!(watcher.pending.as_ref().unwrap().0, first);
+    }
+
+    #[test]
+    fn watches_new_metadata_and_missing_inherited_bibliographies() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("diplodocus.yaml");
+        fs::write(
+            &config,
+            "project: {name: Defaults}
+repositories:
+  - {id: repo, path: .}
+content:
+  - {id: guide, owner: project, repository: repo, path: docs, mount: '', format: qmd}
+",
+        )
+        .unwrap();
+        fs::create_dir_all(root.path().join("docs/nested")).unwrap();
+        fs::write(root.path().join("docs/nested/page.qmd"), "# Page\n").unwrap();
+        let defaults = root.path().join("docs/_metadata.yml");
+        let bib = root.path().join("docs/refs.bib");
+        let mut observer = Observer::new(&config, &root.path().join("site")).unwrap();
+        assert_eq!(observer.capture()[&defaults], "NotFound");
+        fs::write(&defaults, "bibliography: refs.bib\n").unwrap();
+        let missing = observer.capture();
+        assert_eq!(missing[&bib], "NotFound");
+        fs::write(&bib, "% empty\n").unwrap();
+        assert_ne!(observer.capture(), missing);
     }
 
     #[test]

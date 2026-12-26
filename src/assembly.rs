@@ -220,6 +220,7 @@ impl From<includes::IncludeError> for AssemblyError {
 /// One original authored page and its optional QMD preparation.
 #[derive(Debug)]
 pub struct PreparedPage {
+    pub(crate) metadata_paths: Vec<PathBuf>,
     pub(crate) source_ranges: Vec<IncludeSourceRange>,
     pub(crate) included_resource_targets: std::collections::BTreeSet<String>,
     pub(crate) source: String,
@@ -558,6 +559,23 @@ impl WorkspaceSources {
                     "authored content inventory verification",
                     changed.display().to_string(),
                 ));
+            }
+        }
+        for page in self.prepared_pages.values() {
+            let content = &paths.content[page.collection];
+            if content.generator.is_none() && page.preparation.is_some() {
+                let current =
+                    crate::documents::defaults::candidates(&content.source_root, &page.path)
+                        .filter(|file| {
+                            !matches!(fs::symlink_metadata(file), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+                        })
+                        .collect::<Vec<_>>();
+                if current != page.metadata_paths {
+                    return Err(AssemblyError::inputs_changed(
+                        "shared metadata inventory",
+                        page.relative.as_str(),
+                    ));
+                }
             }
         }
         if package_docs::discover(&paths, &self.workspace)? != self.package_files {

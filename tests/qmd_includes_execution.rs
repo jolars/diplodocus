@@ -443,3 +443,28 @@ fn disabled_inline_code_is_literal_and_never_starts_a_kernel() {
             .contains("<code>{python} count * 2</code>")
     );
 }
+
+#[test]
+fn shared_execution_defaults_merge_parameters_and_invalidate_auto_freeze() {
+    let root = workspace("python3");
+    let defaults = "execute:\n  freeze: auto\n  echo: false\nparams:\n  n: 20\n";
+    root.write("pages/_metadata.yml", defaults);
+    root.write(
+        "pages/index.qmd",
+        "---\nparams: {m: 2} # A\n---\n\n# Computed\n\nResult `{python} n + m`.\n",
+    );
+    let output = root.path().join("site");
+    build(&root, &output);
+    assert!(root.read("site/index.html").contains("Result 22"));
+    let manifest = "_freeze/docs/guide/pages/index.qmd/manifest.json";
+    let first = root.read(manifest);
+    root.write(
+        "pages/index.qmd",
+        root.read("pages/index.qmd").replace("# A", "# B"),
+    );
+    build(&root, &output);
+    assert_ne!(root.read(manifest), first);
+    root.write("pages/_metadata.yml", defaults.replace("20", "40"));
+    build(&root, &output);
+    assert!(root.read("site/index.html").contains("Result 42"));
+}

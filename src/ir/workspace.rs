@@ -536,7 +536,7 @@ pub struct SourceLocation {
 pub struct IncludeSourceRange {
     /// Byte range in the expanded page.
     pub expanded: SourceSpan,
-    /// Original repository file and byte range.
+    /// Original repository file and byte range. A merged QMD header has no verbatim span.
     pub original: SourceLocation,
     /// One-based line number at the start of the original range.
     pub line: usize,

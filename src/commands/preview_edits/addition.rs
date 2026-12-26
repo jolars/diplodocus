@@ -37,6 +37,12 @@ impl PreviewSources {
         source: String,
     ) -> Option<(NewPage, Page, ResolvedDocument)> {
         let (root, collection, repository) = self.new_page_collection(path)?;
+        if collection.format == crate::documents::AuthoredFormat::Qmd
+            && crate::documents::defaults::candidates(root, path)
+                .any(|file| file.symlink_metadata().is_ok())
+        {
+            return None;
+        }
         let location = repository.source_location(path, None).ok()?;
         let relative = DiagnosticPath::try_from(path.strip_prefix(root).ok()?.to_str()?).ok()?;
         if repository.path.join(location.path.as_str()) != path

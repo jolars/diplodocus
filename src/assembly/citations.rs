@@ -74,6 +74,15 @@ pub(super) fn inputs(
     path: &Path,
     repository: &ResolvedRepositoryPaths,
 ) -> Result<Vec<PathBuf>, AssemblyError> {
+    inputs_from(document, path, repository, &[])
+}
+
+pub(super) fn inputs_from(
+    document: &Document,
+    path: &Path,
+    repository: &ResolvedRepositoryPaths,
+    dirs: &[PathBuf],
+) -> Result<Vec<PathBuf>, AssemblyError> {
     declared_files(document)
         .map_err(|message| {
             AssemblyError::Diagnostics(vec![diagnostic(
@@ -82,12 +91,15 @@ pub(super) fn inputs(
             )])
         })?
         .into_iter()
-        .map(|(key, value)| {
+        .enumerate()
+        .map(|(index, (key, value))| {
             Ok(crate::paths::resolve_input_file(
                 &repository.path,
                 key,
                 Path::new(value),
-                path.parent().expect("document parent"),
+                dirs.get(index)
+                    .map(PathBuf::as_path)
+                    .unwrap_or_else(|| path.parent().expect("document parent")),
             )?)
         })
         .collect()

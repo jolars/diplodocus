@@ -87,6 +87,18 @@ impl Store {
                 )
             })
             .collect::<Vec<_>>();
+        // A merged header normalizes the page's YAML. Preserve the original
+        // guide identity even for edits that leave the effective options intact.
+        let mut source = fingerprint_bytes(page.source.as_bytes());
+        if !page.metadata_paths.is_empty() {
+            let original = sources
+                .evidence
+                .inputs
+                .get(&page.location.repository)
+                .and_then(|files| files.get(&page.location.path))
+                .ok_or_else(|| invalid("missing original guide fingerprint"))?;
+            source = fingerprint_bytes(&serde_json::to_vec(&(source, original))?);
+        }
         let inputs = fingerprint_bytes(&serde_json::to_vec(&(
             SCHEMA,
             crate::provenance::PANACHE_VERSION,
@@ -94,7 +106,7 @@ impl Store {
             &page.location,
             &collection.id,
             &collection.execution,
-            fingerprint_bytes(page.source.as_bytes()),
+            source,
             &page.source_ranges,
             sources
                 .evidence

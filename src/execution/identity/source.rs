@@ -61,6 +61,7 @@ impl SourceSnapshot {
                 &root,
                 &repository,
                 AuthoredFormat::Qmd,
+                None,
             )
             .map_err(|_| IdentityError)?;
             let mut inputs = BTreeMap::new();
@@ -103,7 +104,7 @@ impl SourceSnapshot {
     pub fn has_includes(&self) -> bool {
         self.ranges
             .iter()
-            .any(|range| !range.include_chain.is_empty())
+            .any(|range| !range.include_chain.is_empty() || range.original.span.is_none())
     }
 
     pub fn collection_root(
