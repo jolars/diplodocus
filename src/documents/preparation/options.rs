@@ -284,7 +284,7 @@ fn engine_supports(engine: Option<ExecutionEngine>, key: &str) -> bool {
     )
 }
 
-pub(super) fn valid_label(label: &str) -> bool {
+pub(in crate::documents) fn valid_label(label: &str) -> bool {
     label
         .as_bytes()
         .first()

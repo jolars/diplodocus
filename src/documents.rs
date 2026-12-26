@@ -780,6 +780,12 @@ impl AdapterContext<'_> {
             return fragments::display_code(&code, &mut self.fragment_sources)
                 .unwrap_or_else(|| self.unsupported_syntax(code.syntax()));
         }
+        // Diagram fences use Quarto cell syntax but never enter a kernel session.
+        if self.authored_figures
+            && let Some(diagram) = figures::diagram(&code, &mut self.diagnostics)
+        {
+            return diagram;
+        }
         if !self.in_footnote
             && matches!(self.format, AuthoredFormat::Qmd | AuthoredFormat::Rmd)
             && let Some(cell) = code.executable_cell()

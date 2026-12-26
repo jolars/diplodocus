@@ -284,7 +284,7 @@ hover or keyboard focus. Without JavaScript, readers see the full list.
 Choose `false` to leave the comments and list unchanged, or `none` to remove
 both the markers and their explanations.
 
-## Figures
+## Figures {#figures}
 
 Put an image on its own line to display it as a figure. The text in brackets
 becomes the visible caption. Set `fig-alt` to give the image a separate
@@ -325,6 +325,41 @@ the lightbox with Escape. Without JavaScript, the image link opens the image
 directly. Images linked to another destination keep that link. Markdown exports
 preserve the images and captions in reading order.
 
+## Diagrams
+
+Use `{mermaid}` or `{dot}` in a Quarto Markdown guide to draw a diagram.
+The diagram works offline without JavaScript or a running kernel. Markdown
+exports keep the diagram source in a code fence.
+
+````markdown
+```{mermaid}
+%%| label: fig-pipeline
+%%| fig-cap: Publishing steps
+%%| fig-alt: Extract, validate, then publish
+flowchart LR
+  A[Extract] --> B[Validate] --> C[Publish]
+```
+
+See @fig-pipeline for the order of the steps.
+
+```{dot}
+//| fig-cap: Snapshot inputs
+digraph G {
+  Guides -> Snapshot;
+  APIs -> Snapshot;
+}
+```
+````
+
+Place options directly below the opening fence. Start each option with
+`%%|` for Mermaid or `//|` for Graphviz. Use `fig-align` to position the
+image and `echo: true` to show the source above it. A `fig-` label lets
+you [refer to the figure](#numbered-cross-references) by number.
+
+You can also use plain `mermaid`, `dot`, or `graphviz` fences without options.
+If a diagram uses syntax the renderer cannot draw, the page shows the source
+instead. For exact control over the layout, include a [figure](#figures).
+
 ## Callouts
 
 In a Quarto Markdown guide, start a callout with a heading to give it a
@@ -347,7 +382,7 @@ to remove the shading or `appearance="minimal"` for a plain border without
 an icon. Set `icon="false"` to hide the icon in any style. To set defaults
 for a page, use `callout-appearance` and `callout-icon` in its front matter.
 
-## Numbered cross-references
+## Numbered cross-references {#numbered-cross-references}
 
 Give a figure, table, display equation, listing, section, or callout a typed ID
 in a QMD page. Refer to it with `@fig-loss` or the corresponding ID. For

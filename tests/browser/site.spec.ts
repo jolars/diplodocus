@@ -2430,3 +2430,26 @@ test("QMD code lines preserve copyable source", async ({ page }, info) => {
   await page.evaluate(() => window.scrollTo(0, 0));
   await capture(page, info, "qmd-code");
 });
+
+test("QMD diagrams render without JavaScript or remote requests", async ({ browser, baseURL }, info) => {
+  const page = await browser.newPage({ baseURL, javaScriptEnabled: false, viewport: info.project.use.viewport });
+  try {
+    await page.goto("/console-output/diagrams.html");
+    const diagrams = page.locator("figure img.diagram");
+    await expect(diagrams).toHaveCount(2);
+    for (const diagram of await diagrams.all()) {
+      await expect(diagram).toHaveAttribute("src", /^data:image\/svg\+xml;base64,/);
+      const size = await diagram.evaluate((image: HTMLImageElement) => ({
+        width: image.naturalWidth, height: image.naturalHeight,
+      }));
+      expect(size.width).toBeGreaterThan(0);
+      expect(size.height).toBeGreaterThan(0);
+    }
+    await expect(page.getByRole("img", { name: "Extract, validate, then publish" })).toBeVisible();
+    await expect(page.locator("#fig-inputs figcaption")).toHaveText("Figure 2: Snapshot inputs");
+    await fitsViewport(page);
+    await capture(page, info, "diagrams", false);
+  } finally {
+    await page.close();
+  }
+});

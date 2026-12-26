@@ -29,6 +29,7 @@ path = "src/main.rs"
 [dependencies]
 arity-parser = "=1.0.0"
 base64 = "=0.23.1"
+charts-rs = { version = "=2.8.1", default-features = false, features = ["mermaid", "dot"] }
 clap = { version = "4.5", features = ["derive"] }
 console = "0.16"
 fatou-parser = "=1.0.1"

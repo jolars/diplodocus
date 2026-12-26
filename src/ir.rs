@@ -439,6 +439,9 @@ pub struct CodeCell {
 /// Display options for code, independent of execution.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CodePresentation {
+    /// Render this source as a diagram in HTML.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagram: Option<DiagramOptions>,
     /// Presentation mode for numbered code explanations.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub annotations: Option<String>,
@@ -450,6 +453,15 @@ pub struct CodePresentation {
     pub start: Option<usize>,
     /// One-based source lines or inclusive ranges to emphasize.
     pub highlight: Vec<std::ops::RangeInclusive<usize>>,
+}
+
+/// Presentation of a Mermaid or Graphviz figure.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiagramOptions {
+    /// Alternative text for the diagram image.
+    pub alt: String,
+    /// Whether to show the diagram source above the image.
+    pub echo: bool,
 }
 
 impl CodePresentation {

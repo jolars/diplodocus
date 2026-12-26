@@ -634,6 +634,10 @@ blockquote,
   text-align: right;
 }
 
+.authored-figure pre {
+  text-align: left;
+}
+
 .authored-figure img {
   max-width: 100%;
   height: auto;

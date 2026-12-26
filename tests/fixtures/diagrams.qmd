@@ -1,0 +1,24 @@
+# Documentation pipeline
+
+The publishing steps in @fig-publish use the inputs in @fig-inputs.
+
+```{mermaid}
+%%| label: fig-publish
+%%| fig-cap: Publishing steps
+%%| fig-alt: Extract, validate, then publish
+flowchart LR
+  A[Extract] --> B[Validate]
+  B --> C[Publish]
+```
+
+```{dot}
+//| label: fig-inputs
+//| fig-cap: Snapshot inputs
+//| fig-alt: Guides and APIs both feed the snapshot
+digraph G {
+  rankdir=LR;
+  node [shape=box];
+  Guides -> Snapshot;
+  APIs -> Snapshot;
+}
+```

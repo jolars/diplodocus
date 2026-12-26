@@ -131,6 +131,7 @@ if (mode === "serve-test") {
     mkdirSync(join(workspace, "console-output"));
     cpSync(join(root, "tests/fixtures/code-output.qmd"), join(workspace, "console-output/index.qmd"));
     cpSync(join(root, "tests/fixtures/qmd-guide-front-matter.qmd"), join(workspace, "console-output/guide-front-matter.qmd"));
+    cpSync(join(root, "tests/fixtures/diagrams.qmd"), join(workspace, "console-output/diagrams.qmd"));
     const consoleCollection = `  - id: console-output
     owner: project
     repository: tinystats

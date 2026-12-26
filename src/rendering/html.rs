@@ -3102,6 +3102,14 @@ impl Renderer<'_, '_> {
         mut settings: crate::ir::CodePresentation,
         annotations: Option<&super::annotations::Annotations>,
     ) -> String {
+        if let Some(diagram) = &settings.diagram
+            && let Some(image) = diagram_image(source, language, &diagram.alt)
+        {
+            if diagram.echo {
+                return self.highlighter.render(source, language) + &image;
+            }
+            return image;
+        }
         if settings.line_numbers.is_none()
             && settings.start.is_none()
             && let Some(value) = self.code_default("code-line-numbers")
@@ -3295,6 +3303,24 @@ impl Renderer<'_, '_> {
         Ok(html)
     }
 }
+
+fn diagram_image(source: &str, language: Option<&str>, alt: &str) -> Option<String> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let svg = match language? {
+        "mermaid" => charts_rs::mermaid_to_svg(source),
+        "dot" | "graphviz" => charts_rs::dot_to_svg(source),
+        _ => return None,
+    }
+    .ok()?;
+    roxmltree::Document::parse(&svg).ok()?;
+    // Keep SVG markup isolated from the page DOM, including links, styles and IDs.
+    Some(format!(
+        r#"<img class="diagram" alt="{}" src="data:image/svg+xml;base64,{}">"#,
+        escape(alt),
+        STANDARD.encode(svg)
+    ))
+}
+
 fn render_console_output(text: &str) -> String {
     format!(
         "<div class=\"code-output\">{}</div>",

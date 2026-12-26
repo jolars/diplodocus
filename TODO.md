@@ -107,8 +107,8 @@ The gaps below concern writing and rendering guides for the web.
   annotations](https://quarto.org/docs/authoring/code-annotation.html)
   [Quarto HTML code
   blocks](https://quarto.org/docs/output-formats/html-code.html)
-- [ ] Render Mermaid and Graphviz fences as diagrams, with a text fallback for
-  Markdown exports. Authors can currently include a prerendered image.
+- [x] Render Mermaid and Graphviz fences as diagrams, with a text fallback for
+  Markdown exports.
   [Quarto diagrams](https://quarto.org/docs/authoring/diagrams.html)
 - [ ] Support authored video embeds and selected cells or outputs from another
   QMD page or notebook. Authors currently need to link to a video or arrange

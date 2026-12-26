@@ -2100,3 +2100,88 @@ int x = 1; // <1>
     assert!(md.contains("nothing # <1>"));
     assert!(md.contains("int x = 1; // <1>"));
 }
+
+#[test]
+fn qmd_diagrams_render_offline_and_export_source() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let (html, md) = render_code_guide(
+        r###"# Diagrams
+
+See @fig-flow and @fig-dot.
+
+```{mermaid}
+%%| label: fig-flow
+%%| fig-cap: Input to output
+%%| fig-alt: "A & B"
+flowchart LR
+  A[Input] --> B[Output]
+```
+
+```{dot}
+//| label: fig-dot
+//| fig-cap: Dependencies
+digraph G { build -> test; }
+```
+
+```mermaid
+sequenceDiagram
+    Alice->>Bob: Hello
+```
+
+```graphviz
+graph { a -- b }
+```
+"###,
+    );
+    let diagrams = html
+        .split("src=\"data:image/svg+xml;base64,")
+        .skip(1)
+        .map(|part| {
+            String::from_utf8(STANDARD.decode(part.split_once('"').unwrap().0).unwrap()).unwrap()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(diagrams.len(), 4, "{md}");
+    for diagram in &diagrams {
+        let xml = roxmltree::Document::parse(diagram).unwrap();
+        assert_eq!(xml.root_element().tag_name().name(), "svg");
+    }
+    assert!(diagrams[0].contains("Input"));
+    assert!(diagrams[1].contains("build"));
+    assert!(diagrams[2].contains("Alice"));
+    assert!(html.contains("alt=\"A &amp; B\""));
+    assert!(html.contains("<figcaption>Figure 1: Input to output</figcaption>"));
+    assert!(html.contains("<figcaption>Figure 2: Dependencies</figcaption>"));
+    assert!(html.contains("href=\"#fig-dot\">Figure 2</a>"));
+    assert!(code_blocks(&html).is_empty());
+    assert!(md.contains("```mermaid\nflowchart LR"));
+    assert!(md.contains("```dot\ndigraph G"));
+    assert!(!md.contains("data:image"));
+}
+
+#[test]
+fn qmd_diagrams_echo_source_and_preserve_unrenderable_examples() {
+    let (html, md) = render_code_guide(
+        r###"# Diagrams
+
+```{dot}
+//| echo: true
+digraph G { A -> B; }
+```
+
+```{mermaid}
+unknownDiagram <script>alert(1)</script>
+```
+
+```{dot}
+not a graph
+```
+"###,
+    );
+    assert_eq!(html.matches("class=\"diagram\"").count(), 1);
+    assert!(!html.contains("<script>alert(1)</script>"));
+    let blocks = code_blocks(&html);
+    assert_eq!(blocks.len(), 3);
+    for (_, text) in &blocks {
+        assert!(md.contains(text));
+    }
+}

@@ -717,3 +717,46 @@ fn presentation_options_leave_executable_source_intact() {
         assert!(prepare(&input, true).preparation.is_none(), "{invalid}");
     }
 }
+
+#[test]
+fn diagrams_never_enter_a_kernel_session() {
+    let source = include_str!("fixtures/diagrams.qmd");
+    let page = prepare(source, true).preparation.unwrap();
+    assert!(page.cells.is_empty());
+    assert!(!page.execution_eligible);
+
+    let mixed = format!("{source}\n```{{python}}\nprint(1)\n```\n");
+    let page = prepare(&mixed, true).preparation.unwrap();
+    assert_eq!(page.cells.len(), 1);
+    assert_eq!(page.cells[0].ordinal, 0);
+    assert_eq!(page.cells[0].cell.source, "print(1)\n");
+}
+
+#[test]
+fn diagrams_diagnose_malformed_or_unsupported_options_without_execution() {
+    for (options, expected) in [
+        ("%%| echo: sometimes", DiagnosticCode::InvalidCellOption),
+        ("%%| echo: 'true'", DiagnosticCode::InvalidCellOption),
+        ("%%| label: not a label", DiagnosticCode::InvalidCellOption),
+        (
+            "%%| file: external.mmd",
+            DiagnosticCode::UnsupportedCellOption,
+        ),
+        (
+            "%%| fig-cap: one\n%%| fig-cap: two",
+            DiagnosticCode::InvalidEmbeddedYaml,
+        ),
+    ] {
+        let source = format!("```{{mermaid}}\n{options}\nflowchart LR\n A --> B\n```\n");
+        let page = prepare(&source, true);
+        assert!(page.preparation.is_none(), "{options}");
+        assert!(
+            page.parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.code == expected && d.span.is_some()),
+            "{options}: {:?}",
+            page.parsed.diagnostics
+        );
+    }
+}
