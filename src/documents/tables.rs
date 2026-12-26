@@ -56,6 +56,35 @@ pub(super) fn is_panel(blocks: &[Block]) -> bool {
         && (tables.len() > 1 || matches!(tables[0], Block::Container { .. }))
 }
 
+/// Keep the final paragraph outside the grid so it describes the entire result.
+pub(super) fn captioned_table(
+    attributes: Attributes,
+    mut blocks: Vec<Block>,
+    span: SourceSpan,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Block {
+    let location = super::figures::caption_location(&attributes, "tbl-cap-location", diagnostics);
+    if let Some(columns) = super::figures::panel_columns(&attributes, blocks.len() - 1, diagnostics)
+        && let Some(caption) = blocks.pop()
+    {
+        blocks = vec![
+            Block::Container {
+                kind: DocumentContainerKind::LayoutGrid { columns },
+                identifier: None,
+                blocks,
+                span,
+            },
+            caption,
+        ];
+    }
+    Block::Container {
+        kind: DocumentContainerKind::CaptionedTable { location },
+        identifier: attributes.identifier.map(|id| id.value),
+        blocks,
+        span,
+    }
+}
+
 pub(super) fn panel(
     attributes: Attributes,
     mut blocks: Vec<Block>,
@@ -88,7 +117,14 @@ pub(super) fn panel(
         }
     }
     Block::Container {
-        kind: DocumentContainerKind::TablePanel { columns },
+        kind: DocumentContainerKind::TablePanel {
+            columns,
+            location: super::figures::caption_location(
+                &attributes,
+                "tbl-cap-location",
+                diagnostics,
+            ),
+        },
         identifier: attributes.identifier.map(|id| id.value),
         blocks,
         span,
@@ -149,10 +185,10 @@ pub(super) fn width_attribute(attributes: &Attributes) -> Option<&SpannedString>
 impl AdapterContext<'_> {
     pub(super) fn table_layout(
         &mut self,
-        local: Option<&SpannedString>,
+        attributes: Option<&Attributes>,
         columns: usize,
     ) -> TableLayout {
-        let column_widths = if let Some(local) = local {
+        let column_widths = if let Some(local) = attributes.and_then(width_attribute) {
             let value = local.value.trim();
             let widths = value
                 .strip_prefix('[')
@@ -175,7 +211,13 @@ impl AdapterContext<'_> {
                 .cloned()
                 .unwrap_or_default()
         };
-        TableLayout { column_widths }
+        let location = attributes.and_then(|attrs| {
+            super::figures::caption_location(attrs, "tbl-cap-location", &mut self.diagnostics)
+        });
+        TableLayout {
+            column_widths,
+            location,
+        }
     }
 
     pub(super) fn list_table(&mut self, div: &FencedDiv, attributes: &Attributes) -> Block {
@@ -269,7 +311,7 @@ impl AdapterContext<'_> {
                 ));
             }
         }
-        let layout = self.table_layout(width_attribute(attributes), columns);
+        let layout = self.table_layout(Some(attributes), columns);
         table(
             caption,
             alignments,
@@ -324,7 +366,7 @@ impl AdapterContext<'_> {
                 }))
             })
             .unwrap_or_default();
-        let layout = self.table_layout(width_attribute(&attributes), columns);
+        let layout = self.table_layout(Some(&attributes), columns);
         let mut rows: Vec<_> = geometry
             .row_seps
             .windows(2)

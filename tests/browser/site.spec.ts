@@ -2655,3 +2655,23 @@ test("Quarto theorem names stay out of section navigation", async ({ page }, inf
   await fitsViewport(page);
   await capture(page, info, "theorems", false);
 });
+
+test("Quarto caption locations preserve computed values and reading order", async ({ page }, info) => {
+  await page.goto("/console-output/captions.html");
+  const plot = page.locator("#fig-sizes");
+  await expect(plot.locator(":scope > figcaption:first-child")).toHaveText("Figure 1: Sizes of the 2 samples.");
+  await expect(page.locator("#tbl-total > figcaption:last-child")).toHaveText("Table 1: The samples contain 30 observations.");
+  const share = page.locator("#tbl-share");
+  const note = share.locator(".caption-margin");
+  await expect(note).toHaveText("Table 2: Each count divided by the total of 30.");
+  const caption = (await note.boundingBox())!;
+  const table = (await share.getByRole("table").boundingBox())!;
+  if (info.project.name === "mobile") {
+    expect(caption.y).toBeGreaterThanOrEqual(table.y + table.height - 1);
+  } else {
+    expect(caption.x).toBeGreaterThan(table.x + table.width);
+  }
+  await expect(page.locator("caption", { hasText: "Overall sample size" })).toHaveCSS("caption-side", "bottom");
+  await fitsViewport(page);
+  await capture(page, info, "captions", false);
+});

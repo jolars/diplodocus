@@ -1035,3 +1035,46 @@ fn theorem_names_do_not_create_sections_or_hide_duplicate_ids() {
     assert_eq!(diagnostic.code, DiagnosticCode::UnresolvedDocumentReference);
     assert_eq!(diagnostic.related_spans.len(), 1);
 }
+
+#[test]
+fn caption_locations_validate_types_and_respect_precedence() {
+    use diplodocus::ir::CaptionLocation::{Bottom, Margin, Top};
+    let source = r#"---
+fig-cap-location: top
+cap-location: margin
+---
+
+```{python}
+pass
+```
+
+```{python fig-cap-location=bottom}
+#| cap-location: top
+#| tbl-cap-location: bottom
+pass
+```
+"#;
+    let page = prepare(source, true).preparation.unwrap();
+    let settings = page.cells[0].options.presentation.as_ref().unwrap();
+    assert_eq!(settings.figure_location, Some(Top));
+    assert_eq!(settings.table_location, Some(Margin));
+    let settings = page.cells[1].options.presentation.as_ref().unwrap();
+    assert_eq!(settings.figure_location, Some(Top));
+    assert_eq!(settings.table_location, Some(Bottom));
+    for option in [
+        "cap-location: left",
+        "fig-cap-location: true",
+        "tbl-cap-location: [bottom]",
+    ] {
+        let doc = prepare(&format!("---\n{option}\n---\n\nText.\n"), false);
+        assert!(
+            doc.parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.code == DiagnosticCode::InvalidQmdMetadata),
+            "{option}"
+        );
+        let cell = prepare(&format!("```{{python}}\n#| {option}\npass\n```\n"), true);
+        assert!(cell.preparation.is_none(), "{option}");
+    }
+}

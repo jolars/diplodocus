@@ -8,7 +8,45 @@ use crate::documents::cross_references::{self, Kind};
 use crate::execution::{
     EffectiveCellOptions, OutputLayout, OutputVerticalAlignment, output_safety::HtmlNode,
 };
-use crate::ir::{Block, FigureAlignment, Inline};
+use crate::ir::{Block, CaptionLocation, FigureAlignment, Inline};
+
+/// Insert a caption after rendering the body so references and inline
+/// computations are always consumed in their original source order.
+pub(super) fn place(
+    output: &mut String,
+    start: usize,
+    caption: &str,
+    location: Option<CaptionLocation>,
+) {
+    if location == Some(CaptionLocation::Top) {
+        output.insert_str(start, caption);
+    } else {
+        output.push_str(caption);
+    }
+}
+
+pub(super) fn figcaption(
+    output: &mut String,
+    start: usize,
+    text: &str,
+    location: Option<CaptionLocation>,
+) {
+    if location == Some(CaptionLocation::Margin) {
+        output.insert_str(start, "<div class=\"caption-body\">");
+        write!(
+            output,
+            "</div><figcaption class=\"caption-margin\">{text}</figcaption>"
+        )
+        .unwrap();
+    } else {
+        place(
+            output,
+            start,
+            &format!("<figcaption>{text}</figcaption>"),
+            location,
+        );
+    }
+}
 
 pub(super) struct Listing<'a> {
     pub id: Option<&'a str>,
@@ -92,13 +130,20 @@ pub(super) fn figure(
         }
     }
     let mut html = format!(
-        r#"<figure class="output-figure figure-{align}"{} style="{}">{image}"#,
+        r#"<figure class="output-figure figure-{align}"{} style="{}">"#,
         id.map(|id| format!(r#" id="{}""#, escape(id)))
             .unwrap_or_default(),
         escape(&style)
     );
+    let start = html.len();
+    html.push_str(image);
     if let Some(caption) = subcaption(options, index) {
-        write!(html, "<figcaption>{}</figcaption>", escape(&caption)).unwrap();
+        figcaption(
+            &mut html,
+            start,
+            &escape(&caption),
+            presentation.and_then(|p| p.figure_location),
+        );
     }
     html.push_str("</figure>");
     html
@@ -183,7 +228,21 @@ pub(super) fn group(
     if figures > 0
         && let Some(caption) = options.and_then(|o| o.fig_cap.value.as_ref())
     {
-        write!(html, "<p class=\"caption\">{}</p>", escape(caption)).unwrap();
+        let location = settings.and_then(|s| s.figure_location);
+        if location == Some(CaptionLocation::Margin) {
+            let mut group = String::from("<figure>");
+            let start = group.len();
+            group.push_str(&html);
+            figcaption(&mut group, start, &escape(caption), location);
+            group.push_str("</figure>");
+            return group;
+        }
+        place(
+            &mut html,
+            0,
+            &format!("<p class=\"caption\">{}</p>", escape(caption)),
+            location,
+        );
     }
     html
 }
@@ -193,6 +252,7 @@ pub(super) fn group(
 pub(super) struct TableCaptions<'a> {
     caption: Option<&'a str>,
     parts: Option<&'a [String]>,
+    location: Option<CaptionLocation>,
     ids: &'a [String],
     index: usize,
 }
@@ -207,6 +267,7 @@ impl<'a> TableCaptions<'a> {
         Self {
             caption: settings.and_then(|s| s.table_caption.as_deref()),
             parts: settings.and_then(|s| s.table_subcaptions.as_deref()),
+            location: settings.and_then(|s| s.table_location),
             ids: if embedded { &[] } else { &cell.subtables },
             index: 0,
         }
@@ -238,14 +299,26 @@ impl<'a> TableCaptions<'a> {
     }
 
     pub(super) fn markdown<'b>(&mut self, blocks: &'b [Block]) -> Cow<'b, [Block]> {
-        if self.caption.is_none() && self.parts.is_none() {
+        if self.caption.is_none() && self.parts.is_none() && self.location.is_none() {
             return Cow::Borrowed(blocks);
         }
         let mut blocks = blocks.to_vec();
         crate::documents::documenter::rewrite_until(&mut blocks, &mut |block| {
-            let Block::Table { caption, span, .. } = block else {
+            let Block::Table {
+                caption,
+                span,
+                layout,
+                ..
+            } = block
+            else {
                 return false;
             };
+            if let Some(location) = self.location {
+                layout.get_or_insert_default().location = Some(location);
+            }
+            if self.caption.is_none() && self.parts.is_none() {
+                return true;
+            }
             let span = *span;
             let (id, value) = self.next();
             *caption = vec![Inline::Text { value, span }];
@@ -267,7 +340,7 @@ impl<'a> TableCaptions<'a> {
     }
 
     pub(super) fn html<'b>(&mut self, nodes: &'b [HtmlNode]) -> Cow<'b, [HtmlNode]> {
-        if self.caption.is_none() && self.parts.is_none() {
+        if self.caption.is_none() && self.parts.is_none() && self.location.is_none() {
             return Cow::Borrowed(nodes);
         }
         let mut nodes = nodes.to_vec();
@@ -285,7 +358,11 @@ impl<'a> TableCaptions<'a> {
             else {
                 continue;
             };
-            if name == "table" {
+            if name != "table" {
+                self.insert(children);
+                continue;
+            }
+            if self.caption.is_some() || self.parts.is_some() {
                 let (id, text) = self.next();
                 if let Some(id) = id {
                     attributes.insert(
@@ -302,8 +379,41 @@ impl<'a> TableCaptions<'a> {
                         children: vec![HtmlNode::Text(text)],
                     },
                 );
-            } else {
-                self.insert(children);
+            }
+            let Some(index) = children
+                .iter()
+                .position(|node| matches!(node, HtmlNode::Element {name,..} if name == "caption"))
+            else {
+                continue;
+            };
+            use crate::execution::output_safety::HtmlAttribute;
+            match self.location {
+                Some(CaptionLocation::Bottom) => {
+                    if let HtmlNode::Element { attributes, .. } = &mut children[index] {
+                        attributes.insert(
+                            "style".into(),
+                            HtmlAttribute::Text("caption-side:bottom".into()),
+                        );
+                    }
+                }
+                Some(CaptionLocation::Margin) if self.parts.is_none() => {
+                    let mut caption = children.remove(index);
+                    if let HtmlNode::Element {
+                        name, attributes, ..
+                    } = &mut caption
+                    {
+                        *name = "figcaption".into();
+                        attributes
+                            .insert("class".into(), HtmlAttribute::Text("caption-margin".into()));
+                    }
+                    let table = std::mem::replace(node, HtmlNode::Text(String::new()));
+                    *node = HtmlNode::Element {
+                        name: "figure".into(),
+                        attributes: Default::default(),
+                        children: vec![table, caption],
+                    };
+                }
+                _ => {}
             }
         }
     }

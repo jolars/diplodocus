@@ -180,7 +180,7 @@ The gaps below concern writing and rendering guides for the web.
 - [x] Support [theorems and proofs](https://quarto.org/docs/authoring/cross-references.html#theorems-and-proofs),
   including lemmas, corollaries, propositions, conjectures, definitions,
   examples, exercises, solutions, remarks, and algorithms.
-- [ ] Support `fig-cap-location`, `tbl-cap-location`, and computed captions.
+- [x] Support `fig-cap-location`, `tbl-cap-location`, and computed captions.
 - [ ] Allow custom [cross-reference prefixes and numbering](https://quarto.org/docs/authoring/cross-reference-options.html).
 
 ### 4. Guide navigation

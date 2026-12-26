@@ -945,13 +945,43 @@ impl Markdown<'_, '_> {
                     }
                 }
                 Block::Container {
-                    kind: DocumentContainerKind::TablePanel { .. },
+                    kind:
+                        kind @ (DocumentContainerKind::CaptionedTable { location }
+                        | DocumentContainerKind::AuthoredFigure {
+                            caption: true,
+                            location,
+                            ..
+                        }),
+                    identifier,
+                    blocks,
+                    ..
+                } => {
+                    let is_table = matches!(kind, DocumentContainerKind::CaptionedTable { .. });
+                    let location = if is_table {
+                        location
+                            .or_else(|| self.page.guide.as_ref()?.table_location)
+                            .or(Some(CaptionLocation::Top))
+                    } else {
+                        location.or_else(|| self.page.guide.as_ref()?.figure_location)
+                    };
+                    if let Some(id) = identifier {
+                        anchor(&mut output, id);
+                    }
+                    let (body, caption) = crate::documents::tables::split_panel(blocks);
+                    let start = output.len();
+                    output.push_str(&self.blocks(body)?);
+                    let text = self.numbered_caption(identifier.as_deref(), caption)?;
+                    super::outputs::place(&mut output, start, &text, location);
+                }
+                Block::Container {
+                    kind: DocumentContainerKind::TablePanel { location, .. },
                     identifier,
                     blocks,
                     ..
                 } => {
                     let id = identifier.as_deref().ok_or(SiteError::Evidence)?;
                     anchor(&mut output, id);
+                    let start = output.len();
                     let (tables, caption) = crate::documents::tables::split_panel(blocks);
                     for (index, block) in tables.iter().enumerate() {
                         let (child, table) =
@@ -960,24 +990,28 @@ impl Markdown<'_, '_> {
                             anchor(&mut output, child);
                         }
                         let letter = crate::documents::cross_references::panel_letter(index);
-                        write!(output, "**({letter})**").unwrap();
-                        if matches!(table, Block::Table { caption, .. } if caption.is_empty()) {
-                            output.push_str("\n\n");
-                        } else {
-                            output.push(' ');
-                        }
-                        output.push_str(&self.blocks(std::slice::from_ref(table))?);
+                        self.table(&mut output, table, Some(format!("**({letter})**")))?;
                     }
-                    if let Some(label) = self
+                    let text = self.numbered_caption(Some(id), caption)?;
+                    super::outputs::place(
+                        &mut output,
+                        start,
+                        &text,
+                        location.or_else(|| self.page.guide.as_ref()?.table_location),
+                    );
+                }
+                Block::Container {
+                    kind: DocumentContainerKind::CrossReference,
+                    identifier: Some(id),
+                    blocks,
+                    ..
+                } if matches!(blocks.as_slice(), [Block::Table { .. }]) => {
+                    anchor(&mut output, id);
+                    let prefix = self
                         .site
                         .local_cross_reference_label(self.resolved, Some(id))
-                    {
-                        write!(output, "**{}**", escape(&label)).unwrap();
-                        if !caption.is_empty() {
-                            output.push_str(": ");
-                        }
-                    }
-                    writeln!(output, "{}\n", self.inlines(caption)?).unwrap();
+                        .map(|label| format!("**{}**", escape(&label)));
+                    self.table(&mut output, &blocks[0], prefix)?;
                 }
                 Block::Container {
                     kind: DocumentContainerKind::DefinitionList,
@@ -1024,6 +1058,8 @@ impl Markdown<'_, '_> {
                         anchor(&mut output, id);
                     }
                     let options = self.page.prepared_cell(*span).map(|p| &p.options);
+                    let start = output.len();
+                    let location = options.and_then(|o| o.presentation.as_ref()?.figure_location);
                     let mut figures = 0;
                     for block in blocks {
                         if let Block::CodeBlock { source, .. } = block {
@@ -1035,11 +1071,17 @@ impl Markdown<'_, '_> {
                                 if let Some(id) = &attributes.identifier {
                                     anchor(&mut output, &id.value);
                                 }
+                                let panel_start = output.len();
                                 output.push_str(&self.blocks(std::slice::from_ref(block))?);
                                 if let Some(caption) =
                                     options.and_then(|o| super::outputs::subcaption(o, figures))
                                 {
-                                    writeln!(output, "{}\n", escape(&caption)).unwrap();
+                                    super::outputs::place(
+                                        &mut output,
+                                        panel_start,
+                                        &format!("{}\n\n", escape(&caption)),
+                                        location,
+                                    );
                                 }
                                 figures += 1;
                             } else {
@@ -1050,7 +1092,12 @@ impl Markdown<'_, '_> {
                     if figures > 0
                         && let Some(caption) = options.and_then(|o| o.fig_cap.value.as_ref())
                     {
-                        writeln!(output, "{}\n", escape(caption)).unwrap();
+                        super::outputs::place(
+                            &mut output,
+                            start,
+                            &format!("{}\n\n", escape(caption)),
+                            location,
+                        );
                     }
                 }
                 Block::Container {
@@ -1188,87 +1235,7 @@ impl Markdown<'_, '_> {
                     presentation.as_deref().and_then(|p| p.filename.as_deref()),
                 )),
                 Block::CodeCell(cell) => output.push_str(&self.cell(cell, display_source, None)?),
-                Block::Table {
-                    caption,
-                    rows,
-                    alignments,
-                    layout,
-                    span,
-                } => {
-                    if !caption.is_empty() {
-                        writeln!(output, "{}\n", self.inlines(caption)?).unwrap();
-                    }
-                    if layout.is_some()
-                        && (rows.iter().filter(|row| row.header).count() > 1
-                            || rows.iter().flat_map(|row| &row.cells).any(|cell| {
-                                !matches!(cell.blocks.as_slice(), [] | [Block::Paragraph { .. }])
-                                    || cell.layout.as_ref().is_some_and(|layout| {
-                                        layout.row_span.get() > 1 || layout.column_span.get() > 1
-                                    })
-                            }))
-                    {
-                        // Pipe tables cannot represent block content or merged
-                        // cells. Keep row and cell boundaries as nested lists.
-                        let list = Block::List {
-                            ordered: false,
-                            span: *span,
-                            items: rows
-                                .iter()
-                                .map(|row| crate::ir::ListItem {
-                                    checked: None,
-                                    span: row.span,
-                                    blocks: vec![Block::List {
-                                        ordered: false,
-                                        span: row.span,
-                                        items: row
-                                            .cells
-                                            .iter()
-                                            .map(|cell| crate::ir::ListItem {
-                                                checked: None,
-                                                span: cell.span,
-                                                blocks: cell.blocks.clone(),
-                                            })
-                                            .collect(),
-                                    }],
-                                })
-                                .collect(),
-                        };
-                        output.push_str(&self.blocks(&[list])?);
-                        continue;
-                    }
-                    if layout.is_some()
-                        && let Some(first) = rows.first().filter(|row| !row.header)
-                    {
-                        writeln!(output, "| {} |", vec![""; first.cells.len()].join(" | "))
-                            .unwrap();
-                        self.table_separator(&mut output, first.cells.len(), alignments);
-                    }
-                    for (index, row) in rows.iter().enumerate() {
-                        let mut cells = Vec::new();
-                        for cell in &row.cells {
-                            cells.push(
-                                self.blocks(&cell.blocks)?
-                                    .trim()
-                                    .replace('\n', "<br>")
-                                    .replace('|', "\\|"),
-                            );
-                        }
-                        writeln!(output, "| {} |", cells.join(" | ")).unwrap();
-                        if index == 0 && (layout.is_none() || row.header) {
-                            if layout.is_some() {
-                                self.table_separator(&mut output, row.cells.len(), alignments);
-                            } else {
-                                writeln!(
-                                    output,
-                                    "| {} |",
-                                    vec!["---"; row.cells.len()].join(" | ")
-                                )
-                                .unwrap();
-                            }
-                        }
-                    }
-                    output.push('\n');
-                }
+                table @ Block::Table { .. } => self.table(&mut output, table, None)?,
                 Block::Unsupported { raw, .. } => output.push_str(&fence(raw, "text")),
             }
             if removed.is_some() {
@@ -1277,6 +1244,123 @@ impl Markdown<'_, '_> {
             }
         }
         Ok(output)
+    }
+
+    fn table(
+        &mut self,
+        output: &mut String,
+        table: &Block,
+        prefix: Option<String>,
+    ) -> Result<(), SiteError> {
+        let Block::Table {
+            caption,
+            rows,
+            alignments,
+            layout,
+            span,
+        } = table
+        else {
+            return Err(SiteError::Evidence);
+        };
+        let location = layout
+            .as_ref()
+            .and_then(|l| l.location)
+            .or_else(|| self.page.guide.as_ref()?.table_location);
+        let mut text = prefix.unwrap_or_default();
+        if !caption.is_empty() {
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            text.push_str(self.inlines(caption)?.trim_end());
+        }
+        let start = output.len();
+        if layout.is_some()
+            && (rows.iter().filter(|row| row.header).count() > 1
+                || rows.iter().flat_map(|row| &row.cells).any(|cell| {
+                    !matches!(cell.blocks.as_slice(), [] | [Block::Paragraph { .. }])
+                        || cell.layout.as_ref().is_some_and(|layout| {
+                            layout.row_span.get() > 1 || layout.column_span.get() > 1
+                        })
+                }))
+        {
+            // Pipe tables cannot represent block content or merged
+            // cells. Keep row and cell boundaries as nested lists.
+            let list = Block::List {
+                ordered: false,
+                span: *span,
+                items: rows
+                    .iter()
+                    .map(|row| crate::ir::ListItem {
+                        checked: None,
+                        span: row.span,
+                        blocks: vec![Block::List {
+                            ordered: false,
+                            span: row.span,
+                            items: row
+                                .cells
+                                .iter()
+                                .map(|cell| crate::ir::ListItem {
+                                    checked: None,
+                                    span: cell.span,
+                                    blocks: cell.blocks.clone(),
+                                })
+                                .collect(),
+                        }],
+                    })
+                    .collect(),
+            };
+            output.push_str(&self.blocks(&[list])?);
+        } else {
+            if layout.is_some()
+                && let Some(first) = rows.first().filter(|row| !row.header)
+            {
+                writeln!(output, "| {} |", vec![""; first.cells.len()].join(" | ")).unwrap();
+                self.table_separator(output, first.cells.len(), alignments);
+            }
+            for (index, row) in rows.iter().enumerate() {
+                let mut cells = Vec::new();
+                for cell in &row.cells {
+                    cells.push(
+                        self.blocks(&cell.blocks)?
+                            .trim()
+                            .replace('\n', "<br>")
+                            .replace('|', "\\|"),
+                    );
+                }
+                writeln!(output, "| {} |", cells.join(" | ")).unwrap();
+                if index == 0 && (layout.is_none() || row.header) {
+                    if layout.is_some() {
+                        self.table_separator(output, row.cells.len(), alignments);
+                    } else {
+                        writeln!(output, "| {} |", vec!["---"; row.cells.len()].join(" | "))
+                            .unwrap();
+                    }
+                }
+            }
+            output.push('\n');
+        }
+        if !text.is_empty() {
+            text.push_str("\n\n");
+            super::outputs::place(
+                output,
+                start,
+                &text,
+                location.or(Some(CaptionLocation::Top)),
+            );
+        }
+        Ok(())
+    }
+
+    fn numbered_caption(&self, id: Option<&str>, caption: &[Inline]) -> Result<String, SiteError> {
+        let mut text = String::new();
+        if let Some(label) = self.site.local_cross_reference_label(self.resolved, id) {
+            write!(text, "**{}**", escape(&label)).unwrap();
+            if !caption.is_empty() {
+                text.push_str(": ");
+            }
+        }
+        writeln!(text, "{}\n", self.inlines(caption)?.trim_end()).unwrap();
+        Ok(text)
     }
 
     fn table_separator(
@@ -1412,6 +1496,9 @@ impl Markdown<'_, '_> {
             output.push_str(&code);
         }
         let mut tables = super::outputs::TableCaptions::new(options, cell, embed.is_some());
+        let start = output.len();
+        let settings = options.and_then(|o| o.presentation.as_deref());
+        let location = settings.and_then(|s| s.figure_location);
         let mut figures = 0;
         for record in view.outputs {
             let executed = self.page.executed.ok_or(SiteError::Evidence)?;
@@ -1438,11 +1525,17 @@ impl Markdown<'_, '_> {
                         if let Some(id) = cell.subfigures.get(figures).filter(|_| embed.is_none()) {
                             anchor(&mut output, id);
                         }
+                        let panel_start = output.len();
                         writeln!(output, "![{}]({})\n", escape(alt), link_url(&url)).unwrap();
                         if let Some(caption) =
                             options.and_then(|o| super::outputs::subcaption(o, figures))
                         {
-                            writeln!(output, "{}\n", escape(&caption)).unwrap();
+                            super::outputs::place(
+                                &mut output,
+                                panel_start,
+                                &format!("{}\n\n", escape(&caption)),
+                                location,
+                            );
                         }
                         figures += 1;
                     }
@@ -1462,12 +1555,22 @@ impl Markdown<'_, '_> {
             }
         }
         if let Some(caption) = tables.group_caption(number) {
-            writeln!(output, "{}\n", escape(&caption)).unwrap();
+            super::outputs::place(
+                &mut output,
+                start,
+                &format!("{}\n\n", escape(&caption)),
+                settings.and_then(|s| s.table_location),
+            );
         }
         if figures > 0
             && let Some(caption) = options.and_then(|o| o.fig_cap.value.as_ref())
         {
-            writeln!(output, "{}\n", escape(caption)).unwrap();
+            super::outputs::place(
+                &mut output,
+                start,
+                &format!("{}\n\n", escape(caption)),
+                location,
+            );
         }
         Ok(output)
     }

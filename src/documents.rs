@@ -476,7 +476,7 @@ impl AdapterContext<'_> {
                 let range = span(paragraph.syntax().text_range());
                 let inlines = self.inlines(paragraph.inline_nodes());
                 if self.authored_figures && figures::standalone_image(&inlines) {
-                    return Some(figures::image(inlines, range));
+                    return Some(figures::image(inlines, range, &mut self.diagnostics));
                 }
                 Some(Block::Paragraph {
                     inlines,
@@ -642,6 +642,17 @@ impl AdapterContext<'_> {
                                 &mut self.diagnostics,
                             ));
                         }
+                        if self.authored_tables
+                            && tables::has_table_id(&attributes)
+                            && matches!(blocks.as_slice(), [_, .., Block::Paragraph { .. }])
+                        {
+                            return Some(tables::captioned_table(
+                                attributes,
+                                blocks,
+                                range,
+                                &mut self.diagnostics,
+                            ));
+                        }
                         if !grid && let Some(id) = attributes.identifier {
                             return Some(cross_references::wrap(
                                 DocumentContainerKind::CrossReference,
@@ -727,7 +738,7 @@ impl AdapterContext<'_> {
                     let range = span(figure.syntax().text_range());
                     let mut image = self.image(image);
                     if self.authored_figures {
-                        return Some(figures::image(vec![image], range));
+                        return Some(figures::image(vec![image], range, &mut self.diagnostics));
                     }
                     if self.cross_references
                         && let Inline::Image {
@@ -1158,16 +1169,11 @@ impl AdapterContext<'_> {
         let range = span(table.syntax().text_range());
         let layout = self
             .authored_tables
-            .then(|| {
-                self.table_layout(
-                    authored_attributes
-                        .as_ref()
-                        .and_then(|attributes| tables::width_attribute(attributes)),
-                    alignments.len(),
-                )
-            })
+            .then(|| self.table_layout(authored_attributes.as_ref(), alignments.len()))
             .filter(|layout| {
-                !layout.column_widths.is_empty() || identifier.is_none() && caption_node_present
+                layout.location.is_some()
+                    || !layout.column_widths.is_empty()
+                    || identifier.is_none() && caption_node_present
             });
         let block = Block::Table {
             layout,

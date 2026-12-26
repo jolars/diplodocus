@@ -2141,12 +2141,27 @@ impl Renderer<'_, '_> {
             && (has_class("lightbox") || matches!(value, Some("true" | "auto")))
     }
 
+    fn numbered_caption(&self, id: Option<&str>, caption: &[Inline]) -> Result<String, SiteError> {
+        let mut text = self
+            .site
+            .local_cross_reference_label(self.resolved, id)
+            .map(|s| escape(&s))
+            .unwrap_or_default();
+        let content = self.inlines(caption)?;
+        if !text.is_empty() && !content.trim().is_empty() {
+            text.push_str(": ");
+        }
+        text.push_str(content.trim_end());
+        Ok(text)
+    }
+
     fn authored_figure(
         &mut self,
         identifier: Option<&str>,
         alignment: FigureAlignment,
         columns: Option<std::num::NonZeroU8>,
         caption: bool,
+        location: Option<CaptionLocation>,
         blocks: &[Block],
     ) -> Result<String, SiteError> {
         let alignment = match alignment {
@@ -2160,6 +2175,7 @@ impl Renderer<'_, '_> {
             write!(html, " id=\"{}\"", escape(id)).unwrap();
         }
         html.push('>');
+        let start = html.len();
         let (body, caption) = if caption {
             match blocks.split_last() {
                 Some((Block::Paragraph { inlines, .. }, body)) => (body, Some(inlines.as_slice())),
@@ -2216,21 +2232,14 @@ impl Renderer<'_, '_> {
         if columns.is_some() {
             html.push_str("</div>");
         }
-        let number = self
-            .site
-            .local_cross_reference_label(self.resolved, identifier);
-        if caption.is_some() || number.is_some() {
-            html.push_str("<figcaption>");
-            if let Some(number) = number {
-                html.push_str(&escape(&number));
-                if caption.is_some() {
-                    html.push_str(": ");
-                }
-            }
-            if let Some(caption) = caption {
-                html.push_str(self.inlines(caption)?.trim_end());
-            }
-            html.push_str("</figcaption>");
+        let text = self.numbered_caption(identifier, caption.unwrap_or_default())?;
+        if !text.is_empty() {
+            super::outputs::figcaption(
+                &mut html,
+                start,
+                &text,
+                location.or_else(|| self.page.guide.as_ref()?.figure_location),
+            );
         }
         html.push_str("</figure>");
         Ok(html)
@@ -2674,14 +2683,43 @@ impl Renderer<'_, '_> {
                     html.push_str("</div>");
                 }
                 Block::Container {
-                    kind: DocumentContainerKind::TablePanel { columns },
+                    kind: DocumentContainerKind::CaptionedTable { location },
+                    identifier,
+                    blocks,
+                    ..
+                } => {
+                    let id = identifier.as_deref().ok_or(SiteError::Evidence)?;
+                    let (body, caption) = crate::documents::tables::split_panel(blocks);
+                    write!(
+                        html,
+                        r#"<figure class="captioned-table" id="{}">"#,
+                        escape(id)
+                    )
+                    .unwrap();
+                    let start = html.len();
+                    html.push_str(&self.blocks(body)?);
+                    let text = self.numbered_caption(Some(id), caption)?;
+                    let location = location
+                        .or_else(|| self.page.guide.as_ref()?.table_location)
+                        .unwrap_or(CaptionLocation::Top);
+                    super::outputs::figcaption(&mut html, start, &text, Some(location));
+                    html.push_str("</figure>");
+                }
+                Block::Container {
+                    kind: DocumentContainerKind::TablePanel { columns, location },
                     identifier,
                     blocks,
                     ..
                 } => {
                     let id = identifier.as_deref().ok_or(SiteError::Evidence)?;
                     let (tables, caption) = crate::documents::tables::split_panel(blocks);
-                    write!(html, r#"<figure class="table-panel" id="{}"><div class="layout-grid" style="--layout-columns:{columns}">"#, escape(id)).unwrap();
+                    write!(html, r#"<figure class="table-panel" id="{}">"#, escape(id)).unwrap();
+                    let start = html.len();
+                    write!(
+                        html,
+                        r#"<div class="layout-grid" style="--layout-columns:{columns}">"#
+                    )
+                    .unwrap();
                     for (index, block) in tables.iter().enumerate() {
                         let Some((
                             child,
@@ -2715,18 +2753,15 @@ impl Renderer<'_, '_> {
                         )?;
                         html.push_str("</div>");
                     }
-                    html.push_str("</div><figcaption>");
-                    if let Some(label) = self
-                        .site
-                        .local_cross_reference_label(self.resolved, Some(id))
-                    {
-                        html.push_str(&escape(&label));
-                        if !caption.is_empty() {
-                            html.push_str(": ");
-                        }
-                    }
-                    html.push_str(&self.inlines(caption)?);
-                    html.push_str("</figcaption></figure>");
+                    html.push_str("</div>");
+                    let text = self.numbered_caption(Some(id), caption)?;
+                    super::outputs::figcaption(
+                        &mut html,
+                        start,
+                        &text,
+                        location.or_else(|| self.page.guide.as_ref()?.table_location),
+                    );
+                    html.push_str("</figure>");
                 }
                 Block::Container {
                     kind:
@@ -2734,6 +2769,7 @@ impl Renderer<'_, '_> {
                             columns,
                             alignment,
                             caption,
+                            location,
                         },
                     identifier,
                     blocks,
@@ -2743,6 +2779,7 @@ impl Renderer<'_, '_> {
                     *alignment,
                     *columns,
                     *caption,
+                    *location,
                     blocks,
                 )?),
                 Block::Container {
@@ -2772,6 +2809,7 @@ impl Renderer<'_, '_> {
                         DocumentContainerKind::Figure => ("figure", "article-figure"),
                         DocumentContainerKind::AuthoredFigure { .. }
                         | DocumentContainerKind::Theorem { .. }
+                        | DocumentContainerKind::CaptionedTable { .. }
                         | DocumentContainerKind::TablePanel { .. } => {
                             unreachable!("authored panel rendered above")
                         }
@@ -3144,21 +3182,34 @@ impl Renderer<'_, '_> {
                 })
                 .collect::<Option<Vec<_>>>()
         });
+        let location = layout
+            .and_then(|l| l.location)
+            .or_else(|| self.page.guide.as_ref()?.table_location);
+        let mut text = String::new();
+        if let Some((label, separator)) = label {
+            text.push_str(&escape(label));
+            if !caption.is_empty() {
+                text.push_str(separator);
+            }
+        }
+        text.push_str(&self.inlines(caption)?);
+        let margin = !text.is_empty() && location == Some(CaptionLocation::Margin);
+        if margin {
+            html.push_str("<figure class=\"captioned-table\">");
+        }
+        let start = html.len();
         if widths.is_some() {
             html.push_str("<div class=\"document-table-scroll\" tabindex=\"0\"><table class=\"document-table document-table-sized\">");
         } else {
             html.push_str("<table class=\"document-table\" tabindex=\"0\">");
         }
-        if !caption.is_empty() || label.is_some() {
-            html.push_str("<caption>");
-            if let Some((label, separator)) = label {
-                html.push_str(&escape(label));
-                if !caption.is_empty() {
-                    html.push_str(separator);
-                }
-            }
-            html.push_str(&self.inlines(caption)?);
-            html.push_str("</caption>");
+        if !margin && !text.is_empty() {
+            let style = if location == Some(CaptionLocation::Bottom) {
+                r#" style="caption-side:bottom""#
+            } else {
+                ""
+            };
+            write!(html, "<caption{style}>{text}</caption>").unwrap();
         }
         if let Some(widths) = &widths {
             let maximum = widths.iter().copied().fold(0.0, f64::max);
@@ -3197,6 +3248,10 @@ impl Renderer<'_, '_> {
         html.push_str("</table>");
         if widths.is_some() {
             html.push_str("</div>");
+        }
+        if margin {
+            super::outputs::figcaption(html, start, &text, location);
+            html.push_str("</figure>");
         }
         Ok(())
     }
@@ -3540,9 +3595,15 @@ impl Renderer<'_, '_> {
         if tables.grouped() {
             html.push_str("<figure class=\"table-panel\">");
         }
+        let start = html.len();
         html.push_str(&super::outputs::group(slots, options, figure));
         if let Some(caption) = tables.group_caption(number) {
-            write!(html, "<figcaption>{}</figcaption>", escape(&caption)).unwrap();
+            super::outputs::figcaption(
+                &mut html,
+                start,
+                &escape(&caption),
+                options.and_then(|o| o.presentation.as_ref()?.table_location),
+            );
         }
         if tables.grouped() {
             html.push_str("</figure>");

@@ -13,6 +13,27 @@ pub(crate) fn attribute<'a>(attributes: &'a Attributes, key: &str) -> Option<&'a
         .map(|pair| pair.value.value.as_str())
 }
 
+pub(super) fn caption_location(
+    attributes: &Attributes,
+    key: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<crate::ir::CaptionLocation> {
+    let pair = [key, "cap-location"]
+        .into_iter()
+        .find_map(|key| attributes.key_values.iter().find(|kv| kv.key.value == key))?;
+    let location = crate::ir::CaptionLocation::parse(&pair.value.value);
+    if location.is_none() {
+        let mut diagnostic = Diagnostic::new(
+            DiagnosticCode::InvalidPageLayout,
+            Severity::Error,
+            format!("{} must be top, bottom, or margin.", pair.key.value),
+        );
+        diagnostic.span = Some(pair.value.span);
+        diagnostics.push(diagnostic);
+    }
+    location
+}
+
 fn alignment(value: Option<&str>) -> FigureAlignment {
     match value {
         Some("left") => FigureAlignment::Left,
@@ -38,7 +59,11 @@ pub(super) fn standalone_image(inlines: &[Inline]) -> bool {
     image && content.next().is_none()
 }
 
-pub(super) fn image(mut inlines: Vec<Inline>, span: SourceSpan) -> Block {
+pub(super) fn image(
+    mut inlines: Vec<Inline>,
+    span: SourceSpan,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Block {
     inlines.retain(|inline| !whitespace(inline));
     let image = match &mut inlines[0] {
         Inline::Link { inlines, .. } => &mut inlines[0],
@@ -52,6 +77,7 @@ pub(super) fn image(mut inlines: Vec<Inline>, span: SourceSpan) -> Block {
     };
     let identifier = attributes.identifier.take().map(|id| id.value);
     let alignment = alignment(attribute(attributes, "fig-align"));
+    let location = caption_location(attributes, "fig-cap-location", diagnostics);
     let caption = std::mem::take(alt);
     let description = attribute(attributes, "fig-alt")
         .map_or_else(|| super::inline_text(&caption), str::to_owned);
@@ -72,6 +98,7 @@ pub(super) fn image(mut inlines: Vec<Inline>, span: SourceSpan) -> Block {
     Block::Container {
         kind: DocumentContainerKind::AuthoredFigure {
             columns: None,
+            location,
             alignment,
             caption: has_caption,
         },
@@ -108,6 +135,8 @@ pub(super) fn diagram(code: &super::CodeBlock, diagnostics: &mut Vec<Diagnostic>
     let mut caption = None;
     let mut alt = None;
     let mut align = None;
+    let mut location = None;
+    let mut shared_location = None;
     let mut echo = false;
     for item in &options {
         let key = item.key();
@@ -121,6 +150,16 @@ pub(super) fn diagram(code: &super::CodeBlock, diagnostics: &mut Vec<Diagnostic>
         };
         let at = span(value.declaration_range());
         match (key, value.cooked_value()) {
+            (key @ ("fig-cap-location" | "cap-location"), Some(text))
+                if crate::ir::CaptionLocation::parse(text).is_some() =>
+            {
+                let target = if key == "cap-location" {
+                    &mut shared_location
+                } else {
+                    &mut location
+                };
+                *target = crate::ir::CaptionLocation::parse(text);
+            }
             ("fig-alt", Some(text)) => alt = Some(text),
             ("fig-cap", Some(text)) => caption = (!text.is_empty()).then_some((text, at)),
             ("fig-align", Some(side @ ("left" | "center" | "right"))) => align = Some(side),
@@ -128,7 +167,11 @@ pub(super) fn diagram(code: &super::CodeBlock, diagnostics: &mut Vec<Diagnostic>
             ("echo", Some(flag @ ("true" | "false"))) if !value.is_quoted() => {
                 echo = flag == "true"
             }
-            ("fig-alt" | "fig-cap" | "fig-align" | "label" | "echo", _) => report(
+            (
+                "fig-alt" | "fig-cap" | "fig-align" | "label" | "echo" | "fig-cap-location"
+                | "cap-location",
+                _,
+            ) => report(
                 DiagnosticCode::InvalidCellOption,
                 format!("Invalid value for diagram option `{key}`."),
                 at,
@@ -182,6 +225,7 @@ pub(super) fn diagram(code: &super::CodeBlock, diagnostics: &mut Vec<Diagnostic>
     Some(Block::Container {
         kind: DocumentContainerKind::AuthoredFigure {
             columns: None,
+            location: location.or(shared_location),
             alignment: alignment(align),
             caption: caption.is_some(),
         },
@@ -247,6 +291,7 @@ pub(super) fn panel(
     Block::Container {
         kind: DocumentContainerKind::AuthoredFigure {
             columns,
+            location: caption_location(&attributes, "fig-cap-location", diagnostics),
             alignment,
             caption,
         },

@@ -147,6 +147,12 @@ pub enum OutputVerticalAlignment {
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OutputPresentation {
+    /// Placement of generated figure captions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub figure_location: Option<crate::ir::CaptionLocation>,
+    /// Placement of generated table captions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table_location: Option<crate::ir::CaptionLocation>,
     /// Plot width.
     pub width: Option<u32>,
     /// Plot height.

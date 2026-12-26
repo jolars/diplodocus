@@ -10,6 +10,8 @@ use super::{AuthoredFormat, inline_text, preparation::scalars::Value};
 
 #[derive(Clone, Debug)]
 pub(crate) struct GuideMetadata {
+    pub figure_location: Option<crate::ir::CaptionLocation>,
+    pub table_location: Option<crate::ir::CaptionLocation>,
     pub subtitle: Option<String>,
     pub description: Option<String>,
     pub authors: Vec<String>,
@@ -20,6 +22,44 @@ pub(crate) struct GuideMetadata {
     pub toc_depth: Option<usize>,
     pub number_sections: Option<bool>,
     pub number_depth: usize,
+}
+
+/// A type-specific setting takes precedence over the shared location,
+/// independent of the order of the metadata keys.
+pub(super) fn caption_locations(
+    entries: &[MetadataEntry],
+    source: &str,
+    mut invalid: impl FnMut(Diagnostic),
+) -> (
+    Option<crate::ir::CaptionLocation>,
+    Option<crate::ir::CaptionLocation>,
+) {
+    let (mut shared, mut figure, mut table) = (None, None, None);
+    for entry in entries {
+        let target = match entry.key.value.as_str() {
+            "cap-location" => &mut shared,
+            "fig-cap-location" => &mut figure,
+            "tbl-cap-location" => &mut table,
+            _ => continue,
+        };
+        *target = Value::Yaml(&entry.value, source)
+            .string()
+            .as_deref()
+            .and_then(crate::ir::CaptionLocation::parse);
+        if target.is_none() {
+            let mut diagnostic = Diagnostic::new(
+                DiagnosticCode::InvalidQmdMetadata,
+                Severity::Error,
+                format!(
+                    "Document {} must be top, bottom, or margin.",
+                    entry.key.value
+                ),
+            );
+            diagnostic.span = Some(entry.span);
+            invalid(diagnostic);
+        }
+    }
+    (figure.or(shared), table.or(shared))
 }
 
 impl GuideMetadata {
@@ -45,6 +85,8 @@ impl GuideMetadata {
         mut invalid: impl FnMut(Diagnostic),
     ) -> Self {
         let mut guide = Self {
+            figure_location: None,
+            table_location: None,
             subtitle: None,
             description: None,
             authors: Vec::new(),
@@ -59,6 +101,8 @@ impl GuideMetadata {
         let Some(MetadataValue::Mapping { entries, .. }) = metadata else {
             return guide;
         };
+        (guide.figure_location, guide.table_location) =
+            caption_locations(entries, source, &mut invalid);
         for MetadataEntry { key, value, span } in entries {
             let option = key.value.as_str();
             let scalar = Value::Yaml(value, source);

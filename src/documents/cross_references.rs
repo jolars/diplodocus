@@ -471,6 +471,7 @@ pub(crate) fn numbers(blocks: &[Block]) -> BTreeMap<String, Number> {
                 kind:
                     DocumentContainerKind::CrossReference
                     | DocumentContainerKind::Figure
+                    | DocumentContainerKind::CaptionedTable { .. }
                     | DocumentContainerKind::Theorem { proof: false, .. },
                 identifier: Some(id),
                 ..
@@ -549,6 +550,7 @@ pub(crate) fn retained_mode(blocks: &[Block]) -> super::ParseMode {
                     kind: DocumentContainerKind::Bibliography
                         | DocumentContainerKind::LayoutGrid { .. }
                         | DocumentContainerKind::TablePanel { .. }
+                        | DocumentContainerKind::CaptionedTable { .. }
                         | DocumentContainerKind::Theorem { .. },
                     ..
                 }

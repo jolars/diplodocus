@@ -26,8 +26,15 @@ pub(super) fn document_defaults(
         return (options, veto, freeze);
     };
     duplicate_metadata(entries, diagnostics);
+    let (figure, table) = crate::documents::guide::caption_locations(entries, source, |_| {});
+    if figure.is_some() || table.is_some() {
+        let settings = options.presentation.get_or_insert_default();
+        settings.figure_location = figure;
+        settings.table_location = table;
+    }
     for entry in entries {
         match entry.key.value.as_str() {
+            "cap-location" | "fig-cap-location" | "tbl-cap-location" => {}
             // Shared page metadata is validated for every authored format.
             "variables" => {
                 if matches!(entry.value, MetadataValue::Mapping { .. }) {
@@ -377,6 +384,9 @@ fn supported(key: &str) -> bool {
                 | "fig-alt"
                 | "fig-cap"
                 | "fig-subcap"
+                | "cap-location"
+                | "fig-cap-location"
+                | "tbl-cap-location"
                 | "fig-width"
                 | "fig-height"
                 | "out-width"
@@ -427,6 +437,11 @@ enum ParsedOption {
     Warning(bool),
     Message(bool),
     Label(String),
+    CaptionLocation {
+        figure: bool,
+        table: bool,
+        location: crate::ir::CaptionLocation,
+    },
     FigWidth(u32),
     FigHeight(u32),
     OutWidth(String),
@@ -508,6 +523,11 @@ fn parse_option(
             None => return None,
         }),
         "label" => ParsedOption::Label(value.string().filter(|s| valid_label(s))?),
+        "cap-location" | "fig-cap-location" | "tbl-cap-location" => ParsedOption::CaptionLocation {
+            figure: key != "tbl-cap-location",
+            table: key != "fig-cap-location",
+            location: crate::ir::CaptionLocation::parse(scalar(value)?)?,
+        },
         "fig-width" => ParsedOption::FigWidth(pixels(value)?),
         "fig-height" => ParsedOption::FigHeight(pixels(value)?),
         "out-width" => {
@@ -556,6 +576,19 @@ fn parse_option(
 fn apply(options: &mut EffectiveCellOptions, value: ParsedOption, origin: OptionOrigin) {
     match value {
         ParsedOption::Presentation => {}
+        ParsedOption::CaptionLocation {
+            figure,
+            table,
+            location,
+        } => {
+            let settings = options.presentation.get_or_insert_default();
+            if figure {
+                settings.figure_location = Some(location);
+            }
+            if table {
+                settings.table_location = Some(location);
+            }
+        }
         ParsedOption::FigWidth(v) => options.presentation.get_or_insert_default().width = Some(v),
         ParsedOption::FigHeight(v) => options.presentation.get_or_insert_default().height = Some(v),
         ParsedOption::OutWidth(v) => {

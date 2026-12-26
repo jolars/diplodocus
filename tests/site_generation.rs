@@ -2425,3 +2425,54 @@ Immediate.
     assert_eq!(md.matches('□').count(), 2);
     assert!(md.contains("First step") && md.contains("Second step"));
 }
+
+#[test]
+fn authored_caption_locations_survive_snapshot_reload_and_local_overrides() {
+    let (html, md) = render_code_guide(
+        r#"---
+cap-location: bottom
+fig-cap-location: top
+---
+
+# Placement
+
+![First *caption*](https://example.com/first.png){#fig-one fig-alt="First view"}
+
+![Second caption](https://example.com/second.png){#fig-two fig-cap-location=bottom fig-alt="Second view"}
+
+| A | B |
+|---|---|
+| 1 | 2 |
+
+: Below {#tbl-one}
+
+| C | D |
+|---|---|
+| 3 | 4 |
+
+: Above {#tbl-two tbl-cap-location=top}
+
+::: {#tbl-three tbl-cap-location=top}
+
+| E | F |
+|---|---|
+| 5 | 6 |
+
+Shared *caption*.
+:::
+"#,
+    );
+    let first = html.split_once("id=\"fig-one\"").unwrap().1;
+    assert!(first.starts_with("><figcaption>Figure 1: First <em>caption</em></figcaption>"));
+    let second = html.split_once("id=\"fig-two\"").unwrap().1;
+    assert!(second.find("<img").unwrap() < second.find("<figcaption>").unwrap());
+    assert!(html.contains("<caption style=\"caption-side:bottom\">Table 1: Below"));
+    assert!(html.contains("<caption>Table 2: Above"));
+    assert!(html.contains(
+        "id=\"tbl-three\"><figcaption>Table 3: Shared <em>caption</em>.</figcaption><table"
+    ));
+    assert!(md.find("First *caption*").unwrap() < md.find("first.png").unwrap());
+    assert!(md.find("second.png").unwrap() < md.find("Second caption").unwrap());
+    assert!(md.find("| 1 | 2 |").unwrap() < md.find("Below").unwrap());
+    assert!(md.find("Above").unwrap() < md.find("| 3 | 4 |").unwrap());
+}

@@ -276,7 +276,10 @@ async fn output_layout_and_table_captions_survive_cache_and_offline_generation()
     let root = workspace(true);
     let source = format!(
         "{}\n{}",
-        include_str!("fixtures/output-layout.qmd"),
+        include_str!("fixtures/output-layout.qmd").replace(
+            "#| label: fig-trends",
+            "#| label: fig-trends\n#| fig-cap-location: top"
+        ),
         r#"
 ```{python}
 #| echo: false
@@ -376,7 +379,9 @@ for i in range(4):
         }
         assert!(page.contains("<caption>(a)</caption>"));
         assert!(page.contains("<caption>(b)</caption>"));
-        assert!(page.contains("(a) Linear fit"));
+        assert!(
+            page.find("The curved fit follows").unwrap() < page.find("(a) Linear fit").unwrap()
+        );
         assert!(page.contains("(b) Curved fit"));
         assert_eq!(page.matches("id=\"fig-trends-1\"").count(), 1);
         assert_eq!(page.matches("id=\"fig-trends-2\"").count(), 1);

@@ -1,0 +1,48 @@
+---
+fig-cap-location: top
+tbl-cap-location: bottom
+---
+
+# Comparing samples
+
+See @fig-sizes for the sample sizes and @tbl-total for the total.
+
+::: {#fig-sizes}
+
+```{python}
+#| echo: false
+from IPython.display import display
+sizes = [12, 18]
+bars = ''.join(f'<rect x="12" y="{12+36*i}" width="{15*n}" height="24" fill="#087e83"/>' for i, n in enumerate(sizes))
+display({"image/svg+xml": f'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="84">{bars}</svg>'}, raw=True)
+```
+
+Sizes of the **`{python} len(sizes)` samples**.
+:::
+
+::: {#tbl-total}
+
+```{python}
+#| echo: false
+total = sum(sizes)
+display({"text/markdown": f"| Group | Count |\n| --- | ---: |\n| A | {sizes[0]} |\n| B | {sizes[1]} |"}, raw=True)
+```
+
+The samples contain `{python} total` observations.
+:::
+
+## Sample proportions
+
+| Group | Proportion |
+|:------|-----------:|
+| A     |        40% |
+| B     |        60% |
+
+: Each count divided by the total of `{python} total`. {#tbl-share tbl-cap-location=margin}
+
+```{python}
+#| echo: false
+#| tbl-cap: Overall sample size
+#| tbl-cap-location: bottom
+display({"text/html": f"<table><tr><th>Observations</th></tr><tr><td>{total}</td></tr></table>"}, raw=True)
+```

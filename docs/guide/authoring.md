@@ -419,6 +419,37 @@ for score in [92, 87]:
 Only tables in the final HTML or Markdown results count. Clearing a display
 removes its tables from the group.
 
+### Caption placement and computed captions
+
+Figures normally have captions below the image and tables have captions
+above the rows. Set `cap-location` in the page front matter to change both.
+Use `fig-cap-location` or `tbl-cap-location` to override it for one kind of
+output. Each option accepts `top`, `bottom`, or `margin`. Margin captions
+appear below the content on narrow screens and in Markdown.
+
+To override the page setting for one cell, use a cell option such as
+`#| fig-cap-location: top`. You can also set the location in the attributes
+of an image, a table caption, or a figure or table div.
+
+The cell options `fig-cap` and `tbl-cap` take literal text. To compute a
+caption, wrap the cell in a div with a `fig-` or `tbl-` identifier and
+write the caption as the last paragraph. Inline code runs after the cell
+even when the caption appears above the result.
+
+````markdown
+::: {#tbl-counts tbl-cap-location=top}
+
+```{python}
+#| echo: false
+from IPython.display import Markdown, display
+count = 12
+display(Markdown(f"| Group | Count |\n| --- | ---: |\n| A | {count} |"))
+```
+
+The sample has `{python} count` observations.
+:::
+````
+
 ### Runnable GFM blocks
 
 GFM collections use the same native package environments. Enable native

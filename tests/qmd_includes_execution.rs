@@ -692,3 +692,42 @@ print("visible output")
     .unwrap();
     support::assert_output_tree(&output.path().join("site"), &output.path().join("offline"));
 }
+
+#[test]
+fn computed_captions_follow_execution_order_even_when_displayed_first() {
+    let root = workspace("python3");
+    root.write("pages/index.qmd", include_str!("fixtures/captions.qmd"));
+    let output = tempfile::tempdir().unwrap();
+    for expected in [ExecutionOrigin::Executed, ExecutionOrigin::Cache] {
+        assert_eq!(origin(&build(&root, &output.path().join("site"))), expected);
+    }
+    root.remove("pages/index.qmd");
+    commands::generate(GenerateOptions {
+        input: root.path().join(".diplodocus/documentation.sqlite"),
+        output: output.path().join("offline"),
+    })
+    .unwrap();
+    support::assert_output_tree(&output.path().join("site"), &output.path().join("offline"));
+    let html = std::fs::read_to_string(output.path().join("offline/index.html")).unwrap();
+    let md = std::fs::read_to_string(output.path().join("offline/index.md")).unwrap();
+    let figure = html.split_once("id=\"fig-sizes\"").unwrap().1;
+    assert!(
+        figure
+            .find("Sizes of the <strong>2 samples</strong>")
+            .unwrap()
+            < figure.find("<img").unwrap()
+    );
+    assert!(
+        html.contains("<figcaption>Table 1: The samples contain 30 observations.</figcaption>")
+    );
+    assert!(
+        html.contains("class=\"caption-margin\">Table 2: Each count divided by the total of 30.")
+    );
+    assert!(html.contains("<caption style=\"caption-side:bottom\">Overall sample size</caption>"));
+    assert!(md.find("Sizes of the **2 samples**").unwrap() < md.find("![").unwrap());
+    assert!(
+        md.find("| A | 12 |").unwrap() < md.find("The samples contain 30 observations.").unwrap()
+    );
+    assert!(md.find("60%").unwrap() < md.find("Each count divided").unwrap());
+    assert!(!md.contains("{python}"));
+}

@@ -352,6 +352,29 @@ impl Block {
     }
 }
 
+/// Placement of a figure or table caption in a Quarto guide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CaptionLocation {
+    /// Above the content.
+    Top,
+    /// Below the content.
+    Bottom,
+    /// In the article margin when there is room.
+    Margin,
+}
+
+impl CaptionLocation {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        match text {
+            "top" => Some(Self::Top),
+            "bottom" => Some(Self::Bottom),
+            "margin" => Some(Self::Margin),
+            _ => None,
+        }
+    }
+}
+
 /// Semantic containers shared by extracted documentation and articles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -400,6 +423,9 @@ pub enum DocumentContainerKind {
     Figure,
     /// A QMD figure or panel with an optional final caption paragraph.
     AuthoredFigure {
+        /// Local override for the figure caption.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        location: Option<CaptionLocation>,
         /// Explicit number of panel columns after applying layout options.
         columns: Option<std::num::NonZeroU8>,
         /// Figure alignment within the available column.
@@ -409,8 +435,17 @@ pub enum DocumentContainerKind {
     },
     /// Tables sharing a number, followed by an optional caption paragraph.
     TablePanel {
+        /// Local override for the group caption.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        location: Option<CaptionLocation>,
         /// Number of columns before stacking on narrow screens.
         columns: std::num::NonZeroU8,
+    },
+    /// A table div with a final caption paragraph, possibly containing inline code.
+    CaptionedTable {
+        /// Local override for the table caption.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        location: Option<CaptionLocation>,
     },
     /// The article's endnotes.
     Footnotes,
@@ -744,6 +779,9 @@ pub struct TableCell {
 /// Presentation settings for an authored QMD table.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TableLayout {
+    /// Local override for the table caption.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<CaptionLocation>,
     /// Positive decimal column weights retained from `tbl-colwidths`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub column_widths: Vec<String>,
