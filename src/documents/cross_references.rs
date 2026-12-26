@@ -305,7 +305,13 @@ pub(crate) fn numbers(blocks: &[Block]) -> BTreeMap<String, Number> {
                 .and_then(|id| cell_kind(id).map(|kind| (id, kind))),
             _ => None,
         };
-        if let Some((id, kind)) = target {
+        let listing = match block {
+            Block::CodeCell(cell) => cell
+                .scalar_option("lst-label")
+                .map(|id| (id, Kind::Listing)),
+            _ => None,
+        };
+        for (id, kind) in listing.into_iter().chain(target) {
             let ordinal = next.entry(kind).or_default();
             *ordinal += 1;
             result.insert(

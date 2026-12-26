@@ -9,6 +9,32 @@ use crate::execution::{
 };
 use crate::ir::{Block, FigureAlignment, Inline};
 
+pub(super) struct Listing<'a> {
+    pub id: Option<&'a str>,
+    pub title: String,
+}
+
+// Embeds may repeat a source, but only its original page owns the anchor.
+pub(super) fn listing<'a>(
+    site: &crate::site::Site<'_>,
+    document: Option<&crate::validation::ResolvedDocument>,
+    cell: &'a crate::ir::CodeCell,
+    embedded: bool,
+) -> Option<Listing<'a>> {
+    let id = cell
+        .scalar_option("lst-label")
+        .filter(|_| !embedded)
+        .map(String::as_str);
+    let caption = cell.scalar_option("lst-cap");
+    let title = match (site.local_cross_reference_label(document, id), caption) {
+        (Some(number), Some(caption)) => format!("{number}: {caption}"),
+        (Some(number), None) => number,
+        (None, Some(caption)) => caption.clone(),
+        (None, None) => return None,
+    };
+    Some(Listing { id, title })
+}
+
 pub(super) fn figure(image: &str, options: &EffectiveCellOptions, index: usize) -> String {
     let presentation = options.presentation.as_deref();
     let align = match presentation.and_then(|s| s.alignment.or(s.layout_align)) {

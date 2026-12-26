@@ -627,3 +627,68 @@ fn document_relative_partials_keep_jupyter_cache_and_offline_assets_consistent()
     .unwrap();
     support::assert_output_tree(&output.path().join("site"), &output.path().join("offline"));
 }
+
+#[test]
+fn executable_listing_and_table_have_independent_captions_and_anchors() {
+    let root = workspace("python3");
+    root.write(
+        "pages/index.qmd",
+        r#"# Guide
+
+See @lst-data and @tbl-data.
+
+```{#lst-first .python lst-cap="Setup"}
+x = 1
+```
+
+```{python}
+#| lst-label: lst-data
+#| lst-cap: 'Build <data> & report'
+#| code-fold: true
+#| label: tbl-data
+#| tbl-cap: Observations
+display({"text/markdown": "| Value |\n| --- |\n| 42 |"}, raw=True)
+```
+
+```{python}
+#| echo: false
+#| lst-label: lst-hidden
+#| lst-cap: Hidden caption
+print("visible output")
+```
+"#,
+    );
+    let output = tempfile::tempdir().unwrap();
+    for expected in [ExecutionOrigin::Executed, ExecutionOrigin::Cache] {
+        assert_eq!(origin(&build(&root, &output.path().join("site"))), expected);
+    }
+    for ext in ["html", "md"] {
+        let page =
+            std::fs::read_to_string(output.path().join(format!("site/index.{ext}"))).unwrap();
+        for id in ["lst-data", "tbl-data"] {
+            assert_eq!(page.matches(&format!("id=\"{id}\"")).count(), 1);
+        }
+        assert!(page.contains("Listing 2: Build"));
+        assert!(page.contains("Table 1"));
+        assert!(page.contains("Observations"));
+        assert!(page.contains("visible output"));
+        assert!(!page.contains("Hidden caption"));
+        let listing = page.find("id=\"lst-data\"").unwrap();
+        let table = page.find("id=\"tbl-data\"").unwrap();
+        assert!(page[listing..table].contains("display"));
+        assert!(page[table..].contains("Observations"));
+        if ext == "html" {
+            assert!(page.contains("href=\"#lst-data\">Listing 2</a>"));
+            assert!(page.contains("href=\"#tbl-data\">Table 1</a>"));
+            assert!(page.contains("Build &lt;data&gt; &amp; report"));
+            assert!(page[listing..table].contains("class=\"code-fold\""));
+        }
+    }
+    root.remove("pages/index.qmd");
+    commands::generate(GenerateOptions {
+        input: root.path().join(".diplodocus/documentation.sqlite"),
+        output: output.path().join("offline"),
+    })
+    .unwrap();
+    support::assert_output_tree(&output.path().join("site"), &output.path().join("offline"));
+}

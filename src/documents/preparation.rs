@@ -393,6 +393,15 @@ impl PreparationContext<'_> {
                 footnote: false,
             });
         }
+        if let Some(option) = cell.resolved_option("lst-label")
+            && let Some(id) = &option.cooked_value
+        {
+            self.anchors.entry(id.clone()).or_default().push(Anchor {
+                span: option.span,
+                cell: true,
+                footnote: false,
+            });
+        }
         self.cells.push(PreparedCell {
             ordinal: self.cells.len(),
             cell: cell.clone(),

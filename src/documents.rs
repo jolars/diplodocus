@@ -230,6 +230,7 @@ fn parse_with_metadata(
             )
         });
     let mut context = AdapterContext {
+        source,
         metadata: inherited.or_else(|| frontmatter.as_ref().map(|value| (value, source))),
         qmd_syntax: format == AuthoredFormat::Qmd && !fragment && mode != ParseMode::Evaluated,
         format,
@@ -389,6 +390,7 @@ pub fn parse_collection_document(
 }
 
 struct AdapterContext<'a> {
+    source: &'a str,
     metadata: Option<(&'a MetadataValue, &'a str)>,
     qmd_syntax: bool,
     resource_target: &'a dyn Fn(&str, SourceSpan) -> String,
@@ -857,7 +859,7 @@ impl AdapterContext<'_> {
             && let Some(cell) = code.executable_cell()
         {
             let declarations = cell.option_declarations();
-            let options = declarations
+            let mut options = declarations
                 .iter()
                 .map(|option| CellOption {
                     key: option.key().map(ToOwned::to_owned),
@@ -876,6 +878,18 @@ impl AdapterContext<'_> {
                     span: span(option.declaration_range()),
                 })
                 .collect::<Vec<_>>();
+            // Listing options are rendered directly from the portable cell. Cook
+            // YAML block scalars while their original indentation is available.
+            for option in &mut options {
+                if matches!(
+                    option.canonical_key.as_deref(),
+                    Some("lst-label" | "lst-cap")
+                ) && let Some(value) = &option.value
+                {
+                    option.cooked_value =
+                        preparation::scalars::Value::Yaml(value, self.source).string();
+                }
+            }
             let resolved_options = cell
                 .resolved_options()
                 .into_iter()

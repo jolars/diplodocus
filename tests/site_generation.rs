@@ -661,7 +661,7 @@ fn quarto_cross_references_survive_snapshot_generation_without_sources() {
     );
     root.write(
         "docs/index.qmd",
-        "# Guide\n\nSee @fig-plot, @sec-analysis, and [@eq-loss; -@tbl-results].\n",
+        "# Guide\n\nSee @fig-plot, @sec-analysis, @lst-compute, and [@eq-loss; -@tbl-results].\n",
     );
     root.write(
         "docs/results.qmd",
@@ -716,6 +716,13 @@ x = 2
 #| label: lst-sample
 print(x)
 ```
+
+```{python lst-label=lst-compute}
+#| lst-cap: >-
+#|   Compute the
+#|   square
+print(x ** 2)
+```
 "##,
     );
     let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
@@ -737,6 +744,7 @@ print(x)
         ("sec-analysis", "Section 1"),
         ("eq-loss", "Equation 1"),
         ("tbl-results", "1"),
+        ("lst-compute", "Listing 3"),
     ] {
         assert!(
             guide.contains(&format!("href=\"results.html#{id}\">{label}</a>")),
@@ -771,6 +779,8 @@ print(x)
     assert!(results.contains("<figcaption>Figure 2: Loss plot</figcaption>"));
     assert!(results.contains("<caption>Table 1: Calculated results"));
     assert!(results.contains("Define the input"));
+    assert!(results.contains("Listing 3: Compute the square"));
+    assert!(file("guide/results.md").contains("Listing 3: Compute the square"));
     assert!(file("guide/index.md").contains("[Figure 2](<results.html#fig-plot>)"));
     assert!(file("guide/results.md").contains("<a id=\"tip-example\"></a>"));
 }

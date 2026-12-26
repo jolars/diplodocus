@@ -945,3 +945,37 @@ fn condition_controls_validate_types_and_retain_precedence() {
         );
     }
 }
+
+#[test]
+fn executable_listing_options_validate_labels_and_share_the_page_anchor_namespace() {
+    for execute in [false, true] {
+        let source = "```{python lst-label=lst-early}\n#| label: fig-data\n#| lst-label: lst-data\n#| lst-cap: Show the data\npass\n```\n";
+        let result = prepare(source, execute);
+        assert!(
+            result.parsed.diagnostics.is_empty(),
+            "{:?}",
+            result.parsed.diagnostics
+        );
+        let prepared = result.preparation.unwrap();
+        assert_eq!(
+            prepared.authored_anchors,
+            ["fig-data".into(), "lst-data".into()].into()
+        );
+        for options in [
+            "lst-label: fig-data",
+            "lst-label: lst-",
+            "lst-label: lst-two words",
+            "lst-label: [lst-x]",
+            "lst-cap: false",
+            "lst-cap: ''",
+            "lst-label: lst-x\n#| label: lst-x",
+            "lst-label: lst-x\n#| lst-label: lst-other",
+        ] {
+            let source = format!("```{{python}}\n#| {options}\npass\n```\n");
+            assert!(prepare(&source, execute).preparation.is_none(), "{options}");
+        }
+        let conflict = prepare(&format!("## Setup {{#lst-data}}\n\n{source}"), execute);
+        assert!(conflict.preparation.is_none());
+        assert_eq!(conflict.parsed.diagnostics[0].related_spans.len(), 1);
+    }
+}

@@ -747,6 +747,26 @@ You can also use a fenced div with a `tbl-` or `lst-` ID around a table or
 listing. For a fenced executable cell, use its `label` option with a `fig-`,
 `tbl-`, or `lst-` prefix to reference the cell.
 
+To reference the source and its output separately, give the source a
+`lst-label` starting with `lst-` and a caption with `lst-cap`. Keep `label` and
+`fig-cap` or `tbl-cap` for the output.
+
+> ````markdown
+> The code in @lst-trend produces @fig-trend.
+>
+> ```{r}
+> #| lst-label: lst-trend
+> #| lst-cap: Plot the measurements
+> #| label: fig-trend
+> #| fig-cap: Measurements over time
+> plot(1:3, c(3, 1, 2))
+> ```
+> ````
+
+The listing shares its numbering with other code listings. Its caption stays
+visible when the code is folded. Hiding the source with `echo: false` in an
+executable collection also hides the listing caption.
+
 Numbering starts at 1 for each target type on each page and follows the order of
 the labeled targets. Use `[-@fig-loss]` to link with just the number, or
 `[@fig-loss; @tbl-results]` for a group of links.

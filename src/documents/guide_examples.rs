@@ -366,7 +366,19 @@ fn project_qmd(
         };
         let span = cell.span;
         let mut blocks = Vec::new();
+        let listing = cell.scalar_option("lst-label");
+        let caption = cell.scalar_option("lst-cap");
+        let separate = listing.is_some() || caption.is_some();
         if prepared.options.execution.shows_source() {
+            if let Some(value) = caption {
+                blocks.push(Block::Paragraph {
+                    inlines: vec![Inline::Text {
+                        value: value.clone(),
+                        span,
+                    }],
+                    span,
+                });
+            }
             blocks.push(Block::CodeBlock {
                 presentation: None,
                 language: cell.language.clone(),
@@ -375,6 +387,14 @@ fn project_qmd(
                 span,
             });
         }
+        // Keep authored listing targets outside the opaque generated chunk.
+        // Generated output cannot introduce its own document anchors.
+        let source = separate.then(|| Block::Container {
+            kind: DocumentContainerKind::CrossReference,
+            identifier: listing.cloned(),
+            blocks: std::mem::take(&mut blocks),
+            span,
+        });
         if !outputs.is_empty() {
             blocks.push(Block::Container {
                 kind: DocumentContainerKind::GeneratedOutput,
@@ -398,11 +418,20 @@ fn project_qmd(
                 span,
             });
         }
-        *block = Block::Container {
+        let chunk = Block::Container {
             kind: DocumentContainerKind::GeneratedChunk,
             identifier: prepared.options.label.value.clone(),
             blocks,
             span,
+        };
+        *block = match source {
+            Some(source) => Block::Container {
+                kind: DocumentContainerKind::CrossReference,
+                identifier: None,
+                blocks: vec![source, chunk],
+                span,
+            },
+            None => chunk,
         };
     });
     valid && cells.next().is_none() && results.next().is_none()

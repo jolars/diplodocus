@@ -387,6 +387,8 @@ fn supported(key: &str) -> bool {
                 | "layout-ncol"
                 | "layout-nrow"
                 | "layout"
+                | "lst-label"
+                | "lst-cap"
                 | "tbl-cap"
         )
 }
@@ -457,7 +459,16 @@ fn parse_option(
         "code-fold" if value.boolean().is_some() || value.string().as_deref() == Some("show") => {
             ParsedOption::Presentation
         }
-        "code-summary" | "filename" if value.string().is_some_and(|s| !s.trim().is_empty()) => {
+        "lst-label"
+            if value
+                .string()
+                .is_some_and(|id| valid_label(&id) && id.starts_with("lst-") && id.len() > 4) =>
+        {
+            ParsedOption::Presentation
+        }
+        "code-summary" | "filename" | "lst-cap"
+            if value.string().is_some_and(|s| !s.trim().is_empty()) =>
+        {
             ParsedOption::Presentation
         }
         "code-line-numbers" if value.boolean().is_some() => ParsedOption::Presentation,

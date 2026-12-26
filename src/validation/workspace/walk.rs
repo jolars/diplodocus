@@ -206,6 +206,7 @@ fn collect_anchors(blocks: &[Block], anchors: &mut BTreeSet<String>, effective_l
                 }
             }
             Block::CodeCell(cell) => {
+                anchors.extend(cell.scalar_option("lst-label").cloned());
                 let label = cell.label();
                 let identifier = cell.identifier.as_ref().map(|id| &id.value);
                 if effective_labels {

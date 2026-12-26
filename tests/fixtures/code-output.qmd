@@ -14,7 +14,11 @@ Code keeps its shaded background and syntax colors. Results appear separately.
 print('  <result>& "quoted"\n    second line')
 ```
 
+The code in @lst-separator prints a line of dashes.
+
 ```{python}
+#| lst-label: lst-separator
+#| lst-cap: Print a separator
 #| code-fold: true
 #| code-summary: Show the separator
 #| code-annotations: select

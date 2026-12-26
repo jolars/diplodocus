@@ -34,7 +34,7 @@ raise AssertionError("illustrative fence ran")
 
 const QMD_GUIDE: &str = r#"# Shared guide
 
-[Jump to the result](#result) and see @fig-r-result.
+[Jump to the result](#result) and see @lst-r-source and @fig-r-result.
 
 ```{python}
 #| package: demo
@@ -49,6 +49,8 @@ print("hidden setup output")
 ```{python label=early}
 #| label: result
 #| echo: false
+#| lst-label: lst-hidden
+#| lst-cap: Hidden source caption
 #| warning: false
 import warnings
 warnings.warn("hidden Python warning")
@@ -57,6 +59,8 @@ print("Python result:", value)
 
 ```{r}
 #| label: fig-r-result
+#| lst-label: lst-r-source
+#| lst-cap: Plot the series
 #| fig-width: 5
 #| fig-height: 3.5
 #| fig-cap: Native plot
@@ -173,6 +177,8 @@ fn assert_shared_guide(extension: &str, guide: &str, format: &str, failure: &str
         assert!(html.contains("id=\"result\""));
         assert!(html.contains("href=\"#fig-r-result\">Figure 1</a>"));
         assert!(html.contains("id=\"fig-r-result\""));
+        assert!(html.contains("href=\"#lst-r-source\">Listing 2</a>"));
+        assert!(html.contains("Plot the series"));
         assert!(html.contains("illustrative fence ran"));
         assert!(html.contains("alt=\"Three observations\""));
         assert!(html.contains("Native plot"));
@@ -182,6 +188,9 @@ fn assert_shared_guide(extension: &str, guide: &str, format: &str, failure: &str
         assert!(md.contains("![Three observations]"));
         assert!(md.contains("Native plot") && md.contains("Series A"));
         for page in [&html, &md] {
+            assert!(!page.contains("Hidden source caption"));
+            assert!(!page.contains("Listing 1"));
+            assert!(page.contains("Plot the series"));
             assert!(!page.contains("hidden Python warning"));
             assert!(!page.contains("hidden R warning"));
             assert!(!page.contains("hidden R message"));

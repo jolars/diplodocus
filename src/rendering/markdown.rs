@@ -1004,6 +1004,9 @@ impl Markdown<'_, '_> {
                     if let Some(identifier) = identifier {
                         anchor(&mut output, identifier);
                     }
+                    if *kind == DocumentContainerKind::CrossReference && blocks.is_empty() {
+                        continue;
+                    }
                     if let Some(label) = self
                         .site
                         .local_cross_reference_label(self.resolved, identifier.as_deref())
@@ -1307,6 +1310,25 @@ impl Markdown<'_, '_> {
             .and_then(|options| options.label.value.as_ref())
             .or_else(|| cell.identifier.as_ref().map(|s| &s.value))
             .filter(|_| embed.is_none());
+        let mut source = view.source.map(|source| {
+            named_fence(
+                &display_source
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| source.iter().map(|s| s.text.as_str()).collect()),
+                cell.language.as_deref().unwrap_or(""),
+                cell.presentation().filename.as_deref(),
+            )
+        });
+        if let Some(listing) =
+            super::outputs::listing(self.site, self.resolved, cell, embed.is_some())
+        {
+            if let Some(id) = listing.id {
+                anchor(&mut output, id);
+            }
+            if let Some(code) = source.take() {
+                write!(output, "**{}**\n\n{code}", escape(&listing.title)).unwrap();
+            }
+        }
         if let Some(label) = label
             && let Some(number) = self
                 .site
@@ -1315,14 +1337,8 @@ impl Markdown<'_, '_> {
             anchor(&mut output, label);
             writeln!(output, "**{}**\n", escape(&number)).unwrap();
         }
-        if let Some(source) = view.source {
-            output.push_str(&named_fence(
-                &display_source
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| source.iter().map(|s| s.text.as_str()).collect()),
-                cell.language.as_deref().unwrap_or(""),
-                cell.presentation().filename.as_deref(),
-            ));
+        if let Some(code) = source {
+            output.push_str(&code);
         }
         let table_caption = options
             .and_then(|o| o.presentation.as_deref())

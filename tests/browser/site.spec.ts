@@ -2156,7 +2156,12 @@ test("console output stays separate and plain with and without JavaScript", asyn
           });
           expect(firstLineOffset).toBeLessThan(10);
           expect(await source.evaluate(pre => pre.scrollWidth > pre.clientWidth)).toBe(true);
-          const fold = page.locator("details.code-fold");
+          const listing = page.locator("#lst-separator");
+          const reference = page.getByRole("link", { name: "Listing 1", exact: true });
+          await expect(reference).toHaveAttribute("href", /#lst-separator$/);
+          await expect(listing.locator(".cross-reference-label")).toHaveText("Listing 1: Print a separator");
+          await expect(listing.locator(".code-output")).toHaveCount(0);
+          const fold = listing.locator("details.code-fold");
           await expect(fold.locator("summary")).toHaveText("Show the separator");
           await expect(fold.locator("pre")).toBeHidden();
           await expect(wide).toBeVisible();

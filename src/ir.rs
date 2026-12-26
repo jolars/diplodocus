@@ -613,11 +613,15 @@ impl CodeCell {
     }
 
     pub(crate) fn scalar_option(&self, key: &str) -> Option<&String> {
+        self.resolved_option(key)?.cooked_value.as_ref()
+    }
+
+    pub(crate) fn resolved_option(&self, key: &str) -> Option<&CellOption> {
         self.resolved_options.iter().find_map(|option| {
             if option.key == key
                 && let CellOptionResolution::Resolved { declaration } = option.resolution
             {
-                return self.options.get(declaration)?.cooked_value.as_ref();
+                return self.options.get(declaration);
             }
             None
         })

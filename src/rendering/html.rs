@@ -2739,6 +2739,7 @@ impl Renderer<'_, '_> {
                         continue;
                     }
                     if *kind != DocumentContainerKind::Figure
+                        && !(*kind == DocumentContainerKind::CrossReference && blocks.is_empty())
                         && let Some(number) = &number
                     {
                         write!(
@@ -3331,6 +3332,31 @@ impl Renderer<'_, '_> {
             .and_then(|o| o.label.value.as_ref())
             .or_else(|| cell.identifier.as_ref().map(|s| &s.value))
             .filter(|_| embed.is_none());
+        let mut source = view.source.map(|source| {
+            self.cell_source(
+                cell,
+                &source.iter().map(|s| s.text.as_str()).collect::<String>(),
+                annotations,
+            )
+        });
+        if let Some(listing) =
+            super::outputs::listing(self.site, self.resolved, cell, embed.is_some())
+        {
+            html.push_str("<div class=\"cross-reference-target\"");
+            if let Some(id) = listing.id {
+                write!(html, " id=\"{}\"", escape(id)).unwrap();
+            }
+            html.push('>');
+            if let Some(code) = source.take() {
+                write!(
+                    html,
+                    "<p class=\"cross-reference-label\">{}</p>{code}",
+                    escape(&listing.title)
+                )
+                .unwrap();
+            }
+            html.push_str("</div>");
+        }
         write!(
             html,
             "<div class=\"code-cell\"{}>",
@@ -3350,12 +3376,8 @@ impl Renderer<'_, '_> {
             )
             .unwrap();
         }
-        if let Some(source) = view.source {
-            html.push_str(&self.cell_source(
-                cell,
-                &source.iter().map(|s| s.text.as_str()).collect::<String>(),
-                annotations,
-            ));
+        if let Some(code) = source {
+            html.push_str(&code);
         }
         let mut figure = 0;
         let table_caption = options
