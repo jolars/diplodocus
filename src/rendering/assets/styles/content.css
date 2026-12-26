@@ -739,6 +739,11 @@ blockquote,
   width: auto;
 }
 
+/* Let the first token break beside the number, even without whitespace. */
+.code-overflow-wrap .code-line[data-line]::before {
+  float: inline-start;
+}
+
 .code-tools:not([hidden]) {
   display: flex;
   flex-wrap: wrap;

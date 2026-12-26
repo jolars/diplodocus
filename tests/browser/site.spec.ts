@@ -2141,6 +2141,12 @@ test("console output stays separate and plain with and without JavaScript", asyn
           const longLine = "abcdefghij".repeat(15);
           expect(await wrapped.textContent()).toBe(longLine + "\n");
           expect(await wrapped.evaluate(pre => pre.scrollWidth <= pre.clientWidth)).toBe(true);
+          const firstLineOffset = await wrapped.locator(".code-line").evaluate(line => {
+            const range = document.createRange();
+            range.selectNodeContents(line);
+            return range.getClientRects()[0].top - line.getBoundingClientRect().top;
+          });
+          expect(firstLineOffset).toBeLessThan(10);
           expect(await source.evaluate(pre => pre.scrollWidth > pre.clientWidth)).toBe(true);
           const fold = page.locator("details.code-fold");
           await expect(fold.locator("summary")).toHaveText("Show the separator");
