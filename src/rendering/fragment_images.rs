@@ -18,7 +18,6 @@ pub(super) fn prepare(site: &Site<'_>, images: &Images) -> Result<(), SiteError>
             images,
             resolved: page.resolved,
             executed: page.executed,
-            cell: 0,
         };
         if let Some(document) = page.document {
             let mut blocks = document.document.blocks.as_slice();
@@ -66,13 +65,12 @@ pub(super) fn prepare(site: &Site<'_>, images: &Images) -> Result<(), SiteError>
 }
 
 // Walk the image-bearing parts of fragment bodies without constructing markup.
-// Each embedded document starts with its own reference context and cell ordinal.
+// Each embedded document starts with its own reference context.
 struct Visitor<'a, 'site> {
     site: &'a Site<'site>,
     images: &'a Images<'a>,
     resolved: Option<&'a ResolvedDocument>,
     executed: Option<&'a ValidatedPage>,
-    cell: usize,
 }
 
 impl Visitor<'_, '_> {
@@ -98,7 +96,6 @@ impl Visitor<'_, '_> {
             images: self.images,
             resolved,
             executed,
-            cell: 0,
         }
         .blocks(blocks)
     }
@@ -129,7 +126,7 @@ impl Visitor<'_, '_> {
                         self.blocks(&cell.blocks)?;
                     }
                 }
-                Block::CodeCell(_) => self.code_cell()?,
+                Block::CodeCell(cell) => self.code_cell(cell.span)?,
                 Block::ApiDocumentation { selection, .. } => {
                     for item in selection {
                         let (_, page) = self.site.api_page(item)?;
@@ -173,17 +170,15 @@ impl Visitor<'_, '_> {
         Ok(())
     }
 
-    fn code_cell(&mut self) -> Result<(), SiteError> {
-        let ordinal = self.cell;
-        self.cell += 1;
+    fn code_cell(&mut self, span: crate::ir::SourceSpan) -> Result<(), SiteError> {
         let Some(page) = self.executed else {
             return Ok(());
         };
         let record = page.record();
-        let cell = record.cells.get(ordinal).ok_or(SiteError::Evidence)?;
+        let cell = record.cell_at(span).ok_or(SiteError::Evidence)?;
         let view = super::present_cell(&record.page, cell).map_err(|_| SiteError::Evidence)?;
         for output in view.outputs {
-            match page.representation(ordinal, output.slot, 0) {
+            match page.representation(cell.ordinal, output.slot, 0) {
                 Some(ValidatedRepresentationRef::Asset(asset)) => {
                     self.image(&asset.reference.fingerprint.value)?
                 }

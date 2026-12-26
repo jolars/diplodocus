@@ -124,6 +124,16 @@ pub(crate) struct ResolvedPageMetadata<'a> {
 }
 
 impl<'a> PageModel<'a> {
+    pub(crate) fn prepared_cell(&self, span: crate::ir::SourceSpan) -> Option<&PreparedCell> {
+        let index = self
+            .cells
+            .binary_search_by_key(&(span.start, span.end), |input| {
+                (input.cell.span.start, input.cell.span.end)
+            })
+            .ok()?;
+        self.cells.get(index)
+    }
+
     pub(crate) fn guide_heading_base(&self) -> usize {
         use crate::documents::guide::{main_sections, section_base};
         self.document.map_or(2, |document| {

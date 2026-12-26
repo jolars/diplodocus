@@ -109,6 +109,49 @@ Install the kernel you need and set the collection’s
 Cells on a page share one kernel session. Jupyter also supports `error`,
 `output: asis`, `fig-alt`, `fig-cap`, and `fig-subcap`.
 
+#### Use computed values in prose
+
+Put a language marker and an expression inside single backticks. The
+expression runs at that point in the page, so it can use values from earlier
+cells. For example, changing `groups` in the frontmatter updates both the
+calculation and the sentence.
+
+````markdown
+---
+params:
+  groups: 6
+  size: 7
+---
+
+```{python}
+total = groups * size
+```
+
+The sample contains **`{python} total`** observations in `{python} groups` groups.
+````
+
+The sentence reads “The sample contains **42** observations in 6 groups.”
+Diplodocus treats the result as plain text in HTML and Markdown. Use two
+backticks on each side to display an expression without running it. When
+execution is disabled, expressions appear as code.
+
+Use one Jupyter language per parameterized page. Parameter names start with
+a letter and contain only ASCII letters, digits, and underscores. Reserve
+`params` for the parameter collection. Values can be strings, numbers, or
+booleans.
+
+| Kernel | Inline expression |
+| --- | --- |
+| Python | `` `{python} params["groups"]` `` |
+| R | `` `{r} params$groups` `` |
+| Julia | `` `{julia} params["groups"]` `` |
+
+Each kernel also makes the parameters available by name. If a code cell
+sets defaults, put `#| tags: [parameters]` at the top of that cell.
+Diplodocus applies the frontmatter values immediately after the tagged cell.
+Without a tagged cell, it sets the parameters before the first expression
+or code cell.
+
 ### Runnable GFM blocks
 
 GFM collections use the same native package environments. Enable native

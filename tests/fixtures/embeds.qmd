@@ -1,4 +1,12 @@
+---
+params:
+  groups: 6
+  size: 7
+---
+
 # Reusing results
+
+The sample contains **`{python} groups * size`** observations in `{python} groups` groups.
 
 ## Walkthrough
 

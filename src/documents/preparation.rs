@@ -16,6 +16,7 @@ use crate::validation::validate_document_execution;
 
 use super::{AuthoredFormat, DocumentParse, ParseMode, parse_document_with_resources, span};
 
+mod computations;
 mod options;
 pub(super) use options::valid_label;
 pub(super) mod scalars;
@@ -40,7 +41,7 @@ pub struct QmdPreparation {
     pub defaults: ExecutionDefaults,
     /// Top-level `execute: false`, which no cell can override.
     pub page_veto: bool,
-    /// Every authored cell in source order, including disabled cells.
+    /// Fences, inline expressions, and parameter setup in execution order.
     pub cells: Vec<PreparedCell>,
     /// Complete authored identifiers and cell labels, independent of generated output.
     pub authored_anchors: BTreeSet<String>,
@@ -117,20 +118,22 @@ pub(crate) fn prepare_document_with_resources(
     parsed
         .diagnostics
         .retain(|d| d.code != DiagnosticCode::AmbiguousCellOption);
+    let (defaults, page_veto) = options::document_defaults(
+        source,
+        parsed.document.frontmatter.as_ref(),
+        collection.execution.engine,
+        &mut parsed.diagnostics,
+    );
     let mut context = PreparationContext {
         source,
         diagnostics: &mut parsed.diagnostics,
         cells: Vec::new(),
+        defaults: &defaults,
         anchors: BTreeMap::new(),
         engine: collection.execution.engine,
     };
-    let (defaults, page_veto) = options::document_defaults(
-        source,
-        parsed.document.frontmatter.as_ref(),
-        context.engine,
-        context.diagnostics,
-    );
-    context.blocks(&parsed.document.blocks, &defaults);
+    context.blocks(&parsed.document.blocks);
+    computations::prepare(&mut context, parsed.document.frontmatter.as_ref());
     context.check_anchors(mode != ParseMode::LegacyCollection);
     let authored_anchors = context.anchors.into_keys().collect();
     let cells = context.cells;
@@ -159,6 +162,7 @@ struct PreparationContext<'a> {
     source: &'a str,
     diagnostics: &'a mut Vec<Diagnostic>,
     cells: Vec<PreparedCell>,
+    defaults: &'a ExecutionDefaults,
     anchors: BTreeMap<String, Vec<Anchor>>,
     engine: Option<ExecutionEngine>,
 }
@@ -170,10 +174,10 @@ struct Anchor {
 }
 
 impl PreparationContext<'_> {
-    fn blocks(&mut self, blocks: &[Block], defaults: &ExecutionDefaults) {
+    fn blocks(&mut self, blocks: &[Block]) {
         for block in blocks {
             match block {
-                Block::CodeCell(cell) => self.cell(cell, defaults),
+                Block::CodeCell(cell) => self.cell(cell),
                 Block::Container {
                     kind,
                     identifier,
@@ -192,9 +196,9 @@ impl PreparationContext<'_> {
                             ),
                         );
                     }
-                    self.blocks(blocks, defaults);
+                    self.blocks(blocks);
                 }
-                Block::BlockQuote { blocks, .. } => self.blocks(blocks, defaults),
+                Block::BlockQuote { blocks, .. } => self.blocks(blocks),
                 Block::Callout {
                     attributes, blocks, ..
                 }
@@ -205,18 +209,18 @@ impl PreparationContext<'_> {
                     attributes, blocks, ..
                 } => {
                     self.attributes(attributes);
-                    self.blocks(blocks, defaults);
+                    self.blocks(blocks);
                 }
                 Block::List { items, .. } => {
                     for item in items {
-                        self.blocks(&item.blocks, defaults);
+                        self.blocks(&item.blocks);
                     }
                 }
                 Block::Table { caption, rows, .. } => {
                     self.inlines(caption);
                     for row in rows {
                         for cell in &row.cells {
-                            self.blocks(&cell.blocks, defaults);
+                            self.blocks(&cell.blocks);
                         }
                     }
                 }
@@ -242,6 +246,13 @@ impl PreparationContext<'_> {
     fn inlines(&mut self, inlines: &[Inline]) {
         for inline in inlines {
             match inline {
+                Inline::Computed {
+                    language,
+                    expression,
+                    span,
+                } => {
+                    computations::inline(self, language, expression, *span);
+                }
                 Inline::Link {
                     attributes,
                     inlines,
@@ -284,9 +295,14 @@ impl PreparationContext<'_> {
         });
     }
 
-    fn cell(&mut self, cell: &CodeCell, defaults: &ExecutionDefaults) {
-        let mut options =
-            options::cell_options(self.source, cell, defaults, self.engine, self.diagnostics);
+    fn cell(&mut self, cell: &CodeCell) {
+        let mut options = options::cell_options(
+            self.source,
+            cell,
+            self.defaults,
+            self.engine,
+            self.diagnostics,
+        );
         for class in &cell.classes {
             self.diagnostics.push(error(
                 DiagnosticCode::UnsupportedCellOption,

@@ -194,18 +194,19 @@ pub struct PageExecutionRequest {
     pub kernel: String,
     /// Effective document defaults with winning declaration origins.
     pub defaults: ExecutionDefaults,
-    /// Every authored cell in source order, including nested and skipped cells.
+    /// All requests in execution order, including parameter setup and skipped cells.
     pub cells: Vec<PreparedCell>,
     /// Declared environment evidence sorted by repository and relative path.
     pub declared_environment_inputs: Vec<InputFingerprint>,
 }
 
-/// Original cell input paired with caller-normalized options.
+/// One kernel input paired with caller-normalized options.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PreparedCell {
-    /// Zero-based ordinal among all authored cells, including nested cells.
+    /// Zero-based ordinal among all requests for this page.
     pub ordinal: usize,
-    /// Original parsed cell, retaining all declarations and source segments.
+    /// A parsed fence, inline expression, or generated parameter initialization.
+    /// Only fences carry verbatim segments for source presentation.
     ///
     /// Outputs must be empty. Its source is submitted without further whitespace
     /// normalization. Language selection follows verified kernel discovery.

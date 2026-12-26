@@ -1200,6 +1200,15 @@ impl AdapterContext<'_> {
                 fallback: None,
                 span: span(math.syntax().text_range()),
             },
+            InlineNode::Executable(code)
+                if self.format == AuthoredFormat::Qmd && !self.fragment =>
+            {
+                Inline::Computed {
+                    language: code.language().unwrap_or_default(),
+                    expression: code.code_source().trim().to_owned(),
+                    span: span(fallback_range),
+                }
+            }
             InlineNode::Executable(code) if self.format == AuthoredFormat::Rmd => Inline::Code {
                 value: code.syntax().text().to_string(),
                 span: span(code.syntax().text_range()),
@@ -1651,6 +1660,7 @@ pub(crate) fn inline_text(inlines: &[Inline]) -> String {
     inlines
         .iter()
         .map(|inline| match inline {
+            Inline::Computed { expression, .. } => expression.clone(),
             Inline::Text { value, .. } | Inline::Code { value, .. } => value.clone(),
             Inline::Space { .. }
             | Inline::SoftBreak { .. }
@@ -1673,4 +1683,27 @@ pub(crate) fn inline_text(inlines: &[Inline]) -> String {
             } => fallback.as_ref().unwrap_or(latex).clone(),
         })
         .collect()
+}
+
+/// Associate fenced outputs by source range. Inline expressions and parameter
+/// initialization also occupy kernel ordinals, but have no block to populate.
+pub(crate) fn project_outputs(
+    blocks: &mut [Block],
+    record: &crate::execution::PageExecutionRecord,
+) -> bool {
+    let mut valid = true;
+    documenter::rewrite(blocks, &mut |block| {
+        if let Block::CodeCell(cell) = block {
+            let Some(record) = record.cell_at(cell.span) else {
+                valid = false;
+                return;
+            };
+            cell.outputs = record
+                .outputs
+                .iter()
+                .map(|output| output.output.clone())
+                .collect();
+        }
+    });
+    valid
 }

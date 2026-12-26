@@ -28,9 +28,9 @@ pub(super) fn document_defaults(
     for entry in entries {
         match entry.key.value.as_str() {
             // Shared page metadata is validated for every authored format.
-            "layout" | "bibliography" | "csl" | "nocite" | "tbl-colwidths" | "subtitle"
-            | "description" | "author" | "date" | "toc" | "toc-depth" | "number-sections"
-            | "number-depth" => {}
+            "params" | "layout" | "bibliography" | "csl" | "nocite" | "tbl-colwidths"
+            | "subtitle" | "description" | "author" | "date" | "toc" | "toc-depth"
+            | "number-sections" | "number-depth" => {}
             key @ ("code-fold" | "code-summary" | "code-annotations") => {
                 if parse_option(key, Value::Yaml(&entry.value, source), engine).is_none() {
                     diagnostics.push(error(
@@ -201,6 +201,18 @@ pub(super) fn cell_options(
                 diagnostics.push(diagnostic);
             }
             for declaration in &group {
+                // Only Quarto's parameter marker has semantics here. Other
+                // notebook tags still receive the unsupported-option diagnostic.
+                if key == "tags"
+                    && engine != Some(ExecutionEngine::Native)
+                    && declaration.value.as_ref().is_some_and(|value| {
+                        Value::Yaml(value, source)
+                            .strings()
+                            .is_some_and(|tags| tags == ["parameters"])
+                    })
+                {
+                    continue;
+                }
                 if !supported(key) || !engine_supports(engine, key) {
                     diagnostics.push(error(
                         DiagnosticCode::UnsupportedCellOption,

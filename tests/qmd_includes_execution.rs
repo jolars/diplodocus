@@ -338,3 +338,108 @@ fn page_veto_and_collection_authority_apply_to_included_cells() {
         assert!(!root.path().join(".diplodocus/cache/execution").exists());
     }
 }
+
+#[test]
+fn inline_values_share_parameters_and_fenced_state_across_cache_and_snapshot() {
+    let root = workspace("python3");
+    let source = r#"---
+params:
+  count: 6
+  title_text: "<b>literal</b>"
+  enabled: true
+execute:
+  error: true
+---
+
+# Report
+
+```{python}
+#| tags: [parameters]
+count = 1
+```
+
+Starting with `{python} count` and **`{python} params['title_text']`**.
+
+```{python}
+#| echo: false
+total = count * 7 if enabled else 0
+print("cell result", total)
+```
+
+The answer is `{python} total`.
+
+```{python}
+total += 1
+```
+
+Next comes `{python} total`.
+
+An allowed error: `{python} 1 / 0`.
+
+{{< video https://youtu.be/abc-123 >}}
+"#;
+    root.write("pages/index.qmd", source);
+    let output = tempfile::tempdir().unwrap();
+    let first = build(&root, &output.path().join("first"));
+    assert_eq!(origin(&first), ExecutionOrigin::Executed);
+    let second = build(&root, &output.path().join("second"));
+    assert_eq!(origin(&second), ExecutionOrigin::Cache);
+    root.write("pages/index.qmd", source.replace("count: 6", "count: 8"));
+    let edited = build(&root, &output.path().join("edited"));
+    assert_eq!(origin(&edited), ExecutionOrigin::Executed);
+    assert!(
+        std::fs::read_to_string(output.path().join("edited/index.html"))
+            .unwrap()
+            .contains("The answer is 56.")
+    );
+    drop(root);
+    let rendered =
+        diplodocus::rendering::render_site(&diplodocus::site::Site::new(&second).unwrap()).unwrap();
+    for path in ["index.html", "index.md"] {
+        let text = std::str::from_utf8(&rendered.files()[path].bytes).unwrap();
+        for expected in [
+            "Starting with 6",
+            "cell result 42",
+            "The answer is 42.",
+            "Next comes 43.",
+            "ZeroDivisionError: division by zero",
+        ] {
+            assert!(text.contains(expected), "{expected} missing from {path}");
+        }
+        assert!(!text.contains("<b>literal</b>"));
+        assert!(!text.contains("globals().update"));
+    }
+}
+
+#[test]
+fn inline_r_parameters_work_in_an_included_paragraph_without_fences() {
+    let root = workspace("ir");
+    root.write("pages/index.qmd", "---\nparams: {count: 21, active: true}\n---\n\n# R report\n\n{{< include ../shared/value.md >}}\n");
+    root.write(
+        "shared/value.md",
+        "The value is `{r} if (active) params$count * 2 else 0`.\n",
+    );
+    let output = tempfile::tempdir().unwrap();
+    let snapshot = build(&root, &output.path().join("site"));
+    assert_eq!(origin(&snapshot), ExecutionOrigin::Executed);
+    assert!(
+        std::fs::read_to_string(output.path().join("site/index.html"))
+            .unwrap()
+            .contains("The value is 42.")
+    );
+}
+
+#[test]
+fn disabled_inline_code_is_literal_and_never_starts_a_kernel() {
+    let root = workspace("missing-kernel");
+    root.write("pages/index.qmd", "---\nexecute: false\nparams: {count: 21}\n---\n\n# Report\n\nValue `{python} count * 2`.\n");
+    let output = tempfile::tempdir().unwrap();
+    let snapshot = build(&root, &output.path().join("site"));
+    let id = snapshot.workspace().pages.keys().next().unwrap();
+    assert!(snapshot.executed_page(id).is_none());
+    assert!(
+        std::fs::read_to_string(output.path().join("site/index.html"))
+            .unwrap()
+            .contains("<code>{python} count * 2</code>")
+    );
+}

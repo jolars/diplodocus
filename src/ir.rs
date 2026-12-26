@@ -694,6 +694,15 @@ pub enum CalloutKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Inline {
+    /// An authored Quarto expression in the page kernel.
+    Computed {
+        /// Language requested by the author.
+        language: String,
+        /// Expression without the backticks and language marker.
+        expression: String,
+        /// The complete inline code span.
+        span: SourceSpan,
+    },
     /// A Quarto reference to a numbered block in an authored guide.
     CrossReference {
         /// Target identifier including its type prefix.

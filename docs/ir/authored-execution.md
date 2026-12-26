@@ -38,10 +38,14 @@ development builds.
 
 Before dispatch, the caller validates collection authority, the QMD page veto,
 and every option declaration, then prepares all authored cells in source order,
-including nested cells. Each `PreparedCell` retains the original `CodeCell` and
-typed effective options with their winning origins. The preparation API below
-produces these records; their public constructors do not establish
-authorization.
+including nested cells. A `PreparedCell` for a fence retains the original
+`CodeCell` and typed effective options with their winning origins. Inline
+expressions and document parameter assignments share the same sequence of
+requests. They carry the submitted code and a source range, with no verbatim
+segments to echo. A parameter assignment uses the metadata range or the
+insertion point just after the tagged defaults cell. The renderer matches
+results to source ranges so moving footnotes or embedding a fence preserves
+the association. Constructing a request does not authorize execution.
 
 Checks, collections with `mode: "never"`, vetoed pages, and pages with no
 potentially executable cells must bypass the engine entirely. The engine

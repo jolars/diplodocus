@@ -52,7 +52,7 @@ pub struct PageExecutionRecord {
     pub page: ExecutionPage,
     /// Effective document defaults with declaration origins.
     pub defaults: ExecutionDefaults,
-    /// Every authored cell, including skipped cells, in increasing ordinal order.
+    /// Every request, including skipped cells, in increasing ordinal order.
     pub cells: Vec<CellExecutionResult>,
     /// Portable diagnostics; output references index this finalized vector.
     pub diagnostics: Vec<Diagnostic>,
@@ -66,15 +66,28 @@ pub struct PageExecutionRecord {
     pub provenance: Option<PageExecutionProvenance>,
 }
 
-/// One authored cell's final outcome after all page-level display updates.
+impl PageExecutionRecord {
+    /// Fences, inline expressions, and parameter initialization share a session.
+    /// Their ranges identify them even when the renderer skips a heading or
+    /// visits a footnote out of source order.
+    pub(crate) fn cell_at(&self, span: SourceSpan) -> Option<&CellExecutionResult> {
+        let index = self
+            .cells
+            .binary_search_by_key(&(span.start, span.end), |c| (c.span.start, c.span.end))
+            .ok()?;
+        self.cells.get(index)
+    }
+}
+
+/// One request's final outcome after all page-level display updates.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CellExecutionResult {
-    /// Zero-based ordinal among all authored cells.
+    /// Zero-based ordinal among all requests.
     pub ordinal: usize,
     /// Normalized authored language, when provided.
     pub language: Option<String>,
-    /// Full authored fence range in the expanded source.
+    /// Authored range in the expanded source, or the parameter insertion point.
     pub span: SourceSpan,
     /// Exact authored segments, preserving their ranges in the expanded source.
     pub source_segments: Vec<SourceSegment>,

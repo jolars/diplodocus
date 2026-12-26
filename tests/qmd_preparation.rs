@@ -258,7 +258,7 @@ fn duplicate_options_are_errors_in_every_tier_without_duplicate_warnings() {
 fn metadata_policy_rejects_unknown_keys_and_bad_types() {
     for metadata in [
         "format: html",
-        "params: {}",
+        "unknown: {}",
         "Title: Example",
         "execute: {fig-alt: text}",
     ] {
@@ -759,4 +759,88 @@ fn diagrams_diagnose_malformed_or_unsupported_options_without_execution() {
             page.parsed.diagnostics
         );
     }
+}
+
+#[test]
+fn inline_only_pages_obey_execution_authority() {
+    for (header, authorized, eligible) in [
+        ("", true, true),
+        ("", false, false),
+        ("execute: false", true, false),
+        ("execute: {eval: false}", true, false),
+    ] {
+        let source =
+            format!("---\nparams: {{count: 5}}\n{header}\n---\n\nValue `{{python}} count + 1`.\n");
+        let page = prepare(&source, authorized);
+        let prepared = page
+            .preparation
+            .unwrap_or_else(|| panic!("{:?}", page.parsed.diagnostics));
+        assert_eq!(prepared.execution_eligible, eligible);
+        let cell = &prepared.cells.last().unwrap().cell;
+        assert_eq!(text(&source, cell.span), "`{python} count + 1`");
+    }
+}
+
+#[test]
+fn invalid_document_parameters_have_source_diagnostics() {
+    for declaration in [
+        "params: true",
+        "params: [n]",
+        "params: {x: 1, x: 2}",
+        "params: {bad-key: 1}",
+        "params: {x: .nan}",
+        "params: {params: 1}",
+    ] {
+        let source = format!("---\n{declaration}\n---\n\n# Test\n");
+        let page = prepare(&source, false);
+        assert!(page.preparation.is_none(), "{declaration}");
+        assert!(
+            page.parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.span.is_some() && d.severity == Severity::Error)
+        );
+    }
+}
+
+#[test]
+fn literal_examples_and_parameter_only_pages_cannot_start_execution() {
+    let source = "---\nparams: {count: 1}\n---\n\nExample: ``{python} count`` and `{{python}} count`.\n\n```markdown\n`{python} count`\n```\n";
+    let page = prepare(source, true).preparation.unwrap();
+    assert!(page.cells.is_empty());
+    assert!(!page.execution_eligible);
+
+    let tagged = "```{python}\n#| tags: [parameters]\ncount = 1\n```\n";
+    let duplicate = prepare(&format!("{tagged}\n{tagged}"), true);
+    assert!(duplicate.preparation.is_none());
+}
+
+#[test]
+fn julia_parameter_strings_are_literal_and_keep_their_types() {
+    let source = r#"---
+params:
+  count: 21
+  active: true
+  caption: 'Price $(error("interpolation"))'
+---
+
+Result `{julia} count * 2`.
+"#;
+    let page = prepare(source, true).preparation.unwrap();
+    let setup = &page.cells[0];
+    assert!(!setup.options.execution.include.value);
+    assert!(
+        setup
+            .cell
+            .source
+            .contains(r#""caption" => "Price \$(error(\"interpolation\"))""#)
+    );
+    assert!(setup.cell.source.contains(r#""active" => true"#));
+    assert!(
+        setup
+            .cell
+            .source
+            .contains(r#"var"count" = params["count"]"#)
+    );
+    assert_eq!(page.cells[1].cell.source, "print((count * 2))");
 }

@@ -272,10 +272,9 @@ impl Snapshot {
                 stored.extended_citations,
             )
             .map_err(|_| SnapshotError::Invalid("execution document citations"))?;
-            let mut index = 0;
-            project(&mut projected.blocks, &stored.record.cells, &mut index)?;
             require(
-                index == stored.record.cells.len() && projected == page.document.document,
+                crate::documents::project_outputs(&mut projected.blocks, &stored.record)
+                    && projected == page.document.document,
                 "execution document projection",
             )?;
             let mut verified = VerifiedAssets::new();
@@ -415,44 +414,4 @@ fn no_outputs(blocks: &[Block]) -> bool {
     let mut empty = true;
     cells(blocks, &mut |cell| empty &= cell.outputs.is_empty());
     empty
-}
-fn project(
-    blocks: &mut [Block],
-    records: &[crate::execution::CellExecutionResult],
-    ordinal: &mut usize,
-) -> Result<(), SnapshotError> {
-    for block in blocks {
-        match block {
-            Block::CodeCell(cell) => {
-                let record = records
-                    .get(*ordinal)
-                    .ok_or(SnapshotError::Invalid("execution cell count"))?;
-                cell.outputs = record
-                    .outputs
-                    .iter()
-                    .map(|output| output.output.clone())
-                    .collect();
-                *ordinal += 1;
-            }
-            Block::BlockQuote { blocks, .. }
-            | Block::Container { blocks, .. }
-            | Block::Component { blocks, .. }
-            | Block::Tabset { blocks, .. }
-            | Block::Callout { blocks, .. } => project(blocks, records, ordinal)?,
-            Block::List { items, .. } => {
-                for item in items {
-                    project(&mut item.blocks, records, ordinal)?;
-                }
-            }
-            Block::Table { rows, .. } => {
-                for row in rows {
-                    for cell in &mut row.cells {
-                        project(&mut cell.blocks, records, ordinal)?;
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    Ok(())
 }

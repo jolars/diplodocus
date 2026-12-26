@@ -328,14 +328,15 @@ pub(crate) fn retained_mode(blocks: &[Block]) -> super::ParseMode {
     let mut figures = false;
     let mut footnotes = false;
     let mut tables = false;
-    let mut bibliography = false;
+    let mut current = false;
     walk(blocks, &mut |block| {
-        bibliography |= matches!(
+        current |= matches!(
             block,
-            Block::Container {
-                kind: DocumentContainerKind::Bibliography,
-                ..
-            }
+            Block::Embed { .. }
+                | Block::Container {
+                    kind: DocumentContainerKind::Bibliography,
+                    ..
+                }
         );
         tables |= matches!(
             block,
@@ -367,7 +368,7 @@ pub(crate) fn retained_mode(blocks: &[Block]) -> super::ParseMode {
             }
         );
     });
-    if bibliography {
+    if current {
         return super::ParseMode::Collection;
     }
     if tables {

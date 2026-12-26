@@ -499,6 +499,9 @@ impl Live<'_> {
                         target_span,
                         span,
                     },
+                    Inline::Computed { .. } => {
+                        return Err(LiveError::Policy(MarkdownRejectionReason::Structure));
+                    }
                     Inline::Unsupported {
                         source_kind,
                         raw,

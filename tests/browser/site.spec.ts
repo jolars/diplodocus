@@ -2460,6 +2460,7 @@ test("QMD embeds reuse selected outputs and fit the viewport", async ({ page }, 
     body: '<body style="display:grid;place-items:center;background:#152233;color:white;font:18px system-ui">Project walkthrough</body>',
   }));
   await page.goto("/console-output/embeds.html");
+  await expect(page.getByText("The sample contains 42 observations in 6 groups.")).toBeVisible();
   const player = page.locator("iframe.embedded-video");
   await expect(player).toHaveAttribute("title", "Project walkthrough");
   await expect(player).toHaveAttribute("src", "https://www.youtube-nocookie.com/embed/abc-123");

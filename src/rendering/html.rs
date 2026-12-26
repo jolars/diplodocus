@@ -775,7 +775,6 @@ impl PageRenderer<'_, '_> {
             document_route: route,
             math_context,
             highlighter,
-            cell: 0,
             headings: Vec::new(),
             identifiers: page
                 .resolved
@@ -1240,7 +1239,6 @@ impl PageRenderer<'_, '_> {
                         document_route: route,
                         math_context,
                         highlighter,
-                        cell: 0,
                         headings: Vec::new(),
                         identifiers: BTreeSet::new(),
                         document_navigation: true,
@@ -1683,7 +1681,6 @@ struct Renderer<'a, 'b> {
     resolved: Option<&'b crate::validation::ResolvedDocument>,
     route: &'a str,
     document_route: &'a str,
-    cell: usize,
     headings: Vec<(usize, String, String)>,
     identifiers: BTreeSet<String>,
     document_navigation: bool,
@@ -1741,7 +1738,6 @@ impl Renderer<'_, '_> {
                     resolved: page.resolved,
                     route: self.route,
                     document_route,
-                    cell: 0,
                     headings: Vec::new(),
                     identifiers: BTreeSet::new(),
                     document_navigation: false,
@@ -1866,7 +1862,6 @@ impl Renderer<'_, '_> {
                 document_route: self.route,
                 math_context: self.math_context,
                 highlighter: self.highlighter,
-                cell: 0,
                 headings: Vec::new(),
                 identifiers: BTreeSet::new(),
                 document_navigation: true,
@@ -1954,7 +1949,6 @@ impl Renderer<'_, '_> {
                     document_route: self.route,
                     math_context: self.math_context,
                     highlighter: self.highlighter,
-                    cell: 0,
                     headings: Vec::new(),
                     identifiers: BTreeSet::new(),
                     document_navigation: false,
@@ -2284,6 +2278,23 @@ impl Renderer<'_, '_> {
                 }
                 Inline::Strikeout { inlines, .. } => {
                     write!(html, "<del>{}</del>", self.inlines(inlines)?).unwrap()
+                }
+                Inline::Computed {
+                    language,
+                    expression,
+                    span,
+                } => {
+                    if let Some(value) = super::computed(self.page, *span)? {
+                        html.push_str(&escape(&value));
+                    } else {
+                        write!(
+                            html,
+                            "<code>{{{}}} {}</code>",
+                            escape(language),
+                            escape(expression)
+                        )
+                        .unwrap();
+                    }
                 }
                 Inline::Code { value, .. } => {
                     write!(html, "<code>{}</code>", escape(value)).unwrap()
@@ -2965,10 +2976,8 @@ impl Renderer<'_, '_> {
             }
             if let Some(notes) = annotations {
                 let list = iter.next().expect("paired annotation list");
-                // Visit even suppressed lists to keep nested cell ordinals aligned.
-                let explanations = self.blocks(std::slice::from_ref(list))?;
                 if notes.mode != "none" {
-                    html.push_str(&explanations);
+                    html.push_str(&self.blocks(std::slice::from_ref(list))?);
                     html.push_str("</div>");
                 }
             }
@@ -3209,7 +3218,6 @@ impl Renderer<'_, '_> {
                     page,
                     resolved: page.resolved,
                     document_route: route,
-                    cell: ordinal,
                     headings: Vec::new(),
                     identifiers: BTreeSet::new(),
                     document_navigation: false,
@@ -3227,21 +3235,18 @@ impl Renderer<'_, '_> {
         annotations: Option<&super::annotations::Annotations>,
         embed: Option<&EmbedKind>,
     ) -> Result<String, SiteError> {
-        let ordinal = self.cell;
-        self.cell += 1;
         let mut html = String::new();
         let executed = self.page.executed;
         let (mut view, options) = if let Some(page) = executed {
             let record = page
                 .record()
-                .cells
-                .get(ordinal)
+                .cell_at(cell.span)
                 .ok_or(SiteError::Evidence)?;
             (
                 present_cell(&page.record().page, record).map_err(|_| SiteError::Evidence)?,
                 Some(&record.options),
             )
-        } else if let Some(prepared) = self.page.cells.get(ordinal) {
+        } else if let Some(prepared) = self.page.prepared_cell(cell.span) {
             (
                 present_prepared_cell(self.page.mode, prepared),
                 Some(&prepared.options),
@@ -3285,7 +3290,7 @@ impl Renderer<'_, '_> {
         let mut figure = 0;
         for output in view.outputs {
             let page = executed.ok_or(SiteError::Evidence)?;
-            if let Some(representation) = page.representation(ordinal, output.slot, 0) {
+            if let Some(representation) = page.representation(output.owning_cell, output.slot, 0) {
                 match representation {
                     ValidatedRepresentationRef::Text(text) => {
                         html.push_str(&render_console_output(text))
@@ -3444,6 +3449,7 @@ pub(super) fn plain(nodes: &[Inline]) -> String {
             Inline::Math {
                 latex, fallback, ..
             } => fallback.as_ref().unwrap_or(latex).clone(),
+            Inline::Computed { expression, .. } => expression.clone(),
             Inline::Text { value, .. } | Inline::Code { value, .. } => value.clone(),
             Inline::SemanticReference { target, .. } => target.clone(),
             Inline::CrossReference { key, .. } => format!("@{key}"),

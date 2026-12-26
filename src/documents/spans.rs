@@ -62,6 +62,7 @@ fn remap_inlines(inlines: &mut [Inline], offsets: &[usize]) {
             | Inline::SoftBreak { span }
             | Inline::HardBreak { span }
             | Inline::NonbreakingSpace { span }
+            | Inline::Computed { span, .. }
             | Inline::Code { span, .. }
             | Inline::AutoLink { span, .. }
             | Inline::Math { span, .. }

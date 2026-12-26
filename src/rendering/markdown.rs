@@ -27,7 +27,6 @@ pub(super) fn page(
         heading_offset: usize::from(page.item.is_some_and(|item| {
             super::rust::data(item).is_some() || super::cpp::data(item).is_some()
         })),
-        cell: 0,
     };
     renderer
         .identifiers
@@ -283,7 +282,6 @@ pub(super) fn page(
                     identifiers: BTreeSet::new(),
                     headings: true,
                     heading_offset: 2,
-                    cell: 0,
                 };
                 output.push_str(&member_renderer.blocks(&document.document.blocks)?);
             }
@@ -362,7 +360,6 @@ pub(super) fn page(
                     identifiers: BTreeSet::new(),
                     headings: false,
                     heading_offset: 1,
-                    cell: 0,
                 };
                 output.push_str(&member_renderer.blocks(&document.document.blocks)?);
             }
@@ -520,7 +517,6 @@ fn api_document(
             identifiers: BTreeSet::new(),
             headings: true,
             heading_offset: level,
-            cell: 0,
         };
         output.push_str(&renderer.blocks(&document.document.blocks)?);
     }
@@ -573,7 +569,6 @@ struct Markdown<'a, 'b> {
     identifiers: BTreeSet<String>,
     headings: bool,
     heading_offset: usize,
-    cell: usize,
 }
 
 impl Markdown<'_, '_> {
@@ -718,7 +713,6 @@ impl Markdown<'_, '_> {
                     identifiers: BTreeSet::new(),
                     headings: false,
                     heading_offset: level,
-                    cell: 0,
                 };
                 output.push_str(&renderer.blocks(&document.document.blocks)?);
             }
@@ -769,6 +763,17 @@ impl Markdown<'_, '_> {
                 Inline::Space { .. } | Inline::SoftBreak { .. } => output.push(' '),
                 Inline::HardBreak { .. } => output.push_str("  \n"),
                 Inline::NonbreakingSpace { .. } => output.push('\u{a0}'),
+                Inline::Computed {
+                    language,
+                    expression,
+                    span,
+                } => {
+                    if let Some(value) = super::computed(self.page, *span)? {
+                        output.push_str(&escape(&value));
+                    } else {
+                        output.push_str(&code(&format!("{{{language}}} {expression}")));
+                    }
+                }
                 Inline::Code { value, .. } => output.push_str(&code(value)),
                 Inline::Math { latex, .. } => write!(output, "${latex}$").unwrap(),
                 Inline::Emphasis { inlines, .. } => {
@@ -1195,7 +1200,6 @@ impl Markdown<'_, '_> {
                     page,
                     resolved: page.resolved,
                     document_route: route,
-                    cell: ordinal,
                     identifiers: BTreeSet::new(),
                     headings: false,
                     ..*self
@@ -1211,20 +1215,17 @@ impl Markdown<'_, '_> {
         display_source: Option<&str>,
         embed: Option<&EmbedKind>,
     ) -> Result<String, SiteError> {
-        let ordinal = self.cell;
-        self.cell += 1;
         let (mut view, options) = if let Some(executed) = self.page.executed {
             let record = executed
                 .record()
-                .cells
-                .get(ordinal)
+                .cell_at(cell.span)
                 .ok_or(SiteError::Evidence)?;
             (
                 super::present_cell(&executed.record().page, record)
                     .map_err(|_| SiteError::Evidence)?,
                 Some(&record.options),
             )
-        } else if let Some(prepared) = self.page.cells.get(ordinal) {
+        } else if let Some(prepared) = self.page.prepared_cell(cell.span) {
             (
                 super::present_prepared_cell(self.page.mode, prepared),
                 Some(&prepared.options),
@@ -1263,7 +1264,9 @@ impl Markdown<'_, '_> {
         }
         for record in view.outputs {
             let executed = self.page.executed.ok_or(SiteError::Evidence)?;
-            if let Some(representation) = executed.representation(ordinal, record.slot, 0) {
+            if let Some(representation) =
+                executed.representation(record.owning_cell, record.slot, 0)
+            {
                 match representation {
                     ValidatedRepresentationRef::Text(text) => output.push_str(&fence(text, "text")),
                     ValidatedRepresentationRef::Markdown(value) => {

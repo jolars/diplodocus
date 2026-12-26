@@ -114,9 +114,8 @@ The gaps below concern writing and rendering guides for the web.
   QMD page or notebook. [Quarto
   videos](https://quarto.org/docs/authoring/videos.html) [Quarto notebook
   embeds](https://quarto.org/docs/authoring/notebook-embed.html)
-- [ ] Support inline computed values and document parameters so prose and
-  examples can use the same inputs. Current QMD execution is based on fenced
-  cells. [Quarto inline
+- [x] Support inline computed values and document parameters so prose and
+  examples can use the same inputs. [Quarto inline
   code](https://quarto.org/docs/computations/inline-code.html) [Quarto
   parameters](https://quarto.org/docs/computations/parameters.html)
 - [ ] Add figure sizing and output layout options for executable cells,

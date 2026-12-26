@@ -3,7 +3,6 @@ use crate::execution::identity::RepositoryFile;
 use crate::execution::{
     ExecutionContext, ExecutionEngine, ExecutionPage, JupyterEngine, PageExecutionRequest,
 };
-use crate::ir::Block;
 use crate::provenance::PANACHE_VERSION;
 
 impl WorkspaceSources {
@@ -168,9 +167,12 @@ impl WorkspaceSources {
                     .get_mut(id)
                     .expect("assembled page")
                     .document;
-                let mut ordinal = 0;
-                project(&mut document.document.blocks, &record.cells, &mut ordinal);
-                debug_assert_eq!(ordinal, record.cells.len());
+                if !crate::documents::project_outputs(&mut document.document.blocks, record) {
+                    return Err(AssemblyError::inputs_changed(
+                        "execution cell association",
+                        page.relative.as_str(),
+                    ));
+                }
                 if let Some(provenance) = &record.provenance {
                     document.provenance.push(provenance.execution.clone());
                 }
@@ -232,42 +234,5 @@ async fn check_cancellation(
         biased;
         _ = cancellation => Err(AssemblyError::Cancelled),
         _ = std::future::ready(()) => Ok(()),
-    }
-}
-
-fn project(
-    blocks: &mut [Block],
-    cells: &[crate::execution::CellExecutionResult],
-    ordinal: &mut usize,
-) {
-    for block in blocks {
-        match block {
-            Block::CodeCell(cell) => {
-                cell.outputs = cells[*ordinal]
-                    .outputs
-                    .iter()
-                    .map(|output| output.output.clone())
-                    .collect();
-                *ordinal += 1;
-            }
-            Block::BlockQuote { blocks, .. }
-            | Block::Container { blocks, .. }
-            | Block::Component { blocks, .. }
-            | Block::Tabset { blocks, .. }
-            | Block::Callout { blocks, .. } => project(blocks, cells, ordinal),
-            Block::List { items, .. } => {
-                for item in items {
-                    project(&mut item.blocks, cells, ordinal);
-                }
-            }
-            Block::Table { rows, .. } => {
-                for row in rows {
-                    for cell in &mut row.cells {
-                        project(&mut cell.blocks, cells, ordinal);
-                    }
-                }
-            }
-            _ => {}
-        }
     }
 }

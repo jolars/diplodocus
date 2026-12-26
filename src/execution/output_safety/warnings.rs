@@ -99,6 +99,7 @@ fn visit_inlines<'a>(
     }
     for inline in inlines {
         match inline {
+            Inline::Computed { .. } => return Err(RestoreRejection::Structure),
             Inline::Unsupported {
                 span, source_kind, ..
             } => nodes.push((*span, source_kind)),

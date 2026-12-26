@@ -149,3 +149,41 @@ fn presentation<'a>(
         },
     }
 }
+
+/// Inline expressions only contribute literal text. Never interpret kernel
+/// output as markup, even if a rich alternative is available.
+fn computed(
+    page: &crate::site::PageModel<'_>,
+    span: crate::ir::SourceSpan,
+) -> Result<Option<String>, crate::site::SiteError> {
+    use crate::execution::{CellOutcome, ValidatedRepresentationRef};
+    let Some(executed) = page.executed else {
+        return Ok(None);
+    };
+    let cell = executed
+        .record()
+        .cell_at(span)
+        .ok_or(crate::site::SiteError::Evidence)?;
+    if matches!(cell.outcome, CellOutcome::Skipped { .. }) {
+        return Ok(None);
+    }
+    let view = present_cell(&executed.record().page, cell)
+        .map_err(|_| crate::site::SiteError::Evidence)?;
+    let mut value = String::new();
+    for output in view.outputs {
+        if let crate::ir::CellOutputKind::Error { name, message, .. } = &output.output.kind {
+            value.push_str(&format!("{name}: {message}"));
+        } else if let Some(ValidatedRepresentationRef::Text(text)) =
+            executed.representation(cell.ordinal, output.slot, 0)
+        {
+            value.push_str(text);
+        }
+    }
+    Ok(Some(
+        value
+            .trim_end_matches(['\r', '\n'])
+            .lines()
+            .collect::<Vec<_>>()
+            .join(" "),
+    ))
+}
