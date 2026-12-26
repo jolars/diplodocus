@@ -601,3 +601,155 @@ fn gfm_discovery_keeps_underscore_pages() {
     let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
     assert_eq!(sources.prepared_pages().len(), 1);
 }
+
+#[test]
+fn qmd_include_paths_select_one_base_for_nested_content_and_resources() {
+    let root = workspace("qmd");
+    root.write(
+        "diplodocus.yaml",
+        root.read("diplodocus.yaml")
+            .replace("pages/index.qmd", "pages"),
+    );
+    root.write("pages/_metadata.yml", "include-paths: document\n");
+    root.write(
+        "pages/_shared/first.qmd",
+        r#"[Page](target.qmd#section) [Data][data] ![Chart](chart.svg)
+
+[data]: my%20data.txt#part
+
+{{< include _second.md >}}
+
+```text
+{{< include-code example.txt >}}
+```
+"#,
+    );
+    for (dir, label) in [("pages/nested", "document"), ("pages/_shared", "partial")] {
+        root.write(
+            format!("{dir}/_second.md"),
+            format!("{label} nested text\n"),
+        );
+        root.write(format!("{dir}/example.txt"), format!("{label} snippet\n"));
+        root.write(format!("{dir}/my data.txt"), label);
+        root.write(
+            format!("{dir}/chart.svg"),
+            format!("<svg xmlns='http://www.w3.org/2000/svg'><title>{label}</title></svg>"),
+        );
+    }
+    root.write(
+        "pages/nested/target.qmd",
+        "# Target\n\n## Section {#section}\n",
+    );
+    let config = root.path().join("diplodocus.yaml");
+    let page = "# Guide\n\n{{< include /_shared/first.qmd >}}\n";
+    root.write("pages/nested/index.qmd", page);
+    let sources = assemble_workspace(&config).unwrap();
+    let prepared = sources
+        .prepared_pages()
+        .values()
+        .find(|p| p.source().contains("# Guide"))
+        .unwrap();
+    assert!(prepared.source().contains("document nested text"));
+    assert!(prepared.source().contains("document snippet"));
+    assert!(
+        prepared
+            .source_ranges()
+            .iter()
+            .any(|r| r.original.path.as_str() == "pages/nested/_second.md"
+                && r.include_chain.len() == 2)
+    );
+    let resolved = resolve_workspace(&sources).unwrap();
+    let snapshot = Snapshot::from_sources(&sources, &resolved).unwrap();
+    let rendered = render_site(&Site::new(&snapshot).unwrap()).unwrap();
+    let html = std::str::from_utf8(&rendered.files()["nested/index.html"].bytes).unwrap();
+    assert!(html.contains("target.html#section"));
+    let digest = fingerprint_bytes(b"document").value;
+    assert!(html.contains(&format!("{digest}.bin#part")));
+    assert!(
+        html.contains(&fingerprint_bytes(root.read("pages/nested/chart.svg").as_bytes()).value)
+    );
+    assert!(!html.contains(&fingerprint_bytes(b"partial").value));
+
+    // An override switches every relative path, including the reference definition.
+    root.write(
+        "pages/_shared/first.qmd",
+        root.read("pages/_shared/first.qmd")
+            .replace("target.qmd#section", "../nested/target.qmd#section"),
+    );
+    root.write(
+        "pages/nested/index.qmd",
+        format!("---\ninclude-paths: partial\n---\n{page}"),
+    );
+    let sources = assemble_workspace(&config).unwrap();
+    let prepared = sources
+        .prepared_pages()
+        .values()
+        .find(|p| p.source().contains("# Guide"))
+        .unwrap();
+    assert!(prepared.source().contains("partial nested text"));
+    assert!(prepared.source().contains("partial snippet"));
+    let resolved = resolve_workspace(&sources).unwrap();
+    assert!(
+        resolved
+            .input_paths()
+            .any(|p| p.ends_with("_shared/my data.txt"))
+    );
+    assert!(
+        resolved
+            .input_paths()
+            .any(|p| p.ends_with("_shared/chart.svg"))
+    );
+}
+
+#[test]
+fn document_relative_qmd_includes_do_not_fall_back_to_the_partial() {
+    let root = workspace("qmd");
+    let config = root.path().join("diplodocus.yaml");
+    root.write(
+        "pages/index.qmd",
+        "---\ninclude-paths: document\n---\n# Main\n\n{{< include ../parts/first.md >}}\n",
+    );
+    root.write("parts/first.md", "{{< include missing.md >}}\n");
+    root.write("parts/missing.md", "Wrong file\n");
+    let Err(AssemblyError::Diagnostics(diagnostics)) = assemble_workspace(&config) else {
+        panic!("expected missing document-relative include")
+    };
+    assert!(
+        diagnostics[0]
+            .message
+            .contains("Included from pages/index.qmd")
+    );
+    assert!(format!("{:?}", diagnostics[0].source).contains("parts/first.md"));
+    root.write(
+        "parts/first.md",
+        "[Download](missing.txt)\n\n{{< include missing.md >}}\n",
+    );
+    root.write("pages/missing.md", "Nested content\n");
+    root.write("parts/missing.txt", "Wrong file");
+    let sources = assemble_workspace(&config).unwrap();
+    assert!(resolve_workspace(&sources).is_err());
+    root.write("pages/index.qmd", "---\ninclude-paths: auto\n---\n# Main\n");
+    assert!(assemble_workspace(&config).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn document_relative_qmd_paths_reject_symlinks_that_leave_and_reenter_the_repository() {
+    use std::os::unix::fs::symlink;
+    let root = workspace("qmd");
+    let config = root.path().join("diplodocus.yaml");
+    let outside = support::TestWorkspace::new();
+    root.write(
+        "pages/index.qmd",
+        "---\ninclude-paths: document\n---\n# Main\n\n{{< include ../parts/first.md >}}\n",
+    );
+    symlink(outside.path(), root.path().join("pages/outside")).unwrap();
+    symlink(root.path().join("pages"), outside.path().join("back")).unwrap();
+    root.write("pages/data.txt", "Inside");
+    root.write("parts/first.md", "[Escape](outside/back/data.txt)\n");
+    let sources = assemble_workspace(&config).unwrap();
+    assert!(resolve_workspace(&sources).is_err());
+    root.write("pages/second.md", "Inside\n");
+    root.write("parts/first.md", "{{< include outside/back/second.md >}}\n");
+    assert!(assemble_workspace(&config).is_err());
+}

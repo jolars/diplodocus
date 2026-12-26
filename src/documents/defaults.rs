@@ -232,14 +232,21 @@ fn layer(
     Ok(Node::read(value, text, dir))
 }
 
-pub(super) fn apply(
+/// Compute defaults before following nested directives, but replace the
+/// header only after expansion so all original byte offsets remain valid.
+pub(super) struct Header {
+    pub text: String,
+    end: usize,
+}
+
+pub(super) fn load(
     expanded: &mut Expanded,
     text: &str,
     path: &Path,
     root: &Path,
     repository: &ResolvedRepositoryPaths,
     collection: Option<&ContentConfiguration>,
-) -> Result<(), IncludeError> {
+) -> Result<Option<Header>, IncludeError> {
     let mut merged = Node::Map(vec![]);
     let page = expanded.inputs[0].0.clone();
     for pair in layers(root, path) {
@@ -286,7 +293,7 @@ pub(super) fn apply(
         }
     }
     if matches!(&merged, Node::Map(entries) if entries.is_empty()) {
-        return Ok(());
+        return Ok(None);
     }
     let end = header_end(text);
     if end > 0 {
@@ -311,33 +318,40 @@ pub(super) fn apply(
         header.push_str(&format!("{key}: {}\n", value.yaml()));
     }
     header.push_str("---\n");
-    // Only the generated header has no verbatim source span. Keep all body
-    // ranges, including nested include chains, in original file coordinates.
-    expanded.ranges.retain_mut(|range| {
-        if range.expanded.end <= end {
-            return false;
-        }
-        if range.expanded.start < end {
-            range.original.span.as_mut().unwrap().start += end - range.expanded.start;
-            range.line += text[range.expanded.start..end].matches('\n').count();
-            range.expanded.start = end;
-        }
-        range.expanded.start = header.len() + (range.expanded.start - end);
-        range.expanded.end = header.len() + (range.expanded.end - end);
-        true
-    });
-    expanded.ranges.insert(
-        0,
-        IncludeSourceRange {
-            original: page,
-            expanded: SourceSpan {
-                start: 0,
-                end: header.len(),
+    Ok(Some(Header { text: header, end }))
+}
+
+impl Header {
+    pub fn apply(self, expanded: &mut Expanded, text: &str) {
+        let Header { text: header, end } = self;
+        let page = expanded.inputs[0].0.clone();
+        // Only the generated header has no verbatim source span. Keep all body
+        // ranges, including nested include chains, in original file coordinates.
+        expanded.ranges.retain_mut(|range| {
+            if range.expanded.end <= end {
+                return false;
+            }
+            if range.expanded.start < end {
+                range.original.span.as_mut().unwrap().start += end - range.expanded.start;
+                range.line += text[range.expanded.start..end].matches('\n').count();
+                range.expanded.start = end;
+            }
+            range.expanded.start = header.len() + (range.expanded.start - end);
+            range.expanded.end = header.len() + (range.expanded.end - end);
+            true
+        });
+        expanded.ranges.insert(
+            0,
+            IncludeSourceRange {
+                original: page,
+                expanded: SourceSpan {
+                    start: 0,
+                    end: header.len(),
+                },
+                line: 1,
+                include_chain: vec![],
             },
-            line: 1,
-            include_chain: vec![],
-        },
-    );
-    expanded.text.replace_range(..end, &header);
-    Ok(())
+        );
+        expanded.text.replace_range(..end, &header);
+    }
 }

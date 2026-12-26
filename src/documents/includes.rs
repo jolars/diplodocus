@@ -41,11 +41,15 @@ pub(crate) fn expand(
     format: AuthoredFormat,
     collection: Option<&crate::configuration::ContentConfiguration>,
 ) -> Result<Expanded, IncludeError> {
-    let mut expanded = expand_with_inputs(text, path, root, repository, format, &mut |_| {})?;
-    if format == AuthoredFormat::Qmd {
-        super::defaults::apply(&mut expanded, text, path, root, repository, collection)?;
-    }
-    Ok(expanded)
+    expand_with_inputs(
+        text,
+        path,
+        root,
+        repository,
+        format,
+        collection,
+        &mut |_| {},
+    )
 }
 
 /// Retain attempted paths even when a missing nested target prevents expansion.
@@ -62,7 +66,7 @@ pub(crate) fn watch_inputs(
         _ => {}
     }
     let mut inputs = Vec::new();
-    let _ = expand_with_inputs(text, path, root, repository, format, &mut |input| {
+    let _ = expand_with_inputs(text, path, root, repository, format, None, &mut |input| {
         inputs.push(input.to_owned());
     });
     inputs
@@ -82,6 +86,7 @@ fn expand_with_inputs(
     root: &Path,
     repository: &crate::paths::ResolvedRepositoryPaths,
     format: AuthoredFormat,
+    collection: Option<&crate::configuration::ContentConfiguration>,
     on_input: &mut dyn FnMut(&Path),
 ) -> Result<Expanded, IncludeError> {
     let mut expanded = Expanded {
@@ -95,7 +100,17 @@ fn expand_with_inputs(
         expanded.text = text.to_owned();
         return Ok(expanded);
     }
+    on_input(path);
+    let page = repository.source_location(path, None)?;
+    expanded.inputs.push((page.clone(), text.to_owned()));
+    let header = if format == AuthoredFormat::Qmd {
+        super::defaults::load(&mut expanded, text, path, root, repository, collection)?
+    } else {
+        None
+    };
+    let document_relative = uses_document_paths(format, header.as_ref().map_or(text, |h| &h.text));
     let mut context = Context {
+        document_relative,
         root,
         repository,
         format,
@@ -104,11 +119,15 @@ fn expand_with_inputs(
         expanded: &mut expanded,
         on_input,
     };
-    context.file(path, text)?;
+    context.file(page, text)?;
+    if let Some(header) = header {
+        header.apply(&mut expanded, text);
+    }
     Ok(expanded)
 }
 
 struct Context<'a> {
+    document_relative: bool,
     root: &'a Path,
     repository: &'a crate::paths::ResolvedRepositoryPaths,
     format: AuthoredFormat,
@@ -131,14 +150,9 @@ impl Context<'_> {
         IncludeError::Diagnostics(vec![diagnostic])
     }
 
-    fn file(&mut self, path: &Path, text: &str) -> Result<(), IncludeError> {
-        (self.on_input)(path);
-        let location = self.repository.source_location(path, None)?;
-        let canonical = self.repository.path.join(location.path.as_str());
-        self.active.push(canonical.clone());
-        self.expanded
-            .inputs
-            .push((location.clone(), text.to_owned()));
+    fn file(&mut self, location: SourceLocation, text: &str) -> Result<(), IncludeError> {
+        self.active
+            .push(self.repository.path.join(location.path.as_str()));
         let prefix = include_prefix(self.format).expect("include-capable format");
         // A top-level document without directive markers needs only its
         // identity source map. Partials still need the frontmatter check.
@@ -203,7 +217,7 @@ impl Context<'_> {
             }
             let target = target(raw, self.format)
                 .ok_or_else(|| self.error(&directive, "Invalid whole-file include directive."))?;
-            let (_, included_path) = self.resolve(&directive, target)?;
+            let (included, included_path) = self.resolve(&directive, target)?;
             let extension = included_path.extension().and_then(|s| s.to_str());
             if !(extension == Some("md")
                 || (self.format == AuthoredFormat::Qmd && extension == Some("qmd")))
@@ -221,7 +235,9 @@ impl Context<'_> {
                 .map_err(|_| self.error(&directive, "Include target must be readable UTF-8."))?;
             self.copy(text, cursor, start, &location);
             self.chain.push(directive);
-            self.file(&included_path, &content)?;
+            (self.on_input)(&included_path);
+            self.file(included.clone(), &content)?;
+            self.expanded.inputs.push((included, content));
             self.chain.pop();
             cursor = end;
         }
@@ -240,12 +256,17 @@ impl Context<'_> {
         } else {
             target.strip_prefix('/')
         };
+        let base = if self.document_relative {
+            self.chain.first().unwrap_or(directive)
+        } else {
+            directive
+        };
         let requested = match rooted {
             Some(relative) => self.root.join(relative),
             None => self
                 .repository
                 .path
-                .join(directive.path.as_str())
+                .join(base.path.as_str())
                 .parent()
                 .unwrap()
                 .join(target),
@@ -617,11 +638,49 @@ fn append_chain(diagnostic: &mut Diagnostic, chain: &[SourceLocation]) {
     }
 }
 
-pub(crate) fn resource_target(
+// Read the effective header, including during offline replay. Never select
+// a base by probing which files happen to exist on the current machine.
+fn uses_document_paths(format: AuthoredFormat, text: &str) -> bool {
+    if format != AuthoredFormat::Qmd || !text.contains("include-paths") {
+        return false;
+    }
+    let mut options = ParserOptions::for_flavor(Flavor::Quarto);
+    options.extensions.yaml_metadata_block = true;
+    let parsed = panache_parser::parse_document(text, Some(options));
+    let Some(crate::ir::MetadataValue::Mapping { entries, .. }) = parsed
+        .document()
+        .frontmatter()
+        .and_then(|header| header.document())
+        .and_then(|doc| doc.as_node().as_ref().map(super::yaml_value))
+    else {
+        return false;
+    };
+    entries.iter().any(|entry| {
+        entry.key.value == "include-paths"
+            && super::preparation::scalars::Value::Yaml(&entry.value, text)
+                .string()
+                .as_deref()
+                == Some("document")
+    })
+}
+
+pub(crate) fn resource_targets<'a>(
+    format: AuthoredFormat,
+    text: &str,
+    page: &'a SourceLocation,
+    ranges: &'a [IncludeSourceRange],
+) -> impl Fn(&str, SourceSpan) -> Option<String> + 'a {
+    let document_relative = ranges.iter().any(|range| !range.include_chain.is_empty())
+        && uses_document_paths(format, text);
+    move |target, span| resource_target(target, span, page, ranges, document_relative)
+}
+
+fn resource_target(
     target: &str,
     span: SourceSpan,
     page: &SourceLocation,
     ranges: &[IncludeSourceRange],
+    document_relative: bool,
 ) -> Option<String> {
     if target.is_empty() || target.starts_with(['#', '/']) || url::Url::parse(target).is_ok() {
         return None;
@@ -631,6 +690,11 @@ pub(crate) fn resource_target(
         .find(|range| range.expanded.start <= span.start && span.start < range.expanded.end)?;
     if range.include_chain.is_empty() {
         return None;
+    }
+    // Keep included references marked for repository-boundary validation,
+    // even when their spelling needs no adjustment.
+    if document_relative {
+        return Some(target.to_owned());
     }
     let page_directory = Path::new(page.path.as_str()).parent().unwrap();
     let origin_directory = Path::new(range.original.path.as_str()).parent().unwrap();

@@ -67,6 +67,18 @@ pub(super) fn document_defaults(
                     ));
                 }
             }
+            "include-paths" => {
+                if !matches!(
+                    Value::Yaml(&entry.value, source).string().as_deref(),
+                    Some("document" | "partial")
+                ) {
+                    diagnostics.push(error(
+                        DiagnosticCode::InvalidQmdMetadata,
+                        "Include paths must be document or partial.",
+                        entry.span,
+                    ));
+                }
+            }
             "code-line-numbers" => {
                 if Value::Yaml(&entry.value, source).boolean().is_none() {
                     diagnostics.push(error(

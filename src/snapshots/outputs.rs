@@ -305,13 +305,16 @@ impl Snapshot {
             };
             let ranges = source_maps.get(id).copied().unwrap_or_default();
             let mode = cross_references::retained_mode(&page.document.document.blocks);
+            let resource_target = includes::resource_targets(
+                declaration.format,
+                raw,
+                &stored.record.page.source,
+                ranges,
+            );
             let parsed = prepare_document_with_resources(
                 raw,
                 &configuration,
-                &|target, span| {
-                    includes::resource_target(target, span, &stored.record.page.source, ranges)
-                        .unwrap_or_else(|| target.to_owned())
-                },
+                &|target, span| resource_target(target, span).unwrap_or_else(|| target.to_owned()),
                 mode,
             )
             .map_err(|_| SnapshotError::Invalid("execution configuration"))?;

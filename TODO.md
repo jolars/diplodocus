@@ -162,8 +162,8 @@ The gaps below concern writing and rendering guides for the web.
   for showing and hiding source.
 - [x] Extend [conditional content](https://quarto.org/docs/authoring/conditional.html)
   to spans and non-executable code blocks.
-- [ ] Assess how to resolve links and nested includes from the main document
-  without breaking guides that use paths relative to the partial.
+- [x] Support [Quarto's document-relative includes](https://quarto.org/docs/authoring/includes.html)
+  with `include-paths: document` while keeping `partial` as the default.
 
 ### 2. Executable cross-references
 

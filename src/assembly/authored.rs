@@ -236,16 +236,17 @@ pub(super) async fn assemble(
             } else {
                 let included_resource_targets =
                     std::cell::RefCell::new(std::collections::BTreeSet::new());
+                let resource_target = super::includes::resource_targets(
+                    collection.format,
+                    &text,
+                    &location,
+                    &expanded.ranges,
+                );
                 let prepared = prepare_collection_document_with_resources(
                     &text,
                     collection,
                     &|target, span| {
-                        if let Some(rebased) = super::includes::resource_target(
-                            target,
-                            span,
-                            &location,
-                            &expanded.ranges,
-                        ) {
+                        if let Some(rebased) = resource_target(target, span) {
                             included_resource_targets
                                 .borrow_mut()
                                 .insert(rebased.clone());

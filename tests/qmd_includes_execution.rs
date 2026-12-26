@@ -577,3 +577,53 @@ raise ValueError("visible exception")
         }
     }
 }
+
+#[test]
+fn document_relative_partials_keep_jupyter_cache_and_offline_assets_consistent() {
+    let root = workspace("python3");
+    root.write(
+        "pages/_metadata.yml",
+        "include-paths: document\nexecute: {echo: false}\n",
+    );
+    root.write(
+        "pages/index.qmd",
+        "# Guide\n\n{{< include ../parts/first.md >}}\n",
+    );
+    root.write("parts/_compute.md", "Wrong partial.\n");
+    root.write(
+        "pages/_compute.md",
+        "[Download](data.txt)\n\n```{python}\n{{< include-code demo.py >}}\n```\n",
+    );
+    // A reference originating in a different directory must also replay offline.
+    root.write(
+        "parts/first.md",
+        "[Input](data.txt)\n\n{{< include _compute.md >}}\n",
+    );
+    root.write("pages/demo.py", "print('Result', 42)\n");
+    root.write("pages/data.txt", "Document asset");
+    let output = tempfile::tempdir().unwrap();
+    for expected in [ExecutionOrigin::Executed, ExecutionOrigin::Cache] {
+        let snapshot = build(&root, &output.path().join("site"));
+        assert_eq!(origin(&snapshot), expected);
+    }
+    root.write("pages/demo.py", "print('Result', 43)\n");
+    let snapshot = build(&root, &output.path().join("site"));
+    assert_eq!(origin(&snapshot), ExecutionOrigin::Executed);
+    assert!(
+        std::fs::read_to_string(output.path().join("site/index.html"))
+            .unwrap()
+            .contains("Result 43")
+    );
+    root.remove("pages/_compute.md");
+    root.remove("pages/demo.py");
+    root.remove("pages/index.qmd");
+    root.remove("pages/_metadata.yml");
+    root.remove("pages/data.txt");
+    root.remove("parts/first.md");
+    commands::generate(GenerateOptions {
+        input: root.path().join(".diplodocus/documentation.sqlite"),
+        output: output.path().join("offline"),
+    })
+    .unwrap();
+    support::assert_output_tree(&output.path().join("site"), &output.path().join("offline"));
+}

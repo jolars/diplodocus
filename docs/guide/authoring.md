@@ -1056,11 +1056,25 @@ QMD uses Quarto's include syntax:
 {{< include ./parts/basics.qmd >}}
 ```
 
-Paths resolve from the file containing the directive. Links, images, and nested
-includes inside a partial resolve from that partial's directory. Use `@/` in
-GFM or `/` in QMD for paths relative to the collection's source root. Targets
-must stay inside the declared repository. GFM accepts `.md`; QMD accepts
-`.md` and `.qmd`. Double-quote paths containing spaces.
+By default, relative links, images, reference definitions, and nested includes
+resolve from the directory of the file that contains them. To follow
+[Quarto's include rules](https://quarto.org/docs/authoring/includes.html),
+set this option in the main QMD page's frontmatter or in `_metadata.yml`:
+
+```yaml
+include-paths: document
+```
+
+For example, if `guides/start.qmd` includes `_parts/setup.qmd`, an image named
+`chart.svg` in the partial resolves to `guides/chart.svg` with `document` and
+`guides/_parts/chart.svg` with the default, `partial`. The same rule applies
+to nested `include` and `include-code` directives. Diplodocus checks only the
+selected directory. Set `include-paths: partial` on a page to override a shared
+`document` setting. GFM always uses the containing file's directory.
+
+To start an include path at the collection's source root, use `@/` in GFM or
+`/` in QMD. Targets must stay inside the declared repository. GFM accepts
+`.md` and QMD accepts `.md` and `.qmd`. Double-quote paths containing spaces.
 
 Partials cannot declare frontmatter. The main page owns metadata, execution
 settings, and the working directory for included cells. In a QMD collection,
@@ -1069,9 +1083,8 @@ or `_parts/setup.md`) to include content without publishing it as a page.
 You can still configure such a file as an explicit page. In GFM, keep
 partials outside the collection directory to avoid publishing them.
 
-Missing files and
-include cycles fail validation, with diagnostics pointing to the original
-source and include chain.
+Missing files and include cycles fail validation. Diagnostics point to the
+original source and show the include chain.
 
 Whole-file Markdown includes currently have no line, region, or heading
 selectors. Includes apply only to GFM and QMD collections.

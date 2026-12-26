@@ -276,13 +276,11 @@ pub(crate) fn prepare_retained(
             declared_environment_inputs: Vec::new(),
         },
     };
+    let resource_target = super::includes::resource_targets(collection.format, raw, source, ranges);
     super::prepare_document_with_resources(
         raw,
         &configuration,
-        &|target, span| {
-            super::includes::resource_target(target, span, source, ranges)
-                .unwrap_or_else(|| target.to_owned())
-        },
+        &|target, span| resource_target(target, span).unwrap_or_else(|| target.to_owned()),
         super::cross_references::retained_mode(blocks),
     )
 }

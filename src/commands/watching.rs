@@ -2744,9 +2744,10 @@ content:
 
     #[test]
     fn watches_nested_include_targets_even_when_assembly_fails() {
-        for (format, extension, include) in [
-            ("gfm", "md", "<!--@include: ../parts/first.md-->\n"),
-            ("qmd", "qmd", "{{< include ../parts/first.md >}}\n"),
+        for (format, extension, include, base) in [
+            ("gfm", "md", "<!--@include: ../parts/first.md-->\n", "parts"),
+            ("qmd", "qmd", "{{< include ../parts/first.md >}}\n", "parts"),
+            ("qmd", "qmd", "{{< include ../parts/first.md >}}\n", "guide"),
         ] {
             let root = tempfile::tempdir().unwrap();
             let config = root.path().join("diplodocus.yaml");
@@ -2759,7 +2760,14 @@ content:
             )
             .unwrap();
             let first = root.path().join("parts/first.md");
-            let nested = root.path().join("parts/new/nested.md");
+            if base == "guide" {
+                fs::write(
+                    root.path().join("guide/_metadata.yml"),
+                    "include-paths: document\n",
+                )
+                .unwrap();
+            }
+            let nested = root.path().join(base).join("new/nested.md");
             let directive = if format == "gfm" {
                 "<!--@include: new/nested.md-->\n"
             } else {
@@ -2772,7 +2780,7 @@ content:
             let missing = observer.capture();
             assert!(missing.contains_key(&first));
             assert_eq!(missing.get(&nested).map(String::as_str), Some("NotFound"));
-            fs::create_dir(root.path().join("parts/new")).unwrap();
+            fs::create_dir(nested.parent().unwrap()).unwrap();
             fs::write(&nested, "Nested content.\n").unwrap();
             let created = observer.capture();
             assert_ne!(created, missing);
