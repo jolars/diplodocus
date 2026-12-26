@@ -202,6 +202,7 @@ impl OutputReducer {
             || prepared.ordinal != self.cells.len()
             || !prepared.cell.outputs.is_empty()
             || !prepared.cell.subfigures.is_empty()
+            || !prepared.cell.subtables.is_empty()
             || (skipped && !events.is_empty())
         {
             return Err(source(&self.page, prepared).failure(
@@ -470,15 +471,35 @@ impl OutputReducer {
                 "Output reduction previously failed.",
             ));
         }
-        validate_figure_options(&self.page, &self.cells).map_err(|mut failure| {
+        let mut validation = validate_figure_options(&self.page, &self.cells).err();
+        for cell in &self.cells {
+            if let Some((declared, actual)) =
+                crate::execution::validated::subtable_mismatch(cell, &self.slots)
+            {
+                let mut diagnostic = ExecutionFailureKind::OutputValidation
+                    .to_diagnostic(&self.page.collection, self.page.source.clone());
+                diagnostic.code = crate::diagnostics::DiagnosticCode::InvalidCellOption;
+                diagnostic.span = Some(cell.span);
+                diagnostic.message = format!(
+                    "tbl-subcap declares {declared} caption(s) but the cell produced {actual} selected table(s)."
+                );
+                let failure = validation.get_or_insert_with(|| ExecutionFailure {
+                    kind: ExecutionFailureKind::OutputValidation,
+                    diagnostics: vec![],
+                    cleanup_diagnostics: vec![],
+                });
+                failure.diagnostics.push(diagnostic);
+            }
+        }
+        if let Some(mut failure) = validation {
             failure.diagnostics.splice(
                 0..0,
                 self.diagnostics
                     .iter()
                     .map(|d| d.to_diagnostic(&self.page.collection)),
             );
-            failure
-        })?;
+            return Err(failure);
+        }
         let mut retained = BTreeMap::new();
         for slot in self.slots.values() {
             for representation in &slot.representations {

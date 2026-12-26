@@ -349,6 +349,13 @@ applying visibility, so hidden output cannot conceal a mismatch. The engine
 calls the page-wide validator after applying updates and clearing, before
 constructing a successful page result.
 
+For Jupyter tables, `OutputPresentation.table_subcaptions` stores the
+`tbl-subcap` list. An empty list represents `true` and requests letters only.
+A nonempty list must match the number of tables in the selected HTML and
+Markdown representations across all surviving slots. A visible group with a
+`tbl-` label records the generated IDs in `CodeCell.subtables`. Each table
+receives a letter in display order, and `tbl-cap` applies to the whole group.
+
 The [presentation tests](../../tests/cell_presentation.rs) cover option
 precedence, visibility combinations, skipped cells, unchanged evidence, selected
 figures, final updated and cleared slots, repeated assets, and hidden figure

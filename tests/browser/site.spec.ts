@@ -2618,3 +2618,26 @@ test("Quarto subtables share a caption and link to individual tables", async ({ 
     await expect(page.locator("#" + id).getByRole("table")).toBeInViewport();
   }
 });
+
+test("Generated subtables link to Markdown and HTML results", async ({ page }, info) => {
+  await page.goto("/console-output/output-layout.html");
+  const group = page.locator("#tbl-samples");
+  await expect(group.locator("caption")).toHaveText(["(a) Training", "(b) Validation"]);
+  await expect(group.locator("figcaption")).toHaveText("Table 3: Errors on the two samples.");
+  const [first, second] = await group.getByRole("table").evaluateAll(
+    tables => tables.map(table => table.getBoundingClientRect()),
+  );
+  if (info.project.name === "mobile") {
+    expect(second.top).toBeGreaterThan(first.bottom);
+  } else {
+    expect(second.left).toBeGreaterThan(first.right);
+  }
+  await fitsViewport(page);
+  await capture(page, info, "generated-subtables", false);
+  for (const [index, letter] of ["a", "b"].entries()) {
+    const id = "tbl-samples-" + (index + 1);
+    await page.getByRole("link", { name: "Table 3 (" + letter + ")", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp("#" + id + "$"));
+    await expect(page.locator("#" + id)).toBeInViewport();
+  }
+});

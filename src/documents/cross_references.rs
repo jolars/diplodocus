@@ -216,6 +216,11 @@ impl Number {
 
 pub(crate) fn panel_parent(options: &crate::execution::EffectiveCellOptions) -> Option<&str> {
     let label = options.label.value.as_deref()?;
+    if Kind::of(label) == Some(Kind::Table) {
+        return (options.execution.shows_output()
+            && options.presentation.as_ref()?.table_subcaptions.is_some())
+        .then_some(label);
+    }
     (options.execution.shows_output()
         && Kind::of(label) == Some(Kind::Figure)
         && (!options.fig_subcap.value.is_empty()
@@ -224,6 +229,18 @@ pub(crate) fn panel_parent(options: &crate::execution::EffectiveCellOptions) -> 
                 .as_ref()
                 .is_some_and(|p| p.auto_subcaptions)))
     .then_some(label)
+}
+
+pub(crate) fn panel_count(options: &crate::execution::EffectiveCellOptions) -> usize {
+    if options.label.value.as_deref().and_then(Kind::of) == Some(Kind::Table) {
+        options
+            .presentation
+            .as_ref()
+            .and_then(|p| p.table_subcaptions.as_ref())
+            .map_or(0, Vec::len)
+    } else {
+        options.fig_subcap.value.len()
+    }
 }
 
 pub(crate) fn panel_id(
@@ -237,7 +254,12 @@ pub(crate) fn panel_id(
 // arbitrary generated content when collecting authored cross-references.
 pub(crate) fn panels(block: &Block) -> Vec<&str> {
     match block {
-        Block::CodeCell(cell) => cell.subfigures.iter().map(String::as_str).collect(),
+        Block::CodeCell(cell) => cell
+            .subfigures
+            .iter()
+            .chain(&cell.subtables)
+            .map(String::as_str)
+            .collect(),
         Block::Container {
             kind: DocumentContainerKind::GeneratedChunk,
             blocks,
@@ -280,7 +302,7 @@ pub(crate) fn panel_conflict(
             .iter()
             .filter(|cell| cell.options.execution.eval.value)
             .find_map(|cell| {
-                (0..cell.options.fig_subcap.value.len())
+                (0..panel_count(&cell.options))
                     .filter_map(|index| panel_id(&cell.options, index))
                     .find(|id| plan.authored_anchors.contains(id))
                     .map(|id| (id, cell.cell.span))
@@ -427,7 +449,7 @@ pub(crate) fn numbers(blocks: &[Block]) -> BTreeMap<String, Number> {
                 panel: None,
             };
             result.insert(id.clone(), number);
-            if kind == Kind::Figure {
+            if matches!(kind, Kind::Figure | Kind::Table) {
                 for (index, panel) in panels(block).into_iter().enumerate() {
                     result.insert(
                         panel.to_owned(),
@@ -516,7 +538,7 @@ pub(crate) fn retained_mode(blocks: &[Block]) -> super::ParseMode {
     }
 }
 
-fn walk(blocks: &[Block], visit: &mut impl FnMut(&Block)) {
+pub(crate) fn walk(blocks: &[Block], visit: &mut impl FnMut(&Block)) {
     for block in blocks {
         visit(block);
         match block {

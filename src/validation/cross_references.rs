@@ -102,7 +102,7 @@ impl<'a> CrossReferences<'a> {
                 if options.execution.eval.value
                     && let Some(parent) = crate::documents::cross_references::panel_parent(options)
                 {
-                    let count = options.fig_subcap.value.len();
+                    let count = crate::documents::cross_references::panel_count(options);
                     self.pending
                         .entry(parent.to_owned())
                         .or_default()

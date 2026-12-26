@@ -978,12 +978,16 @@ fn resolve(
                 phase == ResolutionPhase::Executed,
             )
         {
+            use crate::documents::cross_references::Kind;
+            let (code, panel) = if Kind::of(&id) == Some(Kind::Table) {
+                (DiagnosticCode::InvalidCellOption, "subtable")
+            } else {
+                (DiagnosticCode::InvalidFigureOptions, "subfigure")
+            };
             let mut diagnostic = Diagnostic::new(
-                DiagnosticCode::InvalidFigureOptions,
+                code,
                 Severity::Error,
-                format!(
-                    "Generated subfigure `{id}` conflicts with an authored anchor on this page."
-                ),
+                format!("Generated {panel} `{id}` conflicts with an authored anchor on this page."),
             )
             .with_entity(context.entity.clone())
             .with_source(DiagnosticSource::Repository {

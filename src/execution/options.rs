@@ -168,6 +168,9 @@ pub struct OutputPresentation {
     pub auto_subcaptions: bool,
     /// Literal caption for generated tables.
     pub table_caption: Option<String>,
+    /// An empty list requests letters only. None leaves tables independent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table_subcaptions: Option<Vec<String>>,
 }
 
 /// Complete effective cell options under `qmd-mvp-v1`.

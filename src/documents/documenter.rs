@@ -190,23 +190,33 @@ pub(crate) fn rendered_output(output: &DocumenterOutput, span: SourceSpan) -> Bl
 }
 
 pub(crate) fn rewrite(blocks: &mut [Block], transform: &mut impl FnMut(&mut Block)) {
-    for block in blocks {
+    rewrite_until(blocks, &mut |block| {
         transform(block);
+        false
+    });
+}
+
+/// Stop descending into a subtree when the transform replaces it.
+pub(crate) fn rewrite_until(blocks: &mut [Block], transform: &mut impl FnMut(&mut Block) -> bool) {
+    for block in blocks {
+        if transform(block) {
+            continue;
+        }
         match block {
             Block::BlockQuote { blocks, .. }
             | Block::Container { blocks, .. }
             | Block::Component { blocks, .. }
             | Block::Tabset { blocks, .. }
-            | Block::Callout { blocks, .. } => rewrite(blocks, transform),
+            | Block::Callout { blocks, .. } => rewrite_until(blocks, transform),
             Block::List { items, .. } => {
                 for item in items {
-                    rewrite(&mut item.blocks, transform);
+                    rewrite_until(&mut item.blocks, transform);
                 }
             }
             Block::Table { rows, .. } => {
                 for row in rows {
                     for cell in &mut row.cells {
-                        rewrite(&mut cell.blocks, transform);
+                        rewrite_until(&mut cell.blocks, transform);
                     }
                 }
             }

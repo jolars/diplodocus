@@ -200,7 +200,10 @@ impl WorkspaceSources {
                     .get_mut(id)
                     .expect("assembled page")
                     .document;
-                if !crate::documents::project_outputs(&mut document.document.blocks, record) {
+                if !crate::documents::project_outputs(
+                    &mut document.document.blocks,
+                    result.validated(),
+                ) {
                     return Err(AssemblyError::inputs_changed(
                         "execution cell association",
                         page.relative.as_str(),

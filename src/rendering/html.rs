@@ -2794,8 +2794,10 @@ impl Renderer<'_, '_> {
                         write!(html, "</{tag}>").unwrap();
                         continue;
                     }
-                    if *kind != DocumentContainerKind::Figure
-                        && !(*kind == DocumentContainerKind::CrossReference && blocks.is_empty())
+                    if !matches!(
+                        kind,
+                        DocumentContainerKind::Figure | DocumentContainerKind::GeneratedOutput
+                    ) && !(*kind == DocumentContainerKind::CrossReference && blocks.is_empty())
                         && let Some(number) = &number
                     {
                         write!(
@@ -3422,14 +3424,16 @@ impl Renderer<'_, '_> {
                 .unwrap_or_default()
         )
         .unwrap();
-        if let Some(number) = self
+        let number = self
             .site
-            .local_cross_reference_label(self.resolved, label.map(String::as_str))
+            .local_cross_reference_label(self.resolved, label.map(String::as_str));
+        if cell.subtables.is_empty()
+            && let Some(number) = number.as_deref()
         {
             write!(
                 html,
                 "<p class=\"cross-reference-label\">{}</p>",
-                escape(&number)
+                escape(number)
             )
             .unwrap();
         }
@@ -3437,9 +3441,7 @@ impl Renderer<'_, '_> {
             html.push_str(&code);
         }
         let mut figure = 0;
-        let table_caption = options
-            .and_then(|o| o.presentation.as_deref())
-            .and_then(|s| s.table_caption.as_deref());
+        let mut tables = super::outputs::TableCaptions::new(options, cell, embed.is_some());
         let mut slots = Vec::new();
         for output in view.outputs {
             let mut slot = String::new();
@@ -3452,16 +3454,12 @@ impl Renderer<'_, '_> {
                     ValidatedRepresentationRef::Markdown(value) => {
                         // Executed output must not become part of the document's navigation.
                         self.document_navigation = false;
-                        let output =
-                            self.blocks(&super::outputs::tables(value.blocks(), table_caption));
+                        let output = self.blocks(&tables.markdown(value.blocks()));
                         self.document_navigation = true;
                         slot.push_str(&output?);
                     }
                     ValidatedRepresentationRef::Html(value) => {
-                        slot.push_str(&self.html_nodes(&super::outputs::html_tables(
-                            value.nodes(),
-                            table_caption,
-                        ))?)
+                        slot.push_str(&self.html_nodes(&tables.html(value.nodes()))?)
                     }
                     ValidatedRepresentationRef::Asset(asset) => {
                         let options = options.ok_or(SiteError::Evidence)?;
@@ -3506,7 +3504,16 @@ impl Renderer<'_, '_> {
             }
             slots.push(slot);
         }
+        if tables.grouped() {
+            html.push_str("<figure class=\"table-panel\">");
+        }
         html.push_str(&super::outputs::group(slots, options, figure));
+        if let Some(caption) = tables.group_caption(number) {
+            write!(html, "<figcaption>{}</figcaption>", escape(&caption)).unwrap();
+        }
+        if tables.grouped() {
+            html.push_str("</figure>");
+        }
         html.push_str("</div>");
         Ok(html)
     }

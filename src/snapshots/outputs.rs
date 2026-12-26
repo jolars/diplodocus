@@ -351,8 +351,9 @@ impl Snapshot {
                 stored.extended_citations,
             )
             .map_err(|_| SnapshotError::Invalid("execution document citations"))?;
+            let checked = stored.restore(&prepared, &self.assets)?;
             require(
-                crate::documents::project_outputs(&mut projected.blocks, &stored.record)
+                crate::documents::project_outputs(&mut projected.blocks, &checked)
                     && matches_projection(
                         projected,
                         &page.document.document,
@@ -360,7 +361,6 @@ impl Snapshot {
                     ),
                 "execution document projection",
             )?;
-            let checked = stored.restore(&prepared, &self.assets)?;
             restored.insert(id.clone(), checked);
         }
         for (id, page) in &self.workspace.pages {
@@ -403,7 +403,11 @@ pub(super) fn matches_projection<'a>(
     if projected == *stored {
         return true;
     }
-    if options.any(|o| o.presentation.as_ref().is_some_and(|p| p.auto_subcaptions)) {
+    if options.any(|o| {
+        o.presentation
+            .as_ref()
+            .is_some_and(|p| p.auto_subcaptions || p.table_subcaptions.is_some())
+    }) {
         return false;
     }
     crate::documents::documenter::rewrite(&mut projected.blocks, &mut |block| match block {
@@ -454,7 +458,7 @@ fn cells(blocks: &[Block], visit: &mut impl FnMut(&CodeCell)) {
 fn no_outputs(blocks: &[Block]) -> bool {
     let mut empty = true;
     cells(blocks, &mut |cell| {
-        empty &= cell.outputs.is_empty() && cell.subfigures.is_empty()
+        empty &= cell.outputs.is_empty() && cell.subfigures.is_empty() && cell.subtables.is_empty()
     });
     empty
 }

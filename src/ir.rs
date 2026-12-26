@@ -510,6 +510,9 @@ pub struct CodeCell {
     /// Addressable panels in visible figure order after execution.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subfigures: Vec<String>,
+    /// Addressable panels in visible table order after execution.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtables: Vec<String>,
     /// Envelope around the executable source segments.
     pub code_span: Option<SourceSpan>,
     /// Full fenced-cell range.

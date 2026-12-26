@@ -390,6 +390,7 @@ fn supported(key: &str) -> bool {
                 | "lst-label"
                 | "lst-cap"
                 | "tbl-cap"
+                | "tbl-subcap"
         )
 }
 
@@ -397,7 +398,10 @@ fn engine_supports(engine: Option<ExecutionEngine>, key: &str) -> bool {
     !matches!(
         (engine, key),
         (Some(ExecutionEngine::Jupyter), "package" | "message")
-            | (Some(ExecutionEngine::Native), "error" | "tbl-cap")
+            | (
+                Some(ExecutionEngine::Native),
+                "error" | "tbl-cap" | "tbl-subcap"
+            )
     )
 }
 
@@ -432,6 +436,7 @@ enum ParsedOption {
     LayoutValign(crate::execution::OutputVerticalAlignment),
     Layout(OutputLayout),
     TableCaption(String),
+    TableSubcaptions(Vec<String>),
     FigAlt(String),
     FigCap(String),
     FigSubcap(Option<Vec<String>>),
@@ -538,6 +543,8 @@ fn parse_option(
         "layout-nrow" => ParsedOption::Layout(OutputLayout::Rows(scalar(value)?.parse().ok()?)),
         "layout" => ParsedOption::Layout(weighted(value)?),
         "tbl-cap" => ParsedOption::TableCaption(value.string()?),
+        "tbl-subcap" if value.boolean() == Some(true) => ParsedOption::TableSubcaptions(vec![]),
+        "tbl-subcap" => ParsedOption::TableSubcaptions(value.strings().filter(|v| !v.is_empty())?),
         "fig-alt" => ParsedOption::FigAlt(value.string()?),
         "fig-cap" => ParsedOption::FigCap(value.string()?),
         "fig-subcap" if value.boolean() == Some(true) => ParsedOption::FigSubcap(None),
@@ -567,6 +574,12 @@ fn apply(options: &mut EffectiveCellOptions, value: ParsedOption, origin: Option
             options.presentation.get_or_insert_default().layout_valign = Some(v)
         }
         ParsedOption::Layout(v) => options.presentation.get_or_insert_default().layout = Some(v),
+        ParsedOption::TableSubcaptions(v) => {
+            options
+                .presentation
+                .get_or_insert_default()
+                .table_subcaptions = Some(v)
+        }
         ParsedOption::TableCaption(v) => {
             options.presentation.get_or_insert_default().table_caption = Some(v)
         }

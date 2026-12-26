@@ -280,6 +280,16 @@ async fn output_layout_and_table_captions_survive_cache_and_offline_generation()
         r#"
 ```{python}
 #| echo: false
+#| label: tbl-auto
+#| tbl-subcap: true
+from IPython.display import clear_output
+display({"text/html":"<table><tr><td>Discarded</td></tr></table>"}, raw=True)
+clear_output()
+display({"text/html":"<table><tr><td>One</td></tr></table><table><tr><td>Two</td></tr></table>"}, raw=True)
+```
+
+```{python}
+#| echo: false
 #| tbl-cap: 'Values <by> group'
 #| layout: [[2, -1, 1]]
 display({"text/markdown": "| Group | Value |\n| --- | --- |\n| A | 2 |"}, raw=True)
@@ -301,7 +311,7 @@ for i in range(4):
     root.write("guide/index.qmd", source);
     root.write(
         "guide/other.qmd",
-        "# Other\n\nCompare @fig-trends-2 and [-@fig-trends-1]. [Details](index.qmd#fig-trends-2)\n",
+        "# Other\n\nCompare @fig-trends-2 and [-@fig-trends-1]. See [-@tbl-samples-2]. [Details](index.qmd#fig-trends-2)\n",
     );
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("outputs.sqlite");
@@ -353,7 +363,19 @@ for i in range(4):
     let md = file("guide/index.md");
     assert!(file("guide/other.html").contains("href=\"index.html#fig-trends-2\">Figure 1 (b)</a>"));
     assert!(file("guide/other.html").contains("href=\"index.html#fig-trends-1\">1 (a)</a>"));
+    assert!(file("guide/other.html").contains("href=\"index.html#tbl-samples-2\">3 (b)</a>"));
     for page in [html, md] {
+        assert!(page.contains("(a) Training"));
+        assert!(page.contains("(b) Validation"));
+        assert_eq!(
+            page.matches("Table 3: Errors on the two samples.").count(),
+            1
+        );
+        for id in ["tbl-samples-1", "tbl-samples-2", "tbl-auto-1", "tbl-auto-2"] {
+            assert_eq!(page.matches(&format!("id=\"{id}\"")).count(), 1, "{id}");
+        }
+        assert!(page.contains("<caption>(a)</caption>"));
+        assert!(page.contains("<caption>(b)</caption>"));
         assert!(page.contains("(a) Linear fit"));
         assert!(page.contains("(b) Curved fit"));
         assert_eq!(page.matches("id=\"fig-trends-1\"").count(), 1);
@@ -365,7 +387,7 @@ for i in range(4):
         2
     );
     assert_eq!(html.matches("--plot-width:100%").count(), 2);
-    assert_eq!(html.matches("--output-columns:repeat(2,").count(), 2);
+    assert_eq!(html.matches("--output-columns:repeat(2,").count(), 3);
     assert!(html.contains("class=\"output-spacer\""));
     assert_eq!(html.matches("grid-column-start:1").count(), 3);
     assert!(html.contains("align-items:end;justify-items:end"));
@@ -464,25 +486,28 @@ display(image, raw=True)
 }
 
 #[test]
-fn source_checks_only_defer_possible_subfigures() {
-    for (option, reference, valid) in [
-        ("true", "fig-demo-27", true),
-        ("true", "fig-demo-0", false),
-        ("true", "fig-demo-01", false),
-        ("true", "fig-other-1", false),
-        ("[A, B]", "fig-demo-3", false),
-        ("[A, B]", "fig-demo-2", true),
-        ("true\n#| output: false", "fig-demo-1", false),
-        ("true\n#| eval: false", "fig-demo-1", false),
-    ] {
-        let root = workspace(true);
-        root.write("guide/index.qmd", format!("# Page\n\nSee @{reference}.\n\n```{{python}}\n#| label: fig-demo\n#| fig-subcap: {option}\npass\n```\n"));
-        let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
-        assert_eq!(
-            resolve_workspace(&sources).is_ok(),
-            valid,
-            "{option} {reference}"
-        );
+fn source_checks_only_defer_possible_panels() {
+    for prefix in ["fig", "tbl"] {
+        for (option, reference, valid) in [
+            ("true", "demo-27", true),
+            ("true", "demo-0", false),
+            ("true", "demo-01", false),
+            ("true", "other-1", false),
+            ("[A, B]", "demo-3", false),
+            ("[A, B]", "demo-2", true),
+            ("true\n#| output: false", "demo-1", false),
+            ("true\n#| eval: false", "demo-1", false),
+        ] {
+            let reference = format!("{prefix}-{reference}");
+            let root = workspace(true);
+            root.write("guide/index.qmd", format!("# Page\n\nSee @{reference}.\n\n```{{python}}\n#| label: {prefix}-demo\n#| {prefix}-subcap: {option}\npass\n```\n"));
+            let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+            assert_eq!(
+                resolve_workspace(&sources).is_ok(),
+                valid,
+                "{option} {reference}"
+            );
+        }
     }
 }
 

@@ -989,10 +989,13 @@ impl Markdown<'_, '_> {
                 }
                 Block::Container {
                     kind: DocumentContainerKind::GeneratedOutput,
+                    identifier,
                     blocks,
                     span,
-                    ..
                 } => {
+                    if let Some(id) = identifier {
+                        anchor(&mut output, id);
+                    }
                     let options = self.page.prepared_cell(*span).map(|p| &p.options);
                     let mut figures = 0;
                     for block in blocks {
@@ -1369,20 +1372,19 @@ impl Markdown<'_, '_> {
                 write!(output, "**{}**\n\n{code}", escape(&listing.title)).unwrap();
             }
         }
-        if let Some(label) = label
-            && let Some(number) = self
-                .site
-                .local_cross_reference_label(self.resolved, Some(label))
-        {
+        let number = self
+            .site
+            .local_cross_reference_label(self.resolved, label.map(String::as_str));
+        if let (Some(label), Some(number)) = (label, number.as_deref()) {
             anchor(&mut output, label);
-            writeln!(output, "**{}**\n", escape(&number)).unwrap();
+            if cell.subtables.is_empty() {
+                writeln!(output, "**{}**\n", escape(number)).unwrap();
+            }
         }
         if let Some(code) = source {
             output.push_str(&code);
         }
-        let table_caption = options
-            .and_then(|o| o.presentation.as_deref())
-            .and_then(|s| s.table_caption.as_deref());
+        let mut tables = super::outputs::TableCaptions::new(options, cell, embed.is_some());
         let mut figures = 0;
         for record in view.outputs {
             let executed = self.page.executed.ok_or(SiteError::Evidence)?;
@@ -1391,14 +1393,11 @@ impl Markdown<'_, '_> {
             {
                 match representation {
                     ValidatedRepresentationRef::Text(text) => output.push_str(&fence(text, "text")),
-                    ValidatedRepresentationRef::Markdown(value) => output.push_str(
-                        &self.blocks(&super::outputs::tables(value.blocks(), table_caption))?,
-                    ),
+                    ValidatedRepresentationRef::Markdown(value) => {
+                        output.push_str(&self.blocks(&tables.markdown(value.blocks()))?)
+                    }
                     ValidatedRepresentationRef::Html(value) => {
-                        output.push_str(&self.html_nodes(&super::outputs::html_tables(
-                            value.nodes(),
-                            table_caption,
-                        ))?);
+                        output.push_str(&self.html_nodes(&tables.html(value.nodes()))?);
                         output.push_str("\n\n");
                     }
                     ValidatedRepresentationRef::Asset(asset) => {
@@ -1434,6 +1433,9 @@ impl Markdown<'_, '_> {
             } else {
                 output.push_str("Unsupported cell output\n\n");
             }
+        }
+        if let Some(caption) = tables.group_caption(number) {
+            writeln!(output, "{}\n", escape(&caption)).unwrap();
         }
         if figures > 0
             && let Some(caption) = options.and_then(|o| o.fig_cap.value.as_ref())

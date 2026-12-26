@@ -779,3 +779,31 @@ fn multiline_frames_normalize_runtime_context_and_preserve_source_lines() {
         ]
     );
 }
+
+#[test]
+fn subtable_count_mismatches_identify_the_owning_cell_even_when_hidden() {
+    let mut prepared = cell(0);
+    prepared.options.execution.include.value = false;
+    prepared
+        .options
+        .presentation
+        .get_or_insert_default()
+        .table_subcaptions = Some(vec!["First".into()]);
+    let mut reducer = new_reducer();
+    reducer
+        .accept_cell(
+            &prepared,
+            CellOutcome::Ok,
+            vec![display(None, "only text")],
+            &mut validate_text,
+        )
+        .unwrap();
+    let failure = reducer.finish().err().unwrap();
+    assert_eq!(failure.kind, ExecutionFailureKind::OutputValidation);
+    assert_eq!(
+        failure.diagnostics[0].code,
+        DiagnosticCode::InvalidCellOption
+    );
+    assert!(failure.diagnostics[0].message.contains("0 selected table"));
+    assert_eq!(failure.diagnostics[0].span, Some(prepared.cell.span));
+}

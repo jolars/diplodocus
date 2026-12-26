@@ -30,6 +30,7 @@ fn request(
             resolved_options: vec![],
             outputs: vec![],
             subfigures: vec![],
+            subtables: vec![],
         },
         options: EffectiveCellOptions {
             execution,

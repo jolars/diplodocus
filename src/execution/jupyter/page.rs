@@ -133,7 +133,10 @@ fn validate_request(
         ));
     }
     if request.cells.iter().enumerate().any(|(ordinal, cell)| {
-        cell.ordinal != ordinal || !cell.cell.outputs.is_empty() || !cell.cell.subfigures.is_empty()
+        cell.ordinal != ordinal
+            || !cell.cell.outputs.is_empty()
+            || !cell.cell.subfigures.is_empty()
+            || !cell.cell.subtables.is_empty()
     }) || request
         .cells
         .windows(2)

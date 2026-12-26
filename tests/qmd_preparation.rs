@@ -875,6 +875,10 @@ fn output_options_validate_each_tier_and_preserve_cell_source() {
         "layout: [0, 1]",
         "layout-nrow: 2\n#| layout-ncol: 3",
         "tbl-cap: [one]",
+        "tbl-subcap: false",
+        "tbl-subcap: []",
+        "tbl-subcap: [one, 2]",
+        "tbl-subcap: one",
     ] {
         let source = format!("```{{python}}\n#| eval: false\n#| {option}\npass\n```\n");
         assert!(prepare(&source, false).preparation.is_none(), "{option}");

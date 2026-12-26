@@ -987,6 +987,7 @@ impl AdapterContext<'_> {
                 resolved_options,
                 outputs: Vec::new(),
                 subfigures: Vec::new(),
+                subtables: Vec::new(),
                 code_span: cell.code_range().map(span),
                 span: span(cell.text_range()),
             });
@@ -1858,22 +1859,33 @@ pub(crate) fn inline_text(inlines: &[Inline]) -> String {
 /// initialization also occupy kernel ordinals, but have no block to populate.
 pub(crate) fn project_outputs(
     blocks: &mut [Block],
-    record: &crate::execution::PageExecutionRecord,
+    page: &crate::execution::ValidatedPage,
 ) -> bool {
     let mut valid = true;
     documenter::rewrite(blocks, &mut |block| {
         if let Block::CodeCell(cell) = block {
-            let Some(record) = record.cell_at(cell.span) else {
+            let Some(record) = page.record().cell_at(cell.span) else {
                 valid = false;
                 return;
             };
-            cell.subfigures = record
-                .outputs
-                .iter()
-                .filter(|output| crate::execution::selected_figure(output))
-                .enumerate()
-                .filter_map(|(index, _)| cross_references::panel_id(&record.options, index))
-                .collect();
+            if let Some(parent) = cross_references::panel_parent(&record.options) {
+                let (ids, count) =
+                    if cross_references::Kind::of(parent) == Some(cross_references::Kind::Table) {
+                        (&mut cell.subtables, page.table_count(record))
+                    } else {
+                        (
+                            &mut cell.subfigures,
+                            record
+                                .outputs
+                                .iter()
+                                .filter(|output| crate::execution::selected_figure(output))
+                                .count(),
+                        )
+                    };
+                *ids = (0..count)
+                    .filter_map(|index| cross_references::panel_id(&record.options, index))
+                    .collect();
+            }
             cell.outputs = record
                 .outputs
                 .iter()

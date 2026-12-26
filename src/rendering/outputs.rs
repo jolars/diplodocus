@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::fmt::Write;
 
 use super::html::escape;
+use crate::documents::cross_references::{self, Kind};
 use crate::execution::{
     EffectiveCellOptions, OutputLayout, OutputVerticalAlignment, output_safety::HtmlNode,
 };
@@ -41,14 +42,20 @@ pub(super) fn subcaption(options: &EffectiveCellOptions, index: usize) -> Option
         .presentation
         .as_ref()
         .is_some_and(|p| p.auto_subcaptions);
-    if !automatic && crate::documents::cross_references::panel_parent(options).is_none() {
+    if !automatic
+        && cross_references::panel_parent(options).and_then(Kind::of) != Some(Kind::Figure)
+    {
         return caption.cloned();
     }
-    let letter = crate::documents::cross_references::panel_letter(index);
-    Some(match caption.filter(|s| !s.is_empty()) {
+    Some(lettered_caption(index, caption))
+}
+
+fn lettered_caption(index: usize, caption: Option<&String>) -> String {
+    let letter = cross_references::panel_letter(index);
+    match caption.filter(|s| !s.is_empty()) {
         Some(text) => format!("({letter}) {text}"),
         None => format!("({letter})"),
-    })
+    }
 }
 
 pub(super) fn figure(
@@ -183,47 +190,121 @@ pub(super) fn group(
 
 // Work on a presentation copy only. Cache and snapshot validation must still
 // see the exact output from the kernel.
-pub(super) fn tables<'a>(blocks: &'a [Block], caption: Option<&str>) -> Cow<'a, [Block]> {
-    let Some(text) = caption else {
-        return Cow::Borrowed(blocks);
-    };
-    let mut blocks = blocks.to_vec();
-    crate::documents::documenter::rewrite(&mut blocks, &mut |block| {
-        if let Block::Table { caption, span, .. } = block {
-            *caption = vec![Inline::Text {
-                value: text.into(),
-                span: *span,
-            }];
-        }
-    });
-    Cow::Owned(blocks)
+pub(super) struct TableCaptions<'a> {
+    caption: Option<&'a str>,
+    parts: Option<&'a [String]>,
+    ids: &'a [String],
+    index: usize,
 }
 
-pub(super) fn html_tables<'a>(nodes: &'a [HtmlNode], caption: Option<&str>) -> Cow<'a, [HtmlNode]> {
-    fn insert(nodes: &mut [HtmlNode], text: &str) {
+impl<'a> TableCaptions<'a> {
+    pub(super) fn new(
+        options: Option<&'a EffectiveCellOptions>,
+        cell: &'a crate::ir::CodeCell,
+        embedded: bool,
+    ) -> Self {
+        let settings = options.and_then(|o| o.presentation.as_deref());
+        Self {
+            caption: settings.and_then(|s| s.table_caption.as_deref()),
+            parts: settings.and_then(|s| s.table_subcaptions.as_deref()),
+            ids: if embedded { &[] } else { &cell.subtables },
+            index: 0,
+        }
+    }
+
+    pub(super) fn grouped(&self) -> bool {
+        self.parts.is_some() && self.index > 0
+    }
+
+    pub(super) fn group_caption(&self, number: Option<String>) -> Option<String> {
+        if !self.grouped() {
+            return None;
+        }
+        match (number.filter(|_| !self.ids.is_empty()), self.caption) {
+            (Some(label), Some(text)) if !text.is_empty() => Some(format!("{label}: {text}")),
+            (Some(label), _) => Some(label),
+            (_, text) => text.map(str::to_owned),
+        }
+    }
+
+    fn next(&mut self) -> (Option<&str>, String) {
+        let index = self.index;
+        self.index += 1;
+        let Some(parts) = self.parts else {
+            return (None, self.caption.unwrap_or_default().into());
+        };
+        let caption = lettered_caption(index, parts.get(index));
+        (self.ids.get(index).map(String::as_str), caption)
+    }
+
+    pub(super) fn markdown<'b>(&mut self, blocks: &'b [Block]) -> Cow<'b, [Block]> {
+        if self.caption.is_none() && self.parts.is_none() {
+            return Cow::Borrowed(blocks);
+        }
+        let mut blocks = blocks.to_vec();
+        crate::documents::documenter::rewrite_until(&mut blocks, &mut |block| {
+            let Block::Table { caption, span, .. } = block else {
+                return false;
+            };
+            let span = *span;
+            let (id, value) = self.next();
+            *caption = vec![Inline::Text { value, span }];
+            if let Some(id) = id {
+                let wrapper = Block::Container {
+                    kind: crate::ir::DocumentContainerKind::GeneratedOutput,
+                    identifier: Some(id.to_owned()),
+                    blocks: vec![],
+                    span,
+                };
+                let table = std::mem::replace(block, wrapper);
+                if let Block::Container { blocks, .. } = block {
+                    blocks.push(table);
+                }
+            }
+            true
+        });
+        Cow::Owned(blocks)
+    }
+
+    pub(super) fn html<'b>(&mut self, nodes: &'b [HtmlNode]) -> Cow<'b, [HtmlNode]> {
+        if self.caption.is_none() && self.parts.is_none() {
+            return Cow::Borrowed(nodes);
+        }
+        let mut nodes = nodes.to_vec();
+        self.insert(&mut nodes);
+        Cow::Owned(nodes)
+    }
+
+    fn insert(&mut self, nodes: &mut [HtmlNode]) {
         for node in nodes {
-            let HtmlNode::Element { name, children, .. } = node else {
+            let HtmlNode::Element {
+                name,
+                attributes,
+                children,
+            } = node
+            else {
                 continue;
             };
             if name == "table" {
+                let (id, text) = self.next();
+                if let Some(id) = id {
+                    attributes.insert(
+                        "id".into(),
+                        crate::execution::output_safety::HtmlAttribute::Text(id.into()),
+                    );
+                }
                 children.retain(|n| !matches!(n, HtmlNode::Element {name,..} if name == "caption"));
                 children.insert(
                     0,
                     HtmlNode::Element {
                         name: "caption".into(),
                         attributes: Default::default(),
-                        children: vec![HtmlNode::Text(text.into())],
+                        children: vec![HtmlNode::Text(text)],
                     },
                 );
             } else {
-                insert(children, text);
+                self.insert(children);
             }
         }
     }
-    let Some(text) = caption else {
-        return Cow::Borrowed(nodes);
-    };
-    let mut nodes = nodes.to_vec();
-    insert(&mut nodes, text);
-    Cow::Owned(nodes)
 }

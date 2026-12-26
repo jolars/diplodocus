@@ -232,7 +232,7 @@ Install the kernel you need and set the collection’s
 [`execution`](../reference/configuration.md#collection-execution) to
 `mode: execute`, `engine: jupyter`, and a `kernel` such as `python3`.
 Cells on a page share one kernel session. Jupyter also supports `error`,
-`output: asis`, and `tbl-cap`. Both Jupyter and native R plots support
+`output: asis`, `tbl-cap`, and `tbl-subcap`. Both Jupyter and native R plots support
 `fig-alt`, `fig-cap`, and `fig-subcap`.
 
 #### Freeze guide results
@@ -396,6 +396,28 @@ from IPython.display import Markdown
 Markdown("| Group | Count |\n| --- | ---: |\n| A | 12 |\n| B | 18 |")
 ```
 ````
+
+When a Jupyter cell produces several tables, use `tbl-cap` for the whole
+group and `tbl-subcap` for the individual tables. Supply one caption per
+table in display order, or set `tbl-subcap: true` to show just the letters
+`(a)`, `(b)`, and so on.
+
+````markdown
+Compare @tbl-scores-1 and @tbl-scores-2 in @tbl-scores.
+
+```{python}
+#| label: tbl-scores
+#| tbl-cap: Scores by group
+#| tbl-subcap: [Training, Validation]
+#| layout-ncol: 2
+from IPython.display import Markdown, display
+for score in [92, 87]:
+    display(Markdown(f"| Model | Score |\n| --- | ---: |\n| Linear | {score} |"))
+```
+````
+
+Only tables in the final HTML or Markdown results count. Clearing a display
+removes its tables from the group.
 
 ### Runnable GFM blocks
 

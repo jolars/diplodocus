@@ -164,7 +164,66 @@ impl From<Vec<ExecutionDiagnostic>> for DiagnosticEvidence {
     }
 }
 
+// Count only the preferred representation of each surviving display. HTML tables
+// nested inside an outer table belong to its content, not to the result group.
+fn selected_tables(
+    cell: &CellExecutionResult,
+    slots: &BTreeMap<(usize, usize), SlotEvidence>,
+) -> usize {
+    fn html(nodes: &[HtmlNode]) -> usize {
+        nodes
+            .iter()
+            .map(|node| match node {
+                HtmlNode::Element { name, .. } if name == "table" => 1,
+                HtmlNode::Element { children, .. } => html(children),
+                _ => 0,
+            })
+            .sum()
+    }
+    cell.outputs
+        .iter()
+        .filter_map(|output| {
+            slots
+                .get(&(output.owning_cell, output.slot))?
+                .representations
+                .first()
+        })
+        .map(|value| match value {
+            OwnedRepresentation::Html { value } => html(value.nodes()),
+            OwnedRepresentation::Markdown { value, .. } => {
+                let mut count = 0;
+                crate::documents::cross_references::walk(value.blocks(), &mut |block| {
+                    count += usize::from(matches!(block, crate::ir::Block::Table { .. }));
+                });
+                count
+            }
+            _ => 0,
+        })
+        .sum()
+}
+
+pub(crate) fn subtable_mismatch(
+    cell: &CellExecutionResult,
+    slots: &BTreeMap<(usize, usize), SlotEvidence>,
+) -> Option<(usize, usize)> {
+    let captions = cell
+        .options
+        .presentation
+        .as_ref()?
+        .table_subcaptions
+        .as_ref()?;
+    if captions.is_empty() || matches!(cell.outcome, CellOutcome::Skipped { .. }) {
+        return None;
+    }
+    let count = selected_tables(cell, slots);
+    (captions.len() != count).then_some((captions.len(), count))
+}
+
 impl ValidatedPage {
+    pub(crate) fn table_count(&self, cell: &CellExecutionResult) -> usize {
+        selected_tables(cell, &self.slots)
+    }
+
     #[cfg(target_os = "linux")]
     pub(crate) fn accept_cache(&mut self, before: Vec<crate::diagnostics::Diagnostic>) {
         for cell in &mut self.record.cells {

@@ -253,6 +253,12 @@ impl ValidatedPage {
             }
         }
         require(output_count == slots.len())?;
+        require(
+            record
+                .cells
+                .iter()
+                .all(|cell| subtable_mismatch(cell, &slots).is_none()),
+        )?;
         resolve_slot_facts(&mut slots, &slot_facts, &slot_edges)?;
         Ok(Self {
             record,

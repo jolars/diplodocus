@@ -59,3 +59,17 @@ Compare @tbl-linear and @tbl-curved in @tbl-predictions.
 
 Predictions for the first two observations.
 :::
+
+## Errors by sample
+
+Compare @tbl-samples-1 and @tbl-samples-2.
+
+```{python}
+#| echo: false
+#| label: tbl-samples
+#| layout-ncol: 2
+#| tbl-cap: Errors on the two samples.
+#| tbl-subcap: [Training, Validation]
+display({"text/markdown": "| Model | Error |\n| --- | ---: |\n| Linear | 1.6 |"}, raw=True)
+display({"text/html": "<div><table><caption>Original</caption><thead><tr><th>Model</th><th>Error</th></tr></thead><tbody><tr><td>Linear</td><td>1.9</td></tr></tbody></table></div>"}, raw=True)
+```
