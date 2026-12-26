@@ -17,12 +17,13 @@ pub(super) fn document_defaults(
     metadata: Option<&MetadataValue>,
     engine: Option<ExecutionEngine>,
     diagnostics: &mut Vec<Diagnostic>,
-) -> (EffectiveCellOptions, bool) {
+) -> (EffectiveCellOptions, bool, bool) {
     let mut options = EffectiveCellOptions::default();
     let mut veto = false;
+    let mut freeze = false;
     let Some(MetadataValue::Mapping { entries, .. }) = metadata else {
         // The authority validator already diagnoses a non-mapping document.
-        return (options, veto);
+        return (options, veto, freeze);
     };
     duplicate_metadata(entries, diagnostics);
     for entry in entries {
@@ -125,6 +126,18 @@ pub(super) fn document_defaults(
                         if matches!(key, "mode" | "engine" | "kernel" | "<<") {
                             continue;
                         }
+                        if key == "freeze" {
+                            if let Some(value) = Value::Yaml(&option.value, source).boolean() {
+                                freeze = value;
+                            } else {
+                                diagnostics.push(error(
+                                    DiagnosticCode::InvalidQmdMetadata,
+                                    "Document `execute.freeze` must be true or false.",
+                                    option.span,
+                                ));
+                            }
+                            continue;
+                        }
                         if !inheritable(key) || !engine_supports(engine, key) {
                             diagnostics.push(error(
                                 DiagnosticCode::UnsupportedQmdMetadata,
@@ -159,7 +172,7 @@ pub(super) fn document_defaults(
             )),
         }
     }
-    (options, veto)
+    (options, veto, freeze)
 }
 
 fn duplicate_metadata(entries: &[MetadataEntry], diagnostics: &mut Vec<Diagnostic>) {

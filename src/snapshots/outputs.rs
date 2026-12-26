@@ -53,7 +53,79 @@ enum StoredRepresentation {
 }
 
 impl StoredPage {
-    fn capture(page: &ValidatedPage, citation_inputs: Vec<String>) -> Result<Self, SnapshotError> {
+    pub(crate) fn restore(
+        &self,
+        prepared: &PreparedExecution,
+        assets: &BTreeMap<String, crate::validation::ContentAsset>,
+    ) -> Result<ValidatedPage, SnapshotError> {
+        use super::validation::require;
+        let mut verified = VerifiedAssets::new();
+        for asset in &self.record.assets {
+            let bytes = assets
+                .get(&asset.reference.fingerprint.value)
+                .ok_or(SnapshotError::Invalid("missing execution asset"))?;
+            require(
+                bytes.media_type == asset.media_type,
+                "execution asset media",
+            )?;
+            verified
+                .verify_bytes(prepared.context(), asset, &bytes.bytes)
+                .map_err(|_| SnapshotError::Invalid("execution asset bytes"))?;
+        }
+        let mut slots = Vec::new();
+        for slot in &self.slots {
+            let mut representations = Vec::new();
+            for value in &slot.representations {
+                representations.push(match value {
+                    StoredRepresentation::Text { text } => OwnedRepresentation::Text(text.clone()),
+                    StoredRepresentation::Markdown { content, origin } => {
+                        OwnedRepresentation::Markdown {
+                            value: Box::new(
+                                restore_markdown(
+                                    content.clone(),
+                                    origin,
+                                    prepared.context(),
+                                    &verified,
+                                )
+                                .map_err(|_| SnapshotError::Invalid("generated Markdown policy"))?,
+                            ),
+                            origin: origin.clone(),
+                        }
+                    }
+                    StoredRepresentation::Html { content } => OwnedRepresentation::Html {
+                        value: restore_html_content(content.clone(), prepared.context(), &verified)
+                            .map_err(|_| SnapshotError::Invalid("generated HTML policy"))?,
+                    },
+                    StoredRepresentation::Asset { asset } => {
+                        OwnedRepresentation::Asset(asset.clone())
+                    }
+                });
+            }
+            slots.push(SlotEvidence {
+                owning_cell: slot.owning_cell,
+                slot: slot.slot,
+                origin: slot.origin.clone(),
+                representations,
+            });
+        }
+        let end = self
+            .diagnostic_offset
+            .checked_add(self.diagnostics.len())
+            .ok_or(SnapshotError::Invalid("diagnostic indices"))?;
+        require(end <= self.record.diagnostics.len(), "diagnostic indices")?;
+        let diagnostics = DiagnosticEvidence {
+            before: self.record.diagnostics[..self.diagnostic_offset].to_vec(),
+            execution: self.diagnostics.clone(),
+            after: self.record.diagnostics[end..].to_vec(),
+        };
+        ValidatedPage::restored(prepared, self.record.clone(), slots, diagnostics, verified)
+            .map_err(|_| SnapshotError::Invalid("execution record association"))
+    }
+
+    pub(crate) fn capture(
+        page: &ValidatedPage,
+        citation_inputs: Vec<String>,
+    ) -> Result<Self, SnapshotError> {
         let mut slots = Vec::new();
         for cell in &page.record().cells {
             for output in &cell.outputs {
@@ -277,82 +349,7 @@ impl Snapshot {
                     && projected == page.document.document,
                 "execution document projection",
             )?;
-            let mut verified = VerifiedAssets::new();
-            for asset in &stored.record.assets {
-                let bytes = self
-                    .assets
-                    .get(&asset.reference.fingerprint.value)
-                    .ok_or(SnapshotError::Invalid("missing execution asset"))?;
-                require(
-                    bytes.media_type == asset.media_type,
-                    "execution asset media",
-                )?;
-                verified
-                    .verify_bytes(prepared.context(), asset, &bytes.bytes)
-                    .map_err(|_| SnapshotError::Invalid("execution asset bytes"))?;
-            }
-            let mut slots = Vec::new();
-            for slot in &stored.slots {
-                let mut representations = Vec::new();
-                for value in &slot.representations {
-                    representations.push(match value {
-                        StoredRepresentation::Text { text } => {
-                            OwnedRepresentation::Text(text.clone())
-                        }
-                        StoredRepresentation::Markdown { content, origin } => {
-                            OwnedRepresentation::Markdown {
-                                value: Box::new(
-                                    restore_markdown(
-                                        content.clone(),
-                                        origin,
-                                        prepared.context(),
-                                        &verified,
-                                    )
-                                    .map_err(|_| {
-                                        SnapshotError::Invalid("generated Markdown policy")
-                                    })?,
-                                ),
-                                origin: origin.clone(),
-                            }
-                        }
-                        StoredRepresentation::Html { content } => OwnedRepresentation::Html {
-                            value: restore_html_content(
-                                content.clone(),
-                                prepared.context(),
-                                &verified,
-                            )
-                            .map_err(|_| SnapshotError::Invalid("generated HTML policy"))?,
-                        },
-                        StoredRepresentation::Asset { asset } => {
-                            OwnedRepresentation::Asset(asset.clone())
-                        }
-                    });
-                }
-                slots.push(SlotEvidence {
-                    owning_cell: slot.owning_cell,
-                    slot: slot.slot,
-                    origin: slot.origin.clone(),
-                    representations,
-                });
-            }
-            let end = stored
-                .diagnostic_offset
-                .checked_add(stored.diagnostics.len())
-                .ok_or(SnapshotError::Invalid("diagnostic indices"))?;
-            require(end <= stored.record.diagnostics.len(), "diagnostic indices")?;
-            let diagnostics = DiagnosticEvidence {
-                before: stored.record.diagnostics[..stored.diagnostic_offset].to_vec(),
-                execution: stored.diagnostics.clone(),
-                after: stored.record.diagnostics[end..].to_vec(),
-            };
-            let checked = ValidatedPage::restored(
-                &prepared,
-                stored.record.clone(),
-                slots,
-                diagnostics,
-                verified,
-            )
-            .map_err(|_| SnapshotError::Invalid("execution record association"))?;
+            let checked = stored.restore(&prepared, &self.assets)?;
             restored.insert(id.clone(), checked);
         }
         for (id, page) in &self.workspace.pages {

@@ -41,6 +41,9 @@ pub struct PreparedDocument {
 pub struct QmdPreparation {
     /// Effective inheritable options with winning declaration origins.
     pub defaults: ExecutionDefaults,
+    /// Use explicitly saved results for eligible cells during routine builds.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub freeze: bool,
     /// Top-level `execute: false`, which no cell can override.
     pub page_veto: bool,
     /// Fences, inline expressions, and parameter setup in execution order.
@@ -120,7 +123,7 @@ pub(crate) fn prepare_document_with_resources(
     parsed
         .diagnostics
         .retain(|d| d.code != DiagnosticCode::AmbiguousCellOption);
-    let (defaults, page_veto) = options::document_defaults(
+    let (defaults, page_veto, freeze) = options::document_defaults(
         source,
         parsed.document.frontmatter.as_ref(),
         collection.execution.engine,
@@ -149,6 +152,7 @@ pub(crate) fn prepare_document_with_resources(
         .any(|d| d.severity == Severity::Error))
     .then_some(QmdPreparation {
         defaults: defaults.execution,
+        freeze,
         page_veto,
         cells,
         authored_anchors,

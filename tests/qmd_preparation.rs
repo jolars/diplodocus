@@ -881,3 +881,21 @@ fn output_options_validate_each_tier_and_preserve_cell_source() {
             .is_none()
     );
 }
+
+#[test]
+fn freeze_is_a_page_policy_and_never_grants_execution() {
+    for (value, expected) in [("true", true), ("false", false)] {
+        let source = format!("---\nexecute:\n  freeze: {value}\n---\n\n```{{python}}\npass\n```\n");
+        for execute in [false, true] {
+            let page = prepare(&source, execute).preparation.unwrap();
+            assert_eq!(page.freeze, expected);
+            assert_eq!(page.execution_eligible, execute);
+        }
+    }
+    for source in [
+        "---\nexecute:\n  freeze: auto\n---\n",
+        "```{python}\n#| freeze: true\npass\n```\n",
+    ] {
+        assert!(prepare(source, true).preparation.is_none());
+    }
+}
