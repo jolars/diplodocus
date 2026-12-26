@@ -262,21 +262,18 @@ pub(crate) fn key_digest(value: &CanonicalValue) -> Result<String, CanonicalErro
     super::domain_digest(domain, value)
 }
 fn validate_options(value: &V, cell: bool) -> Result<(), CanonicalError> {
-    let fields = if cell {
-        value.fields(&[
-            "eval",
-            "echo",
-            "output",
-            "include",
-            "error",
-            "label",
-            "fig-alt",
-            "fig-cap",
-            "fig-subcap",
-        ])?
-    } else {
-        value.fields(&["eval", "echo", "output", "include", "error"])?
-    };
+    let mut names = vec!["eval", "echo", "output", "include", "error"];
+    if cell {
+        names.extend(["label", "fig-alt", "fig-cap", "fig-subcap"]);
+    }
+    // Keep existing keys valid when the page declares no warning policy.
+    if let V::Object(fields) = value
+        && let Some(warning) = fields.get("warning")
+    {
+        boolean(warning)?;
+        names.push("warning");
+    }
+    let fields = value.fields(&names)?;
     for name in ["eval", "echo", "include", "error"] {
         boolean(&fields[name])?;
     }

@@ -228,8 +228,8 @@ boundary rejection before the second cell, and kernel cleanup before retention.
 
 ## Options and outcomes
 
-`ExecutionDefaults` contains the five inheritable options. Their defaults are
-`eval = true`, `echo = true`, output shown, `include = true`, and
+`ExecutionDefaults` contains the inheritable options. Their defaults are
+`eval = true`, `echo = true`, output shown, `include = true`, `warning = true`, `message = true`, and
 `error = false`. `EffectiveCellOptions` adds an optional label, figure alt text,
 figure caption, and ordered subcaptions. `OutputVisibility` distinguishes shown
 output, hidden output, and as-is stdout. Each `EffectiveOption` retains its

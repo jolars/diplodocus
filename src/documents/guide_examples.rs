@@ -10,6 +10,8 @@ pub(crate) struct Example {
     pub language: String,
     pub package: String,
     pub code: String,
+    pub warning: bool,
+    pub message: bool,
     pub plot_size: [u32; 2],
     pub subcaptions: usize,
 }
@@ -96,6 +98,8 @@ pub(crate) fn plan(
                     ));
                 }
                 Ok(Example {
+                    warning: cell.options.execution.warning.value,
+                    message: cell.options.execution.message.value,
                     plot_size,
                     subcaptions: cell.options.fig_subcap.value.len(),
                     span,
@@ -146,6 +150,8 @@ pub(crate) fn plan(
             language,
             package,
             code: code.code_source(),
+            warning: true,
+            message: true,
             plot_size: DEFAULT_PLOT,
             subcaptions: 0,
         });

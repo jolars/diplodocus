@@ -49,6 +49,9 @@ print("hidden setup output")
 ```{python label=early}
 #| label: result
 #| echo: false
+#| warning: false
+import warnings
+warnings.warn("hidden Python warning")
 print("Python result:", value)
 ```
 
@@ -86,6 +89,17 @@ plot(1:2)
 ```
 
 ```{r}
+#| echo: false
+#| warning: false
+warning("hidden R warning")
+message("visible R message")
+```
+
+```{r}
+#| echo: false
+#| message: false
+warning("visible R warning")
+message("hidden R message")
 cat("R continued:", value + 1L, "\n")
 ```
 "#;
@@ -167,6 +181,13 @@ fn assert_shared_guide(extension: &str, guide: &str, format: &str, failure: &str
         let md = root.read("site/guide.md");
         assert!(md.contains("![Three observations]"));
         assert!(md.contains("Native plot") && md.contains("Series A"));
+        for page in [&html, &md] {
+            assert!(!page.contains("hidden Python warning"));
+            assert!(!page.contains("hidden R warning"));
+            assert!(!page.contains("hidden R message"));
+            assert!(page.contains("visible R message"));
+            assert!(page.contains("visible R warning"));
+        }
         assert!(!html.contains("hidden setup output"));
         assert!(!html.contains("hidden figure output"));
         assert_eq!(html.matches("<img ").count(), 1);

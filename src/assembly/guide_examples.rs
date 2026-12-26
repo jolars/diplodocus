@@ -309,7 +309,12 @@ impl WorkspaceSources {
                 .iter()
                 .map(|(_, block)| block.code.as_str())
                 .collect::<Vec<_>>();
-            let mut request = serde_json::json!({"root": package_root, "blocks": blocks});
+            let mut request = serde_json::json!({
+                "root": package_root,
+                "blocks": blocks,
+                "warnings": group.iter().map(|(_, block)| block.warning).collect::<Vec<_>>(),
+                "messages": group.iter().map(|(_, block)| block.message).collect::<Vec<_>>(),
+            });
             let helper = staging.path().join(if example.language == "python" {
                 "guide.py"
             } else {

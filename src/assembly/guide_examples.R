@@ -13,6 +13,8 @@ local({
     outputs <- list()
     for (event in events) {
       if (inherits(event, "source")) next
+      if (inherits(event, "warning") && !request$warnings[[i]]) next
+      if (inherits(event, "message") && !request$messages[[i]]) next
       if (inherits(event, "recordedplot")) {
         file <- sprintf("figure-%d-%d.png", index, length(outputs))
         grDevices::png(file.path(staging, file),

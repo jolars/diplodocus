@@ -158,6 +158,22 @@ The `#|` lines take precedence. Use `eval: false` to skip a cell or
 `include: false` to hide both. Use `label` to give the cell a link target.
 Set `execute: false` in the page frontmatter to skip execution for the page.
 
+Use `warning: false` to hide warnings. Native R also supports `message: false`
+to hide messages independently. Native Python hides Python warnings and
+keeps other text written to standard error. Jupyter sends warnings and
+other standard error text through the same stream, so `warning: false`
+hides both. These settings leave exceptions and build diagnostics visible.
+
+Set defaults under `execute` in the page frontmatter or in `_metadata.yml`.
+For example, to hide warnings throughout a guide, use
+
+```yaml
+execute:
+  warning: false
+```
+
+Add `#| warning: true` to any cell whose warnings you want to show.
+
 `diplodocus check` validates pages and links without running code cells.
 During extraction, enabled cells run with the permissions of the user or CI
 job building the site. Review the source before building a workspace that

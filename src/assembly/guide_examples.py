@@ -8,6 +8,7 @@ import pathlib
 import platform
 import sys
 import time
+import warnings
 
 from python_environment import verify_module
 
@@ -64,7 +65,14 @@ for index, code in enumerate(request["blocks"]):
     output = staging / f"text-{index}"
     with output.open("w", encoding="utf-8") as stream:
         with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
-            exec(compile(code, f"<guide block {index + 1}>", "exec"), namespace)
+            compiled_name = f"<guide block {index + 1}>"
+            if request["warnings"][index]:
+                exec(compile(code, compiled_name, "exec"), namespace)
+            else:
+                # Preserve warning filters that promote warnings to exceptions.
+                with warnings.catch_warnings():
+                    warnings.showwarning = lambda *args, **kwargs: None
+                    exec(compile(code, compiled_name, "exec"), namespace)
     results.append([{"type": "text-file", "file": output.name}])
     (staging / f"done-{index}").touch()
 

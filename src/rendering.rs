@@ -89,7 +89,7 @@ pub struct CellPresentation<'a> {
     /// Visible code segments; concatenate their text in order and escape it.
     pub source: Option<&'a [SourceSegment]>,
     /// Visible final outputs in slot order, including allowed errors.
-    pub outputs: &'a [ExecutionOutput],
+    pub outputs: Vec<&'a ExecutionOutput>,
 }
 
 /// Present a prepared cell when no execution result exists.
@@ -137,7 +137,7 @@ fn presentation<'a>(
     if mode == ExecutionMode::Never {
         return CellPresentation {
             source: Some(source),
-            outputs: &[],
+            outputs: Vec::new(),
         };
     }
     let execution = &options.execution;
@@ -145,8 +145,19 @@ fn presentation<'a>(
         source: execution.shows_source().then_some(source),
         outputs: if execution.shows_output() {
             outputs
+                .iter()
+                .filter(|output| {
+                    execution.warning.value
+                        || !matches!(
+                            output.output.kind,
+                            crate::ir::CellOutputKind::Stream {
+                                stream: crate::ir::StreamName::Stderr
+                            }
+                        )
+                })
+                .collect()
         } else {
-            &[]
+            Vec::new()
         },
     }
 }

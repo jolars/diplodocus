@@ -59,11 +59,11 @@ pub(super) fn visibility<T>(kind: &EmbedKind, outputs: &[T]) -> (bool, bool) {
 }
 
 pub(super) fn restrict(view: &mut super::CellPresentation<'_>, kind: &EmbedKind) {
-    let (source, output) = visibility(kind, view.outputs);
+    let (source, output) = visibility(kind, &view.outputs);
     if !source {
         view.source = None;
     }
     if !output {
-        view.outputs = &[];
+        view.outputs.clear();
     }
 }

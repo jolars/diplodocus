@@ -285,7 +285,14 @@ pub(super) fn cell_options(
                 {
                     continue;
                 }
-                if !supported(key) || !engine_supports(engine, key) {
+                if !supported(key)
+                    || !engine_supports(engine, key)
+                    || (key == "message"
+                        && cell
+                            .language
+                            .as_deref()
+                            .is_none_or(|language| !language.eq_ignore_ascii_case("r")))
+                {
                     diagnostics.push(error(
                         DiagnosticCode::UnsupportedCellOption,
                         format!("Unsupported cell option `{key}`."),
@@ -334,7 +341,10 @@ pub(super) fn cell_options(
 }
 
 fn inheritable(key: &str) -> bool {
-    matches!(key, "eval" | "echo" | "output" | "include" | "error")
+    matches!(
+        key,
+        "eval" | "echo" | "output" | "include" | "error" | "warning" | "message"
+    )
 }
 
 fn supported(key: &str) -> bool {
@@ -371,7 +381,7 @@ fn supported(key: &str) -> bool {
 fn engine_supports(engine: Option<ExecutionEngine>, key: &str) -> bool {
     !matches!(
         (engine, key),
-        (Some(ExecutionEngine::Jupyter), "package")
+        (Some(ExecutionEngine::Jupyter), "package" | "message")
             | (Some(ExecutionEngine::Native), "error" | "tbl-cap")
     )
 }
@@ -395,6 +405,8 @@ enum ParsedOption {
     Output(OutputVisibility),
     Include(bool),
     Error(bool),
+    Warning(bool),
+    Message(bool),
     Label(String),
     FigWidth(u32),
     FigHeight(u32),
@@ -449,6 +461,8 @@ fn parse_option(
         "eval" => ParsedOption::Eval(value.boolean()?),
         "echo" => ParsedOption::Echo(value.boolean()?),
         "include" => ParsedOption::Include(value.boolean()?),
+        "warning" => ParsedOption::Warning(value.boolean()?),
+        "message" => ParsedOption::Message(value.boolean()?),
         "error" => ParsedOption::Error(value.boolean()?),
         "output" => ParsedOption::Output(match value.boolean() {
             Some(true) => OutputVisibility::Show,
@@ -533,6 +547,12 @@ fn apply(options: &mut EffectiveCellOptions, value: ParsedOption, origin: Option
         ParsedOption::Output(value) => options.execution.output = EffectiveOption { value, origin },
         ParsedOption::Include(value) => {
             options.execution.include = EffectiveOption { value, origin }
+        }
+        ParsedOption::Warning(value) => {
+            options.execution.warning = EffectiveOption { value, origin }
+        }
+        ParsedOption::Message(value) => {
+            options.execution.message = EffectiveOption { value, origin }
         }
         ParsedOption::Error(value) => options.execution.error = EffectiveOption { value, origin },
         ParsedOption::Label(value) => {

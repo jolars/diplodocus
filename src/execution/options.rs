@@ -64,7 +64,15 @@ pub enum OutputVisibility {
     AsIs,
 }
 
-/// The five options inherited from document execution defaults.
+fn shown() -> EffectiveOption<bool> {
+    EffectiveOption::defaulted(true)
+}
+
+fn default_shown(option: &EffectiveOption<bool>) -> bool {
+    option.value && option.origin == OptionOrigin::Default
+}
+
+/// Options inherited from document execution defaults.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExecutionDefaults {
@@ -76,6 +84,12 @@ pub struct ExecutionDefaults {
     pub output: EffectiveOption<OutputVisibility>,
     /// Whether source and output are included in presentation.
     pub include: EffectiveOption<bool>,
+    /// Show native warnings or the Jupyter standard error stream.
+    #[serde(default = "shown", skip_serializing_if = "default_shown")]
+    pub warning: EffectiveOption<bool>,
+    /// Show native R messages.
+    #[serde(default = "shown", skip_serializing_if = "default_shown")]
+    pub message: EffectiveOption<bool>,
     /// Whether a language exception permits later cells to run.
     pub error: EffectiveOption<bool>,
 }
@@ -97,6 +111,8 @@ impl Default for ExecutionDefaults {
             echo: EffectiveOption::defaulted(true),
             output: EffectiveOption::defaulted(OutputVisibility::Show),
             include: EffectiveOption::defaulted(true),
+            warning: shown(),
+            message: shown(),
             error: EffectiveOption::defaulted(false),
         }
     }

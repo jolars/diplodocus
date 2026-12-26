@@ -189,7 +189,6 @@ fn invalid_values_are_errors_even_when_overridden_or_disabled() {
 #[test]
 fn unsupported_options_and_classes_keep_declaration_ranges() {
     for declaration in [
-        "warning: false",
         "message: false",
         "results: asis",
         "cache: true",
@@ -918,5 +917,26 @@ fn freeze_is_a_page_policy_and_never_grants_execution() {
         "```{python}\n#| freeze: true\npass\n```\n",
     ] {
         assert!(prepare(source, true).preparation.is_none());
+    }
+}
+
+#[test]
+fn condition_controls_validate_types_and_retain_precedence() {
+    let source = "---\nexecute: {warning: false, message: false}\n---\n\n```{r warning=true}\n#| message: true\n1\n```\n";
+    let prepared = prepare(source, false).preparation.unwrap();
+    assert!(!prepared.defaults.warning.value && !prepared.defaults.message.value);
+    let options = &prepared.cells[0].options.execution;
+    assert!(options.warning.value && options.message.value);
+    assert!(matches!(
+        options.message.origin,
+        OptionOrigin::Hashpipe { .. }
+    ));
+    assert!(prepare(source, true).preparation.is_none());
+    for name in ["warning", "message"] {
+        let invalid = format!("```{{r}}\n#| {name}: 'false'\n1\n```\n");
+        assert_eq!(
+            prepare(&invalid, false).parsed.diagnostics[0].code,
+            DiagnosticCode::InvalidCellOption
+        );
     }
 }

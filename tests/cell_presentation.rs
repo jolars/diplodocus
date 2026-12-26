@@ -193,7 +193,7 @@ fn asis_presents_converted_markdown_and_preserves_other_output_semantics() {
     stderr.slot = 1;
     let cell = completed(&prepared, vec![stdout, stderr]);
     let view = present_cell(&page, &cell).unwrap();
-    assert_eq!(view.outputs, cell.outputs);
+    assert!(view.outputs.iter().copied().eq(&cell.outputs));
     assert!(matches!(
         view.outputs[0].output.representations[0],
         OutputRepresentation::MarkdownBlocks { .. }

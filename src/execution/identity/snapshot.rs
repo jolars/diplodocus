@@ -408,7 +408,11 @@ impl InputSnapshot {
     }
 }
 fn defaults(options: &ExecutionDefaults) -> Value {
-    json!({"eval":options.eval.value,"echo":options.echo.value,"output":match options.output.value {OutputVisibility::Show=>json!(true),OutputVisibility::Hide=>json!(false),OutputVisibility::AsIs=>json!("asis")},"include":options.include.value,"error":options.error.value})
+    let mut value = json!({"eval":options.eval.value,"echo":options.echo.value,"output":match options.output.value {OutputVisibility::Show=>json!(true),OutputVisibility::Hide=>json!(false),OutputVisibility::AsIs=>json!("asis")},"include":options.include.value,"error":options.error.value});
+    if options.warning.origin != crate::execution::OptionOrigin::Default {
+        value["warning"] = json!(options.warning.value);
+    }
+    value
 }
 fn effective(options: &EffectiveCellOptions) -> Value {
     let mut value = defaults(&options.execution);

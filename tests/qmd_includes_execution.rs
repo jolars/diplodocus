@@ -528,3 +528,46 @@ Check the calculation. [Half is `{python} answer // 2`.]{.aside}
     assert!(html.contains("Half is 21."));
     assert!(root.read("site/index.md").contains("(Half is 21.)"));
 }
+
+#[test]
+fn jupyter_hides_stderr_without_losing_evidence_or_errors() {
+    let root = workspace("python3");
+    root.write(
+        "pages/index.qmd",
+        r#"---
+execute: {warning: false, echo: false}
+---
+
+# Guide
+
+```{python}
+import sys
+print("visible stdout")
+print("hidden stderr", file=sys.stderr)
+```
+
+```{python}
+#| warning: true
+print("visible stderr", file=sys.stderr)
+```
+
+```{python}
+#| error: true
+raise ValueError("visible exception")
+```
+"#,
+    );
+    for expected in [ExecutionOrigin::Executed, ExecutionOrigin::Cache] {
+        let snapshot = build(&root, &root.path().join("site"));
+        assert_eq!(origin(&snapshot), expected);
+        let id = snapshot.workspace().pages.keys().next().unwrap();
+        let record = snapshot.executed_page(id).unwrap().record();
+        assert_eq!(record.cells[0].outputs.len(), 2);
+        for page in [root.read("site/index.html"), root.read("site/index.md")] {
+            assert!(page.contains("visible stdout"));
+            assert!(page.contains("visible stderr"));
+            assert!(page.contains("visible exception"));
+            assert!(!page.contains("hidden stderr"));
+        }
+    }
+}

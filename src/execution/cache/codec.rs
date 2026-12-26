@@ -74,7 +74,11 @@ fn asset(value: &ExecutionAsset) -> Value {
     json!({"digest":digest(&value.reference.fingerprint),"media_type":value.media_type,"byte_size":value.byte_size})
 }
 fn default_origins(options: &ExecutionDefaults) -> Value {
-    json!({"eval":options.eval.origin,"echo":options.echo.origin,"output":options.output.origin,"include":options.include.origin,"error":options.error.origin})
+    let mut value = json!({"eval":options.eval.origin,"echo":options.echo.origin,"output":options.output.origin,"include":options.include.origin,"error":options.error.origin});
+    if options.warning.origin != crate::execution::OptionOrigin::Default {
+        value["warning"] = json!(options.warning.origin);
+    }
+    value
 }
 fn option_origins(options: &EffectiveCellOptions) -> Value {
     let mut value = default_origins(&options.execution);
