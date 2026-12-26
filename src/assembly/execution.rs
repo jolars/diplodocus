@@ -1,8 +1,7 @@
 use super::*;
-use crate::execution::identity::RepositoryFile;
-use crate::execution::{
-    ExecutionContext, ExecutionEngine, ExecutionPage, JupyterEngine, PageExecutionRequest,
-};
+use crate::execution::{ExecutionContext, ExecutionPage, PageExecutionRequest};
+#[cfg(target_os = "linux")]
+use crate::execution::{ExecutionEngine, JupyterEngine, identity::RepositoryFile};
 use crate::provenance::PANACHE_VERSION;
 
 impl WorkspaceSources {
@@ -44,7 +43,12 @@ impl WorkspaceSources {
             let mut order: Vec<_> = self
                 .prepared_pages
                 .iter()
-                .filter(|(_, page)| self.jupyter_page(page))
+                .filter(|(id, page)| {
+                    self.jupyter_page(page)
+                        && self
+                            .guide_run
+                            .selects(id, page.preparation().is_some_and(|p| p.freeze))
+                })
                 .collect();
             order.sort_by_key(|(_, page)| (page.collection, &page.relative));
             // Empty runs still verify inputs at completion. Only a run that
@@ -68,44 +72,6 @@ impl WorkspaceSources {
                 ));
                 let collection = &self.configuration.content[page.collection];
                 let repository_root = &repositories[&collection.repository];
-                let declared = collection
-                    .execution
-                    .declared_environment_inputs
-                    .iter()
-                    .map(|path| {
-                        RepositoryFile::new(&collection.repository, path).map_err(|_| {
-                            AssemblyError::inputs_changed(
-                                "execution input path validation",
-                                path.display().to_string(),
-                            )
-                        })
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                let mut engine = JupyterEngine::new(repositories.clone(), declared)
-                    .with_source_root(self.paths.content[page.collection].source_root.clone());
-                let cache_context = crate::incremental::content_context(
-                    &self.configuration,
-                    &self.paths,
-                    page.collection,
-                );
-                if !crate::incremental::bypassed()
-                    && collection.incremental.cache != crate::configuration::IncrementalCache::Off
-                    && (!crate::incremental::enabled() || cache_context.is_some())
-                {
-                    let mut root = self
-                        .paths
-                        .configuration_directory
-                        .join(".diplodocus/cache/execution");
-                    if let Some((_, build, inputs)) = cache_context {
-                        if collection.owner != "project"
-                            || collection.incremental != Default::default()
-                        {
-                            root = root.join(crate::incremental::key(&(build, &inputs)).value);
-                        }
-                        self.cache_observations.push(inputs);
-                    }
-                    engine = engine.with_cache_root(root);
-                }
                 let request = PageExecutionRequest {
                     page: ExecutionPage {
                         source: page.location.clone(),
@@ -146,20 +112,75 @@ impl WorkspaceSources {
                     deadlines: options.deadlines,
                     cancellation: Box::pin(&mut options.cancellation),
                 };
-                let result =
-                    engine
-                        .execute_page(context, &request)
-                        .await
-                        .map_err(|mut failure| {
-                            for diagnostic in failure
-                                .diagnostics
-                                .iter_mut()
-                                .chain(&mut failure.cleanup_diagnostics)
-                            {
-                                remap_diagnostic(diagnostic, page);
+                let result = if preparation.freeze && !self.guide_run.refreshing() {
+                    frozen::restore_jupyter(&self, page, request, context)
+                        .map_err(|error| self.frozen_error(page, error))?
+                } else {
+                    #[cfg(not(target_os = "linux"))]
+                    return Err(
+                        std::io::Error::other("Live Jupyter execution requires Linux").into(),
+                    );
+                    #[cfg(target_os = "linux")]
+                    {
+                        let declared = collection
+                            .execution
+                            .declared_environment_inputs
+                            .iter()
+                            .map(|path| {
+                                RepositoryFile::new(&collection.repository, path).map_err(|_| {
+                                    AssemblyError::inputs_changed(
+                                        "execution input path validation",
+                                        path.display().to_string(),
+                                    )
+                                })
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        let mut engine = JupyterEngine::new(repositories.clone(), declared)
+                            .with_source_root(
+                                self.paths.content[page.collection].source_root.clone(),
+                            );
+                        let cache_context = crate::incremental::content_context(
+                            &self.configuration,
+                            &self.paths,
+                            page.collection,
+                        );
+                        if !self.guide_run.refreshing()
+                            && !crate::incremental::bypassed()
+                            && collection.incremental.cache
+                                != crate::configuration::IncrementalCache::Off
+                            && (!crate::incremental::enabled() || cache_context.is_some())
+                        {
+                            let mut root = self
+                                .paths
+                                .configuration_directory
+                                .join(".diplodocus/cache/execution");
+                            if let Some((_, build, inputs)) = cache_context {
+                                if collection.owner != "project"
+                                    || collection.incremental != Default::default()
+                                {
+                                    root =
+                                        root.join(crate::incremental::key(&(build, &inputs)).value);
+                                }
+                                self.cache_observations.push(inputs);
                             }
-                            failure
-                        })?;
+                            engine = engine.with_cache_root(root);
+                        }
+
+                        engine
+                            .execute_page(context, &request)
+                            .await
+                            .map_err(|mut failure| {
+                                for diagnostic in failure
+                                    .diagnostics
+                                    .iter_mut()
+                                    .chain(&mut failure.cleanup_diagnostics)
+                                {
+                                    remap_diagnostic(diagnostic, page);
+                                }
+                                failure
+                            })?
+                    }
+                };
                 let record = result.validated().record();
                 let document = &mut self
                     .workspace

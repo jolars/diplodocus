@@ -399,7 +399,10 @@ pub(super) fn discover(
         let mut entries = fs::read_dir(directory)?.collect::<Result<Vec<_>, _>>()?;
         entries.sort_by_key(fs::DirEntry::file_name);
         for entry in entries {
-            if entry.file_name() == ".git" || crate::generated_storage::is_reserved(&entry.path()) {
+            if entry.file_name() == ".git"
+                || entry.file_name() == "_freeze"
+                || crate::generated_storage::is_reserved(&entry.path())
+            {
                 continue;
             }
             let path = entry.path();

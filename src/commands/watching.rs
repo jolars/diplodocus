@@ -856,6 +856,19 @@ impl Observer {
             return observed;
         };
         let parent = self.config.parent().expect("absolute config");
+        discover(
+            &parent.join("_freeze"),
+            &self.output,
+            &mut observed,
+            &mut Vec::new(),
+            &mut self.directories,
+            &|path, dir| {
+                dir || path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name == "manifest.json" || name.len() == 64)
+            },
+        );
         for bundle in &config.package_bundles {
             let Some(path) = &bundle.path else { continue };
             let path = parent.join(path);
@@ -2681,6 +2694,27 @@ packages:
             fs::write(&nested, "Nested content.\n").unwrap();
             assert_eq!(observer.capture(), created);
         }
+    }
+
+    #[test]
+    fn watches_frozen_publication_and_replacement() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("diplodocus.yaml");
+        fs::write(
+            &config,
+            "project: {name: Frozen}\nrepositories: [{id: repo, path: .}]\n",
+        )
+        .unwrap();
+        let mut observer = Observer::new(&config, &root.path().join("site")).unwrap();
+        let initial = observer.capture();
+        let dir = root.path().join("_freeze/repo/guide/page.qmd");
+        fs::create_dir_all(&dir).unwrap();
+        let manifest = dir.join("manifest.json");
+        fs::write(&manifest, "first").unwrap();
+        let first = observer.capture();
+        assert_ne!(initial, first);
+        fs::write(&manifest, "second").unwrap();
+        assert_ne!(first, observer.capture());
     }
 
     #[test]

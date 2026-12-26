@@ -181,277 +181,20 @@ impl WorkspaceSources {
         for (id, (page, examples)) in self.guide_plans()? {
             self.revalidate()?;
             let page = &page;
-            let source_staging = self
-                .bundles
-                .deferred_guides
-                .contains_key(&id)
-                .then(crate::releases::tempdir)
-                .transpose()?;
-            let source_runtime = if let Some(staging) = &source_staging {
-                let ContentOwner::Package { package } = &self.workspace.pages[&id].owner else {
-                    unreachable!("release guide has a package owner");
-                };
-                Some(
-                    crate::releases::GuideRuntime::prepare(package, staging.path())?.ok_or_else(
-                        || std::io::Error::other("missing release checkout for guide"),
-                    )?,
-                )
+            let frozen = page.preparation.as_ref().is_some_and(|p| p.freeze);
+            if !self.guide_run.selects(&id, frozen) {
+                continue;
+            }
+            let (results, assets) = if frozen && !self.guide_run.refreshing() {
+                let prepared = self.prepared_pages.get(&id).ok_or_else(|| {
+                    std::io::Error::other("Frozen guide requires its source workspace")
+                })?;
+                frozen::restore_native(self, prepared, &examples)
+                    .map_err(|error| self.frozen_error(prepared, error))?
             } else {
-                None
+                self.run_native_guide(&id, page, &examples, deadlines, cancellation)
+                    .await?
             };
-            if let Some(runtime) = &source_runtime {
-                runtime
-                    .prepare_working_directory(deadlines, cancellation)
-                    .await
-                    .map_err(|error| failure(page, examples[0].span, error.to_string()))?;
-            }
-            let working_directory = source_runtime
-                .as_ref()
-                .map(|runtime| runtime.guide_directory(&page.location))
-                .unwrap_or_else(|| page.path.parent().expect("page parent").to_owned());
-            let mut groups: Vec<Vec<(usize, &Example)>> = Vec::new();
-            for (ordinal, example) in examples.iter().enumerate() {
-                if let Some(group) = groups
-                    .iter_mut()
-                    .find(|group| group[0].1.package == example.package)
-                {
-                    group.push((ordinal, example));
-                } else {
-                    groups.push(vec![(ordinal, example)]);
-                }
-            }
-            let mut results = BTreeMap::new();
-            let mut assets = BTreeMap::new();
-            let mut sessions = Vec::new();
-            for group in groups {
-                let example = group[0].1;
-                let staging = crate::releases::tempdir()?;
-                let release =
-                    crate::releases::GuideRuntime::prepare(&example.package, staging.path())
-                        .map_err(|error| failure(page, example.span, error.to_string()))?;
-                let local = self.paths.packages.iter().find(|p| p.id == example.package);
-                let package_root = release
-                    .as_ref()
-                    .map(|runtime| &runtime.root)
-                    .or_else(|| local.map(|package| &package.path))
-                    .expect("validated package");
-                let metadata = &self.workspace.packages[&example.package].metadata;
-                let blocks = group
-                    .iter()
-                    .map(|(_, block)| block.code.as_str())
-                    .collect::<Vec<_>>();
-                let mut request = serde_json::json!({"root": package_root, "blocks": blocks});
-                let helper = staging.path().join(if example.language == "python" {
-                    "guide.py"
-                } else {
-                    "guide.R"
-                });
-                let mut command = if example.language == "python" {
-                    let interpreter = release
-                        .as_ref()
-                        .map(|_| Path::new("python"))
-                        .or(self.python_interpreter.as_deref())
-                        .ok_or_else(|| {
-                            failure(
-                                page,
-                                example.span,
-                                "No native Python interpreter was selected during extraction.",
-                            )
-                        })?;
-                    if let Some(runtime) = &release {
-                        request["targets"] = serde_json::json!(runtime.targets);
-                    } else {
-                        let package = local.expect("local Python package");
-                        let modules: std::collections::BTreeSet<_> = package
-                            .targets
-                            .iter()
-                            .filter(|target| {
-                                self.workspace.packages[&package.id].extraction_targets[&target.id]
-                                    .extractor
-                                    == "python"
-                            })
-                            .filter_map(|target| {
-                                let entry = if target.path.is_dir() {
-                                    target.path.join("__init__.py")
-                                } else {
-                                    target.path.clone()
-                                };
-                                crate::extractors::python::module_name(
-                                    &entry,
-                                    &target.path,
-                                    &package.path,
-                                    "3.14",
-                                )
-                                .map(|(module, _)| module)
-                            })
-                            .collect();
-                        request["modules"] = serde_json::json!(modules);
-                        request["import_roots"] =
-                            serde_json::json!(crate::extractors::python::import_roots(package));
-                    }
-                    fs::write(&helper, include_str!("guide_examples.py"))?;
-                    fs::write(
-                        staging.path().join("python_environment.py"),
-                        include_str!("python_environment.py"),
-                    )?;
-                    let mut command = super::python_native::command(interpreter, staging.path());
-                    command.arg(&helper);
-                    command
-                } else {
-                    let Some(PackageMetadata::R(metadata)) = metadata else {
-                        return Err(failure(
-                            page,
-                            example.span,
-                            "Native R execution requires extracted package metadata.",
-                        ));
-                    };
-                    request["plot_sizes"] = serde_json::json!(
-                        group
-                            .iter()
-                            .map(|(_, block)| block.plot_size)
-                            .collect::<Vec<_>>()
-                    );
-                    request["name"] = serde_json::json!(metadata.description.name);
-                    request["version"] = serde_json::json!(metadata.description.version);
-                    fs::write(
-                        &helper,
-                        concat!(
-                            include_str!("r_runtime.R"),
-                            "\n",
-                            include_str!("r_environment.R"),
-                            "\n",
-                            include_str!("guide_examples.R")
-                        ),
-                    )?;
-                    let mut command = tokio::process::Command::new("R");
-                    command
-                        .args(["--vanilla", "--slave", "-f"])
-                        .arg(&helper)
-                        .arg("--args");
-                    command
-                };
-                if let Some(runtime) = &release {
-                    request["working_directory"] = serde_json::json!(working_directory);
-                    command = runtime.command(&command)?;
-                } else {
-                    command.current_dir(&working_directory);
-                }
-                fs::write(staging.path().join("request.json"), request.to_string())?;
-                let errors = staging.path().join("errors");
-                command
-                    .arg(staging.path())
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(fs::File::create(&errors)?)
-                    .kill_on_drop(true);
-                #[cfg(target_os = "linux")]
-                command.process_group(0);
-                sessions.push(GuideSession {
-                    command,
-                    process: None,
-                    staging,
-                    errors,
-                    package_root: package_root.clone(),
-                    release,
-                    group,
-                });
-            }
-
-            let mut schedule: Vec<_> = sessions
-                .iter()
-                .enumerate()
-                .flat_map(|(session, runner)| {
-                    runner
-                        .group
-                        .iter()
-                        .enumerate()
-                        .map(move |(cell, (ordinal, _))| (*ordinal, session, cell))
-                })
-                .collect();
-            if page.preparation.as_ref().is_some() {
-                schedule.sort_unstable_by_key(|&(ordinal, _, _)| ordinal);
-            }
-            let run = async {
-                for (_, session, cell) in schedule {
-                    sessions[session]
-                        .run_cell(cell, page, deadlines, cancellation)
-                        .await?;
-                    if cell + 1 == sessions[session].group.len() {
-                        sessions[session]
-                            .finish(page, deadlines, cancellation)
-                            .await?;
-                    }
-                }
-                for session in &sessions {
-                    let example = session.group[0].1;
-                    let failed = |message| failure(page, example.span, message);
-                    let output: Results = serde_json::from_slice(
-                        &read_bounded(&session.staging.path().join("results.json"))
-                            .map_err(|error| failed(error.to_string()))?,
-                    )
-                    .map_err(|error| failed(format!("Invalid guide output: {error}")))?;
-                    if output.blocks.len() != session.group.len()
-                        || output.version.trim().is_empty()
-                    {
-                        return Err(failed("Incomplete guide execution results.".into()));
-                    }
-                    for (index, ((ordinal, block), outputs)) in
-                        session.group.iter().zip(output.blocks).enumerate()
-                    {
-                        let outputs =
-                            decode_outputs(outputs, index, session.staging.path(), &mut assets)
-                                .map_err(|error| failure(page, block.span, error.to_string()))?;
-                        if !block.valid_figure_count(&outputs) {
-                            return Err(failure(
-                                page,
-                                block.span,
-                                "The number of figure subcaptions must match the number of plots.",
-                            ));
-                        }
-                        results.insert(
-                            *ordinal,
-                            GuideExampleOutcome {
-                                span: block.span,
-                                package: block.package.clone(),
-                                runtime_version: output.version.clone(),
-                                outputs,
-                            },
-                        );
-                    }
-                }
-                Ok::<_, AssemblyError>(())
-            }
-            .await;
-            if let Err(error) = run {
-                for session in &mut sessions {
-                    if let Some(process) = &mut session.process {
-                        process.kill();
-                    }
-                }
-                for session in &mut sessions {
-                    if let Some(process) = &mut session.process
-                        && let Err(cleanup) =
-                            super::rd_examples::terminate(process, deadlines).await
-                    {
-                        return Err(AssemblyError::Cleanup {
-                            cause: Box::new(error),
-                            source: std::io::Error::other(cleanup),
-                        });
-                    }
-                }
-                return Err(error);
-            }
-            for session in sessions {
-                if let Some(runtime) = session.release {
-                    runtime.finish()?;
-                }
-                session.staging.close()?;
-            }
-            if let Some(runtime) = source_runtime {
-                runtime.finish()?;
-            }
-            self.revalidate()?;
-            let results = results.into_values().collect::<Vec<_>>();
             let document = &mut self
                 .workspace
                 .pages
@@ -484,6 +227,289 @@ impl WorkspaceSources {
             self.native_assets.extend(assets);
         }
         Ok(())
+    }
+    async fn run_native_guide(
+        &self,
+        id: &str,
+        page: &GuidePage,
+        examples: &[Example],
+        deadlines: ExecutionDeadlines,
+        cancellation: &mut ExecutionCancellation<'_>,
+    ) -> Result<
+        (
+            Vec<GuideExampleOutcome>,
+            BTreeMap<DiagnosticPath, ContentAsset>,
+        ),
+        AssemblyError,
+    > {
+        let source_staging = self
+            .bundles
+            .deferred_guides
+            .contains_key(id)
+            .then(crate::releases::tempdir)
+            .transpose()?;
+        let source_runtime = if let Some(staging) = &source_staging {
+            let ContentOwner::Package { package } = &self.workspace.pages[id].owner else {
+                unreachable!("release guide has a package owner");
+            };
+            Some(
+                crate::releases::GuideRuntime::prepare(package, staging.path())?
+                    .ok_or_else(|| std::io::Error::other("missing release checkout for guide"))?,
+            )
+        } else {
+            None
+        };
+        if let Some(runtime) = &source_runtime {
+            runtime
+                .prepare_working_directory(deadlines, cancellation)
+                .await
+                .map_err(|error| failure(page, examples[0].span, error.to_string()))?;
+        }
+        let working_directory = source_runtime
+            .as_ref()
+            .map(|runtime| runtime.guide_directory(&page.location))
+            .unwrap_or_else(|| page.path.parent().expect("page parent").to_owned());
+        let mut groups: Vec<Vec<(usize, &Example)>> = Vec::new();
+        for (ordinal, example) in examples.iter().enumerate() {
+            if let Some(group) = groups
+                .iter_mut()
+                .find(|group| group[0].1.package == example.package)
+            {
+                group.push((ordinal, example));
+            } else {
+                groups.push(vec![(ordinal, example)]);
+            }
+        }
+        let mut results = BTreeMap::new();
+        let mut assets = BTreeMap::new();
+        let mut sessions = Vec::new();
+        for group in groups {
+            let example = group[0].1;
+            let staging = crate::releases::tempdir()?;
+            let release = crate::releases::GuideRuntime::prepare(&example.package, staging.path())
+                .map_err(|error| failure(page, example.span, error.to_string()))?;
+            let local = self.paths.packages.iter().find(|p| p.id == example.package);
+            let package_root = release
+                .as_ref()
+                .map(|runtime| &runtime.root)
+                .or_else(|| local.map(|package| &package.path))
+                .expect("validated package");
+            let metadata = &self.workspace.packages[&example.package].metadata;
+            let blocks = group
+                .iter()
+                .map(|(_, block)| block.code.as_str())
+                .collect::<Vec<_>>();
+            let mut request = serde_json::json!({"root": package_root, "blocks": blocks});
+            let helper = staging.path().join(if example.language == "python" {
+                "guide.py"
+            } else {
+                "guide.R"
+            });
+            let mut command = if example.language == "python" {
+                let interpreter = release
+                    .as_ref()
+                    .map(|_| Path::new("python"))
+                    .or(self.python_interpreter.as_deref())
+                    .ok_or_else(|| {
+                        failure(
+                            page,
+                            example.span,
+                            "No native Python interpreter was selected during extraction.",
+                        )
+                    })?;
+                if let Some(runtime) = &release {
+                    request["targets"] = serde_json::json!(runtime.targets);
+                } else {
+                    let package = local.expect("local Python package");
+                    let modules: std::collections::BTreeSet<_> = package
+                        .targets
+                        .iter()
+                        .filter(|target| {
+                            self.workspace.packages[&package.id].extraction_targets[&target.id]
+                                .extractor
+                                == "python"
+                        })
+                        .filter_map(|target| {
+                            let entry = if target.path.is_dir() {
+                                target.path.join("__init__.py")
+                            } else {
+                                target.path.clone()
+                            };
+                            crate::extractors::python::module_name(
+                                &entry,
+                                &target.path,
+                                &package.path,
+                                "3.14",
+                            )
+                            .map(|(module, _)| module)
+                        })
+                        .collect();
+                    request["modules"] = serde_json::json!(modules);
+                    request["import_roots"] =
+                        serde_json::json!(crate::extractors::python::import_roots(package));
+                }
+                fs::write(&helper, include_str!("guide_examples.py"))?;
+                fs::write(
+                    staging.path().join("python_environment.py"),
+                    include_str!("python_environment.py"),
+                )?;
+                let mut command = super::python_native::command(interpreter, staging.path());
+                command.arg(&helper);
+                command
+            } else {
+                let Some(PackageMetadata::R(metadata)) = metadata else {
+                    return Err(failure(
+                        page,
+                        example.span,
+                        "Native R execution requires extracted package metadata.",
+                    ));
+                };
+                request["plot_sizes"] = serde_json::json!(
+                    group
+                        .iter()
+                        .map(|(_, block)| block.plot_size)
+                        .collect::<Vec<_>>()
+                );
+                request["name"] = serde_json::json!(metadata.description.name);
+                request["version"] = serde_json::json!(metadata.description.version);
+                fs::write(
+                    &helper,
+                    concat!(
+                        include_str!("r_runtime.R"),
+                        "\n",
+                        include_str!("r_environment.R"),
+                        "\n",
+                        include_str!("guide_examples.R")
+                    ),
+                )?;
+                let mut command = tokio::process::Command::new("R");
+                command
+                    .args(["--vanilla", "--slave", "-f"])
+                    .arg(&helper)
+                    .arg("--args");
+                command
+            };
+            if let Some(runtime) = &release {
+                request["working_directory"] = serde_json::json!(working_directory);
+                command = runtime.command(&command)?;
+            } else {
+                command.current_dir(&working_directory);
+            }
+            fs::write(staging.path().join("request.json"), request.to_string())?;
+            let errors = staging.path().join("errors");
+            command
+                .arg(staging.path())
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(fs::File::create(&errors)?)
+                .kill_on_drop(true);
+            #[cfg(target_os = "linux")]
+            command.process_group(0);
+            sessions.push(GuideSession {
+                command,
+                process: None,
+                staging,
+                errors,
+                package_root: package_root.clone(),
+                release,
+                group,
+            });
+        }
+
+        let mut schedule: Vec<_> = sessions
+            .iter()
+            .enumerate()
+            .flat_map(|(session, runner)| {
+                runner
+                    .group
+                    .iter()
+                    .enumerate()
+                    .map(move |(cell, (ordinal, _))| (*ordinal, session, cell))
+            })
+            .collect();
+        if page.preparation.as_ref().is_some() {
+            schedule.sort_unstable_by_key(|&(ordinal, _, _)| ordinal);
+        }
+        let run = async {
+            for (_, session, cell) in schedule {
+                sessions[session]
+                    .run_cell(cell, page, deadlines, cancellation)
+                    .await?;
+                if cell + 1 == sessions[session].group.len() {
+                    sessions[session]
+                        .finish(page, deadlines, cancellation)
+                        .await?;
+                }
+            }
+            for session in &sessions {
+                let example = session.group[0].1;
+                let failed = |message| failure(page, example.span, message);
+                let output: Results = serde_json::from_slice(
+                    &read_bounded(&session.staging.path().join("results.json"))
+                        .map_err(|error| failed(error.to_string()))?,
+                )
+                .map_err(|error| failed(format!("Invalid guide output: {error}")))?;
+                if output.blocks.len() != session.group.len() || output.version.trim().is_empty() {
+                    return Err(failed("Incomplete guide execution results.".into()));
+                }
+                for (index, ((ordinal, block), outputs)) in
+                    session.group.iter().zip(output.blocks).enumerate()
+                {
+                    let outputs =
+                        decode_outputs(outputs, index, session.staging.path(), &mut assets)
+                            .map_err(|error| failure(page, block.span, error.to_string()))?;
+                    if !block.valid_figure_count(&outputs) {
+                        return Err(failure(
+                            page,
+                            block.span,
+                            "The number of figure subcaptions must match the number of plots.",
+                        ));
+                    }
+                    results.insert(
+                        *ordinal,
+                        GuideExampleOutcome {
+                            span: block.span,
+                            package: block.package.clone(),
+                            runtime_version: output.version.clone(),
+                            outputs,
+                        },
+                    );
+                }
+            }
+            Ok::<_, AssemblyError>(())
+        }
+        .await;
+        if let Err(error) = run {
+            for session in &mut sessions {
+                if let Some(process) = &mut session.process {
+                    process.kill();
+                }
+            }
+            for session in &mut sessions {
+                if let Some(process) = &mut session.process
+                    && let Err(cleanup) = super::rd_examples::terminate(process, deadlines).await
+                {
+                    return Err(AssemblyError::Cleanup {
+                        cause: Box::new(error),
+                        source: std::io::Error::other(cleanup),
+                    });
+                }
+            }
+            return Err(error);
+        }
+        for session in sessions {
+            if let Some(runtime) = session.release {
+                runtime.finish()?;
+            }
+            session.staging.close()?;
+        }
+        if let Some(runtime) = source_runtime {
+            runtime.finish()?;
+        }
+        self.revalidate()?;
+        let results = results.into_values().collect::<Vec<_>>();
+
+        Ok((results, assets))
     }
 }
 

@@ -34,11 +34,38 @@ pub(super) fn runtime() -> Result<tokio::runtime::Runtime, CommandError> {
         .build()?)
 }
 
+pub(super) async fn freeze(
+    config: PathBuf,
+    guide: Option<PathBuf>,
+    reporting: &Reporting,
+) -> Result<(), CommandError> {
+    let mut cancellation: ExecutionCancellation<'_> = Box::pin(super::watching::termination());
+    let deadlines = ExecutionDeadlines::default();
+    let mut sources =
+        crate::assembly::assemble_for_check(&config, deadlines, &mut cancellation, reporting)
+            .await?;
+    sources.select_frozen(guide.as_deref())?;
+    resolve_workspace(&sources)?;
+    let staging = tempfile::tempdir()?;
+    let executed = sources
+        .execute(WorkspaceExecution {
+            staging_parent: staging.path(),
+            deadlines,
+            cancellation,
+        })
+        .await?;
+    let resolved = resolve_executed_workspace(&executed)?;
+    resolved.revalidate()?;
+    executed.publish_frozen(&resolved)?;
+    executed.discard()?;
+    Ok(())
+}
+
 pub(super) fn check_attempt(
     options: CheckOptions,
     reporting: &Reporting,
 ) -> Result<CheckReport, CommandError> {
-    let sources = runtime()?.block_on(async {
+    let mut sources = runtime()?.block_on(async {
         let mut cancellation: ExecutionCancellation<'_> = Box::pin(super::watching::termination());
         crate::assembly::assemble_for_check(
             &options.config,
@@ -48,6 +75,20 @@ pub(super) fn check_attempt(
         )
         .await
     })?;
+    if sources.check_frozen() {
+        let staging = tempfile::tempdir()?;
+        let executed = runtime()?.block_on(sources.execute(WorkspaceExecution {
+            staging_parent: staging.path(),
+            deadlines: ExecutionDeadlines::default(),
+            cancellation: Box::pin(super::watching::termination()),
+        }))?;
+        let resolved = resolve_executed_workspace(&executed)?;
+        let mut diagnostics: Vec<_> = resolved.diagnostics().iter().cloned().collect();
+        diagnostics.extend(Site::check_presentation(executed.sources(), &resolved)?);
+        diagnostics.sort();
+        executed.discard()?;
+        return Ok(CheckReport { diagnostics });
+    }
     reporting.run_phase(
         Phase::ReferenceResolution,
         "Validating documentation",
@@ -243,7 +284,6 @@ async fn prepare_snapshot_inner(
     sources
         .execute_documenter_examples(deadlines, &mut cancellation)
         .await?;
-    #[cfg(target_os = "linux")]
     let snapshot = {
         // Execution staging can live inside a source tree when TMPDIR is set.
         let staging = tempfile::Builder::new()
@@ -287,28 +327,6 @@ async fn prepare_snapshot_inner(
                 super::preview_edits::PreviewSources::new(executed.sources(), &resolved);
         }
         executed.discard()?;
-        snapshot
-    };
-    #[cfg(not(target_os = "linux"))]
-    let snapshot = {
-        let _ = (deadlines, cancellation);
-        if sources
-            .prepared_pages()
-            .values()
-            .any(|page| sources.jupyter_page(page))
-        {
-            return Err(CommandError::UnsupportedExecution);
-        }
-        let resolved = resolve_workspace(&sources)?;
-        let snapshot = reporting.run("Preparing snapshot", || {
-            let snapshot = Snapshot::from_sources(&sources, &resolved)?;
-            crate::releases::finish_capture(&sources, &attempt.writes)
-                .map_err(crate::snapshots::SnapshotError::Io)?;
-            Ok::<_, crate::snapshots::SnapshotError>(snapshot)
-        })?;
-        if attempt.watch_sources && !publish_snapshot {
-            attempt.preview = super::preview_edits::PreviewSources::new(&sources, &resolved);
-        }
         snapshot
     };
     Ok((output, snapshot))
@@ -611,6 +629,10 @@ fn protect_sources(
 }
 
 fn protect_caches(configuration_directory: &Path, destination: &Path) -> Result<(), CommandError> {
+    let frozen = configuration_directory.join("_freeze");
+    if destination.starts_with(&frozen) || frozen.starts_with(destination) {
+        return Err(CommandError::InputOverlap);
+    }
     // Compare reserved locations without inspecting disabled cache storage.
     for kind in [
         "execution",

@@ -37,6 +37,18 @@ pub(super) enum Command {
     Build(BuildArgs),
     /// Check documentation without writing a site.
     Check(CheckArgs),
+    /// Refresh saved results for one opted-in QMD guide or all frozen guides.
+    Freeze {
+        /// Guide path relative to the current directory.
+        #[arg(required_unless_present = "all", conflicts_with = "all")]
+        guide: Option<PathBuf>,
+        /// Refresh every guide with execute.freeze enabled.
+        #[arg(long)]
+        all: bool,
+        /// Path to the workspace configuration file.
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
     /// Extract a portable SQLite documentation snapshot.
     Extract(ExtractArgs),
     /// Work with portable package API bundles.
@@ -282,6 +294,13 @@ mod tests {
     }
 
     #[test]
+    fn freeze_requires_one_selection() {
+        for args in [vec!["freeze"], vec!["freeze", "--all", "a.qmd"]] {
+            assert!(Cli::try_parse_from(std::iter::once("diplodocus").chain(args)).is_err());
+        }
+    }
+
+    #[test]
     fn source_commands_accept_cache_bypass() {
         for command in ["check", "extract", "build", "serve"] {
             let cli = Cli::try_parse_from(["diplodocus", command, "--no-cache"]).unwrap();
@@ -290,7 +309,10 @@ mod tests {
                 Command::Extract(args) => assert!(args.no_cache),
                 Command::Build(args) => assert!(args.no_cache),
                 Command::Serve(args) => assert!(args.no_cache),
-                Command::Generate(_) | Command::Bundle { .. } | Command::Release { .. } => {
+                Command::Freeze { .. }
+                | Command::Generate(_)
+                | Command::Bundle { .. }
+                | Command::Release { .. } => {
                     unreachable!()
                 }
             }

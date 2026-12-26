@@ -157,6 +157,9 @@ pub enum DiagnosticCode {
     /// Declared execution inputs changed before the attempt could be accepted.
     #[serde(rename = "execution-input-changed")]
     ExecutionInputChanged,
+    /// An opted-in guide needs an explicit refresh.
+    #[serde(rename = "invalid-frozen-results")]
+    InvalidFrozenResults,
     /// An execution-cache candidate failed complete validation.
     #[serde(rename = "invalid-execution-cache")]
     InvalidExecutionCache,
@@ -393,6 +396,7 @@ impl DiagnosticCode {
             Self::UnsafeKernelHtml => "unsafe-kernel-html",
             Self::UnsafeKernelSvg => "unsafe-kernel-svg",
             Self::ExecutionInputChanged => "execution-input-changed",
+            Self::InvalidFrozenResults => "invalid-frozen-results",
             Self::InvalidExecutionCache => "invalid-execution-cache",
             Self::ExecutionCacheUnavailable => "execution-cache-unavailable",
             Self::NonDeterministicExecution => "non-deterministic-execution",

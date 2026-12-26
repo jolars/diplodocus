@@ -110,10 +110,7 @@ pub(super) fn validate(
         for (block, result) in plan.iter().zip(*examples) {
             let visible = guide_examples::visible_outputs(cells.next(), result);
             require(
-                block.span == result.span
-                    && block.package == result.package
-                    && block.valid_figure_count(&result.outputs)
-                    && !result.runtime_version.trim().is_empty(),
+                block.matches_result(result),
                 "guide execution result association",
             )?;
             for output in &result.outputs {
@@ -123,12 +120,7 @@ pub(super) fn validate(
                         .get(&asset.fingerprint.value)
                         .ok_or(SnapshotError::Invalid("missing guide image"))?;
                     require(
-                        block.language == "r"
-                            && media_type == "image/png"
-                            && stored.media_type == *media_type
-                            && stored.fingerprint == asset.fingerprint
-                            && asset.path.as_str()
-                                == format!("guide-assets/sha256/{}.png", asset.fingerprint.value),
+                        stored.media_type == *media_type && stored.fingerprint == asset.fingerprint,
                         "guide image association",
                     )?;
                     used_assets.insert(asset.fingerprint.value.clone());

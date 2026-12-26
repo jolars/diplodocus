@@ -36,13 +36,13 @@ pub(crate) mod citations;
 mod documenter;
 mod documenter_examples;
 mod doxygen_native;
+mod frozen;
 mod generated_pages;
 mod guide_examples;
 mod julia_environment;
 mod julia_runtime;
 mod native;
 pub(crate) use native::{assemble_for_check, assemble_for_extraction};
-#[cfg(target_os = "linux")]
 mod execution;
 mod package_docs;
 mod packages;
@@ -249,6 +249,7 @@ impl PreparedPage {
 /// Static source assembly; local paths and original inputs never serialize.
 #[derive(Debug)]
 pub struct WorkspaceSources {
+    guide_run: frozen::GuideRun,
     reporting: Reporting,
     workspace: Workspace,
     configuration: WorkspaceConfiguration,
@@ -1083,6 +1084,7 @@ async fn assemble_with_native(
     references::concepts_and_relationships(&configuration, &mut workspace, config_name);
     reject_errors(workspace.diagnostics.iter().cloned().collect())?;
     let result = WorkspaceSources {
+        guide_run: Default::default(),
         reporting: reporting.clone(),
         workspace,
         configuration,

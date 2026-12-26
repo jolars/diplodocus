@@ -15,6 +15,22 @@ pub(crate) struct Example {
 }
 
 impl Example {
+    pub(crate) fn matches_result(&self, result: &GuideExampleOutcome) -> bool {
+        self.span == result.span
+            && self.package == result.package
+            && self.valid_figure_count(&result.outputs)
+            && !result.runtime_version.trim().is_empty()
+            && result.outputs.iter().all(|output| match output {
+                DocumenterOutput::Text { .. } => true,
+                DocumenterOutput::Image { asset, media_type } => {
+                    self.language == "r"
+                        && media_type == "image/png"
+                        && asset.path.as_str()
+                            == format!("guide-assets/sha256/{}.png", asset.fingerprint.value)
+                }
+            })
+    }
+
     pub fn valid_figure_count(&self, outputs: &[DocumenterOutput]) -> bool {
         self.subcaptions == 0
             || self.subcaptions

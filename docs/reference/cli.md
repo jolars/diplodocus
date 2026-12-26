@@ -60,6 +60,25 @@ Check documentation without writing a site
 `--config <PATH>`
 :   Path to the workspace configuration file. Omit to use diplodocus.yaml or discover a root R package
 
+## `diplodocus freeze`
+
+Refresh saved results for one opted-in QMD guide or all frozen guides
+
+**Usage:** `diplodocus freeze [OPTIONS] [GUIDE]`
+
+### Arguments
+
+`<GUIDE>`
+:   Guide path relative to the current directory
+
+### Options
+
+`--all`
+:   Refresh every guide with execute.freeze enabled
+
+`--config <CONFIG>`
+:   Path to the workspace configuration file
+
 ## `diplodocus extract`
 
 Extract a portable SQLite documentation snapshot

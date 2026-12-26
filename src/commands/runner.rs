@@ -111,6 +111,17 @@ impl CommandRunner {
         Ok(())
     }
 
+    /// Execute a selected frozen guide, or all opted-in guides when `guide` is absent.
+    pub fn freeze(&self, config: PathBuf, guide: Option<PathBuf>) -> Result<(), CommandError> {
+        let command = self.reporting.command("freeze");
+        pipeline::runtime()?.block_on(scope_async(
+            CachePolicy::Bypass,
+            pipeline::freeze(config, guide, &self.reporting),
+        ))?;
+        command.finish(None, None);
+        Ok(())
+    }
+
     /// Check sources and report successful diagnostics as well as returning them.
     pub fn check(&self, options: CheckOptions) -> Result<CheckReport, CommandError> {
         let command = self.reporting.command("check");

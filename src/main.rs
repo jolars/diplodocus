@@ -39,6 +39,7 @@ fn dispatch(cli: Cli, runner: &CommandRunner) -> Result<(), CommandError> {
         Command::Extract(args) => args.no_cache,
         Command::Serve(args) => args.no_cache,
         Command::Generate(_) => false,
+        Command::Freeze { .. } => true,
         Command::Bundle {
             command: BundleCommand::Export { no_cache, .. },
         } => *no_cache,
@@ -55,6 +56,7 @@ fn dispatch(cli: Cli, runner: &CommandRunner) -> Result<(), CommandError> {
         diplodocus::incremental::CachePolicy::Auto
     });
     match cli.command {
+        Command::Freeze { config, guide, .. } => runner.freeze(workspace_config(config)?, guide),
         Command::Build(args) => {
             let options = BuildOptions {
                 config: workspace_config(args.config)?,

@@ -53,6 +53,10 @@ enum StoredRepresentation {
 }
 
 impl StoredPage {
+    pub(crate) fn assets(&self) -> &[crate::execution::ExecutionAsset] {
+        &self.record.assets
+    }
+
     pub(crate) fn restore(
         &self,
         prepared: &PreparedExecution,
