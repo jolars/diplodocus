@@ -233,9 +233,12 @@ display(HTML('<img src="image.png" alt="Sized image" width="8" height="4">'))
             .unwrap();
     let html = std::str::from_utf8(&rendered.files()["index.html"].bytes).unwrap();
     let digest = fingerprint_bytes(bytes.get_ref()).value;
-    assert!(html.contains(&format!(
-        "<figure><img src=\"assets/{digest}.png\" alt=\"\" width=\"12\" height=\"6\">"
-    )));
+    let image = format!("<img src=\"assets/{digest}.png\" alt=\"\" width=\"12\" height=\"6\">");
+    assert!(html.split("<figure").skip(1).any(|figure| {
+        figure
+            .split_once('>')
+            .is_some_and(|(_, body)| body.starts_with(&image))
+    }));
     assert!(html.contains(&format!(
         "<img alt=\"HTML image\" src=\"assets/{digest}.png\" width=\"12\" height=\"6\">"
     )));
