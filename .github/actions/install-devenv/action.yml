@@ -1,0 +1,14 @@
+name: Install devenv
+description: Install the devenv CLI from the project's locked nixpkgs revision.
+runs:
+  using: composite
+  steps:
+    - uses: cachix/install-nix-action@v32
+    - uses: cachix/cachix-action@v18
+      with:
+        name: devenv
+    - name: Install devenv
+      shell: bash
+      run: |
+        nixpkgs=$(jq -er '.nodes.nixpkgs.locked | "github:\(.owner)/\(.repo)/\(.rev)"' devenv.lock)
+        nix profile add "$nixpkgs#devenv"
