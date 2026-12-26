@@ -360,6 +360,13 @@ pub enum DocumentContainerKind {
     PageColumn,
     /// A block spanning the available article width.
     ScreenColumn,
+    /// A grid of arbitrary blocks in reading order.
+    LayoutGrid {
+        /// Number of equal-width columns on wide screens.
+        columns: std::num::NonZeroU8,
+    },
+    /// Several blocks grouped in one grid cell.
+    LayoutCell,
     /// Visibility of a Quarto conditional div in each generated output.
     Conditional {
         /// Show this div in HTML.

@@ -125,8 +125,36 @@ fn article_layout_survives_offline_rendering() {
         let html = std::str::from_utf8(&output.files()["guide/index.html"].bytes).unwrap();
         assert!(html.contains(r#"<div class="column-page" id="prediction-code">"#));
         assert!(html.contains(r#"<div class="column-screen">"#));
+        assert!(html.contains(r#"<div class="layout-grid" style="--layout-columns:2">"#));
+        assert_eq!(html.matches("class=\"layout-cell\"").count(), 2);
+        assert!(!html.contains("<figure"));
     }
     let markdown = std::str::from_utf8(&rendered.files()["guide/index.md"].bytes).unwrap();
     assert!(markdown.contains("model.predict") && markdown.contains("mean_absolute_error"));
     assert!(!markdown.contains("column-screen"));
+    assert!(
+        markdown.find("Mean absolute error").unwrap()
+            < markdown.find("Root mean squared error").unwrap()
+    );
+}
+
+#[test]
+fn invalid_grid_dimensions_have_layout_diagnostics() {
+    for options in [
+        "layout-ncol=0",
+        "layout-nrow=-1",
+        "layout-ncol=2 layout-nrow=1",
+    ] {
+        let parsed = diplodocus::documents::parse_authored_document(
+            &format!("::: {{{options}}}\n\nText.\n\n:::\n"),
+            diplodocus::documents::AuthoredFormat::Qmd,
+        );
+        assert!(
+            parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.code == diplodocus::diagnostics::DiagnosticCode::InvalidPageLayout),
+            "{options}"
+        );
+    }
 }

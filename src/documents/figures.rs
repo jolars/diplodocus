@@ -206,10 +206,34 @@ fn has_figure_id(attributes: &Attributes) -> bool {
 }
 
 pub(super) fn is_panel(attributes: &Attributes) -> bool {
-    has_figure_id(attributes) || columns(attributes).is_some() || rows(attributes).is_some()
+    has_figure_id(attributes)
+        || attributes
+            .key_values
+            .iter()
+            .any(|pair| matches!(pair.key.value.as_str(), "layout-ncol" | "layout-nrow"))
 }
 
-pub(super) fn panel(attributes: Attributes, blocks: Vec<Block>, span: SourceSpan) -> Block {
+pub(super) fn panel(
+    attributes: Attributes,
+    blocks: Vec<Block>,
+    span: SourceSpan,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Block {
+    let mut dimensions = attributes
+        .key_values
+        .iter()
+        .filter(|pair| matches!(pair.key.value.as_str(), "layout-ncol" | "layout-nrow"));
+    if let Some(first) = dimensions.next()
+        && (dimensions.next().is_some() || first.value.value.parse::<NonZeroU8>().is_err())
+    {
+        let mut diagnostic = Diagnostic::new(
+            DiagnosticCode::InvalidPageLayout,
+            Severity::Error,
+            "Specify either layout-ncol or layout-nrow once, with an integer from 1 to 255.",
+        );
+        diagnostic.span = Some(first.key.span);
+        diagnostics.push(diagnostic);
+    }
     let caption = has_figure_id(&attributes)
         && blocks.len() > 1
         && matches!(blocks.last(), Some(Block::Paragraph { .. }));
@@ -220,6 +244,26 @@ pub(super) fn panel(attributes: Attributes, blocks: Vec<Block>, span: SourceSpan
             .min(u8::MAX.into());
         NonZeroU8::new(count as u8)
     });
+    // Only figure panels have captions, alignment and subfigure numbering.
+    if let Some(columns) = columns
+        && !has_figure_id(&attributes)
+        && !blocks.iter().all(|block| {
+            matches!(
+                block,
+                Block::Container {
+                    kind: DocumentContainerKind::AuthoredFigure { .. },
+                    ..
+                }
+            )
+        })
+    {
+        return Block::Container {
+            kind: DocumentContainerKind::LayoutGrid { columns },
+            identifier: attributes.identifier.map(|id| id.value),
+            blocks,
+            span,
+        };
+    }
     let alignment = alignment(attribute(&attributes, "fig-align"));
     Block::Container {
         kind: DocumentContainerKind::AuthoredFigure {

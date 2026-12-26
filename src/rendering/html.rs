@@ -2652,6 +2652,8 @@ impl Renderer<'_, '_> {
                         continue;
                     }
                     let (tag, class) = match kind {
+                        DocumentContainerKind::LayoutGrid { .. } => ("div", "layout-grid"),
+                        DocumentContainerKind::LayoutCell => ("div", "layout-cell"),
                         DocumentContainerKind::PageColumn => ("div", "column-page"),
                         DocumentContainerKind::ScreenColumn => ("div", "column-screen"),
                         DocumentContainerKind::Conditional { html: false, .. } => continue,
@@ -2686,10 +2688,11 @@ impl Renderer<'_, '_> {
                             .as_ref()
                             .map(|id| format!(" id=\"{}\"", escape(id)))
                             .unwrap_or_default(),
-                        if matches!(kind, DocumentContainerKind::Disclosure { open: true }) {
-                            " open"
-                        } else {
-                            ""
+                        match kind {
+                            DocumentContainerKind::LayoutGrid { columns } =>
+                                format!(" style=\"--layout-columns:{columns}\""),
+                            DocumentContainerKind::Disclosure { open: true } => " open".into(),
+                            _ => String::new(),
                         }
                     )
                     .unwrap();

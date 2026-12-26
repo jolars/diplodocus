@@ -601,9 +601,10 @@ impl AdapterContext<'_> {
                         return Some(figures::panel(
                             attributes,
                             div.block_nodes()
-                                .filter_map(|block| self.block(block))
+                                .filter_map(|block| self.panel_child(block))
                                 .collect(),
                             span(div.syntax().text_range()),
+                            &mut self.diagnostics,
                         ));
                     }
                     if self.cross_references

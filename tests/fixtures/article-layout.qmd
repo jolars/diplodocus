@@ -19,3 +19,25 @@ errors = [mean_absolute_error(observed, predicted) for predicted in predictions]
 ```
 
 :::
+
+## Error measures
+
+:::: {layout-ncol=2}
+
+::: {.column}
+
+**Mean absolute error**
+
+Give each absolute difference the same weight.
+
+:::
+
+::: {.column}
+
+**Root mean squared error**
+
+Give large errors more weight by squaring each difference.
+
+:::
+
+::::

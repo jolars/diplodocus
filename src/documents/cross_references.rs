@@ -334,7 +334,8 @@ pub(crate) fn retained_mode(blocks: &[Block]) -> super::ParseMode {
             block,
             Block::Embed { .. }
                 | Block::Container {
-                    kind: DocumentContainerKind::Bibliography,
+                    kind: DocumentContainerKind::Bibliography
+                        | DocumentContainerKind::LayoutGrid { .. },
                     ..
                 }
         );

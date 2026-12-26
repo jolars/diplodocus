@@ -872,6 +872,37 @@ of contents keep their space. Nested blocks stay within their parent.
 :::
 ```
 
+### Arrange blocks side by side
+
+Set `layout-ncol` on a QMD div to choose the number of equal-width columns,
+or `layout-nrow` to choose the number of rows. Each block occupies one cell.
+Wrap several blocks in a `.column` div to keep them together.
+
+```markdown
+:::: {layout-ncol=2}
+
+::: {.column}
+
+**Training**
+
+Fit the model on the training set.
+
+:::
+
+::: {.column}
+
+**Evaluation**
+
+Measure prediction error on the test set.
+
+:::
+
+::::
+```
+
+Columns stack in reading order on small screens. Markdown exports preserve
+that order. Use a separate outer div to widen the entire grid.
+
 ## Tabsets
 
 Use a fenced div with the `.panel-tabset` class to present alternatives in tabs.

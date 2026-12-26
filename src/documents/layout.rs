@@ -55,6 +55,28 @@ impl PageLayout {
 }
 
 impl super::AdapterContext<'_> {
+    pub(super) fn panel_child(&mut self, block: super::BlockNode) -> Option<crate::ir::Block> {
+        use super::{AstNode, BlockNode, attributes, span};
+        if let BlockNode::FencedDiv(div) = &block {
+            let attrs = div.attributes().map(attributes).unwrap_or_default();
+            if attrs.key_values.is_empty()
+                && (attrs.classes.is_empty() && attrs.identifier.is_none()
+                    || matches!(attrs.classes.as_slice(), [class] if class.value == "column"))
+            {
+                return Some(crate::ir::Block::Container {
+                    kind: crate::ir::DocumentContainerKind::LayoutCell,
+                    identifier: attrs.identifier.map(|id| id.value),
+                    blocks: div
+                        .block_nodes()
+                        .filter_map(|child| self.block(child))
+                        .collect(),
+                    span: span(div.syntax().text_range()),
+                });
+            }
+        }
+        self.block(block)
+    }
+
     pub(super) fn column_kind(
         &mut self,
         attributes: &crate::ir::Attributes,
