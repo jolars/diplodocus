@@ -142,7 +142,12 @@ pub(super) fn validate(
         let mut document = prepared.parsed.document;
         require(
             guide_examples::project(&mut document.blocks, qmd, examples)
-                && document == page.document.document,
+                && crate::snapshots::outputs::matches_projection(
+                    document,
+                    &page.document.document,
+                    qmd.into_iter()
+                        .flat_map(|plan| plan.cells.iter().map(|cell| &cell.options)),
+                ),
             "guide execution document projection",
         )?;
     }

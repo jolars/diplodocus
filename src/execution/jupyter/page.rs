@@ -132,15 +132,12 @@ fn validate_request(
             "The page has no execution authority.",
         ));
     }
-    if request
+    if request.cells.iter().enumerate().any(|(ordinal, cell)| {
+        cell.ordinal != ordinal || !cell.cell.outputs.is_empty() || !cell.cell.subfigures.is_empty()
+    }) || request
         .cells
-        .iter()
-        .enumerate()
-        .any(|(ordinal, cell)| cell.ordinal != ordinal || !cell.cell.outputs.is_empty())
-        || request
-            .cells
-            .windows(2)
-            .any(|cells| cells[0].cell.span.end > cells[1].cell.span.start)
+        .windows(2)
+        .any(|cells| cells[0].cell.span.end > cells[1].cell.span.start)
     {
         return Err(source.failure(
             ExecutionFailureKind::Startup,

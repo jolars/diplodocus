@@ -299,10 +299,15 @@ for i in range(4):
 "#
     );
     root.write("guide/index.qmd", source);
+    root.write(
+        "guide/other.qmd",
+        "# Other\n\nCompare @fig-trends-2 and [-@fig-trends-1]. [Details](index.qmd#fig-trends-2)\n",
+    );
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("outputs.sqlite");
     for cached in [false, true] {
         let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+        resolve_workspace(&sources).unwrap();
         let executed = sources
             .execute(WorkspaceExecution {
                 staging_parent: temp.path(),
@@ -346,6 +351,14 @@ for i in range(4):
     let file = |name: &str| std::str::from_utf8(&rendered.files()[name].bytes).unwrap();
     let html = file("guide/index.html");
     let md = file("guide/index.md");
+    assert!(file("guide/other.html").contains("href=\"index.html#fig-trends-2\">Figure 1 (b)</a>"));
+    assert!(file("guide/other.html").contains("href=\"index.html#fig-trends-1\">1 (a)</a>"));
+    for page in [html, md] {
+        assert!(page.contains("(a) Linear fit"));
+        assert!(page.contains("(b) Curved fit"));
+        assert_eq!(page.matches("id=\"fig-trends-1\"").count(), 1);
+        assert_eq!(page.matches("id=\"fig-trends-2\"").count(), 1);
+    }
     assert_eq!(
         html.matches("class=\"output-figure figure-center\"")
             .count(),
@@ -377,4 +390,111 @@ for i in range(4):
             assert!(!text.contains(absent), "{absent}");
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn automatic_panels_follow_final_visible_images_and_validate_references_after_execution() {
+    use diplodocus::assembly::WorkspaceExecution;
+    use diplodocus::validation::resolve_executed_workspace;
+
+    let root = workspace(true);
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("panels.sqlite");
+    let source = r#"# Guide
+
+See @fig-demo, @fig-demo-1 and @fig-demo-2. [First](#fig-demo-1)
+
+```{python}
+#| echo: false
+#| label: fig-demo
+#| fig-cap: Two panels
+#| fig-subcap: true
+from IPython.display import display, clear_output
+image = {"image/svg+xml": "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><circle r='3'/></svg>"}
+display(image, raw=True)
+clear_output()
+display(image, raw=True)
+print("between")
+display(image, raw=True)
+```
+"#;
+    for (extra, valid) in [
+        ("", true),
+        ("", true),
+        ("See @fig-demo-3.", false),
+        ("## Conflict {#fig-demo-2}", false),
+    ] {
+        root.write("guide/index.qmd", format!("{source}\n{extra}\n"));
+        let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+        resolve_workspace(&sources).unwrap();
+        let executed = sources
+            .execute(WorkspaceExecution {
+                staging_parent: temp.path(),
+                deadlines: Default::default(),
+                cancellation: Box::pin(std::future::pending()),
+            })
+            .await
+            .unwrap();
+        let resolved = resolve_executed_workspace(&executed);
+        if valid {
+            let snapshot = Snapshot::from_executed(&executed, &resolved.unwrap()).unwrap();
+            snapshot.publish(&path).unwrap();
+        } else {
+            assert!(resolved.is_err(), "{extra}");
+        }
+        executed.discard().unwrap();
+    }
+    drop(root);
+    let loaded = Snapshot::load(&path).unwrap();
+    let rendered = render_site(&Site::new(&loaded).unwrap()).unwrap();
+    let html = std::str::from_utf8(&rendered.files()["guide/index.html"].bytes).unwrap();
+    assert!(html.contains("href=\"#fig-demo-2\">Figure 1 (b)</a>"));
+    assert!(html.contains("<figcaption>(a)</figcaption>"));
+    assert!(html.contains("<figcaption>(b)</figcaption>"));
+    for ext in ["html", "md"] {
+        let page =
+            std::str::from_utf8(&rendered.files()[&format!("guide/index.{ext}")].bytes).unwrap();
+        let first = page.find("id=\"fig-demo-1\"").unwrap();
+        let second = page.find("id=\"fig-demo-2\"").unwrap();
+        assert!(page[first..second].contains("between"));
+        assert!(page[second..].contains("(b)"));
+        assert!(!page.contains("fig-demo-3"));
+    }
+}
+
+#[test]
+fn source_checks_only_defer_possible_subfigures() {
+    for (option, reference, valid) in [
+        ("true", "fig-demo-27", true),
+        ("true", "fig-demo-0", false),
+        ("true", "fig-demo-01", false),
+        ("true", "fig-other-1", false),
+        ("[A, B]", "fig-demo-3", false),
+        ("[A, B]", "fig-demo-2", true),
+        ("true\n#| output: false", "fig-demo-1", false),
+        ("true\n#| eval: false", "fig-demo-1", false),
+    ] {
+        let root = workspace(true);
+        root.write("guide/index.qmd", format!("# Page\n\nSee @{reference}.\n\n```{{python}}\n#| label: fig-demo\n#| fig-subcap: {option}\npass\n```\n"));
+        let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+        assert_eq!(
+            resolve_workspace(&sources).is_ok(),
+            valid,
+            "{option} {reference}"
+        );
+    }
+}
+
+#[test]
+fn explicit_subcaption_ids_cannot_shadow_authored_anchors() {
+    let root = workspace(true);
+    root.write("guide/index.qmd", "# Page\n\n## Heading {#fig-demo-1}\n\n```{python}\n#| label: fig-demo\n#| fig-subcap: [First, Second]\npass\n```\n");
+    let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+    let err = resolve_workspace(&sources).unwrap_err();
+    assert!(
+        err.diagnostics()
+            .iter()
+            .any(|d| d.message.contains("Generated subfigure `fig-demo-1`"))
+    );
 }

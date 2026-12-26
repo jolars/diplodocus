@@ -2539,7 +2539,7 @@ test("QMD plots share a row on desktop and stack on mobile", async ({ page }, in
   await page.goto("/console-output/output-layout.html");
   const plots = page.locator("#fig-trends .output-grid img");
   await expect(plots).toHaveCount(2);
-  await expect(page.locator("#fig-trends figcaption")).toHaveText(["Linear fit", "Curved fit"]);
+  await expect(page.locator("#fig-trends figcaption")).toHaveText(["(a) Linear fit", "(b) Curved fit"]);
   await expect(plots.first()).toHaveAttribute("alt", "Observed values and fitted trend");
   const boxes = await plots.evaluateAll(images => images.map(image => image.getBoundingClientRect()));
   expect(boxes[0].width).toBeGreaterThan(100);
@@ -2553,6 +2553,15 @@ test("QMD plots share a row on desktop and stack on mobile", async ({ page }, in
   await expect(page.locator("main a[href$='#tbl-errors']").first()).toHaveText("Table 1");
   await fitsViewport(page);
   await capture(page, info, "output-layout", false);
+  for (const [index, letter] of ["a", "b"].entries()) {
+    const id = "fig-trends-" + (index + 1);
+    const link = page.getByRole("link", { name: "Figure 1 (" + letter + ")", exact: true });
+    await expect(link).toHaveAttribute("href", new RegExp("#" + id + "$"));
+    await expect(plots.nth(index).locator("..")).toHaveAttribute("id", id);
+    await link.click();
+    await expect(page).toHaveURL(new RegExp("#" + id + "$"));
+    await expect(page.locator("#" + id)).toBeInViewport();
+  }
 });
 
 test("QMD article layouts stay inside the navigation", async ({ page }, info) => {

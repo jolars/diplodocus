@@ -201,6 +201,7 @@ impl OutputReducer {
             || self.context.collection() != self.page.collection
             || prepared.ordinal != self.cells.len()
             || !prepared.cell.outputs.is_empty()
+            || !prepared.cell.subfigures.is_empty()
             || (skipped && !events.is_empty())
         {
             return Err(source(&self.page, prepared).failure(

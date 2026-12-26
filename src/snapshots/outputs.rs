@@ -353,7 +353,11 @@ impl Snapshot {
             .map_err(|_| SnapshotError::Invalid("execution document citations"))?;
             require(
                 crate::documents::project_outputs(&mut projected.blocks, &stored.record)
-                    && projected == page.document.document,
+                    && matches_projection(
+                        projected,
+                        &page.document.document,
+                        stored.record.cells.iter().map(|cell| &cell.options),
+                    ),
                 "execution document projection",
             )?;
             let checked = stored.restore(&prepared, &self.assets)?;
@@ -389,6 +393,39 @@ impl Snapshot {
     }
 }
 
+// Older snapshots retained explicit captions but no panel identifiers.
+// Only allow the complete pre-panel projection, never edited or partial IDs.
+pub(super) fn matches_projection<'a>(
+    mut projected: crate::ir::Document,
+    stored: &crate::ir::Document,
+    mut options: impl Iterator<Item = &'a crate::execution::EffectiveCellOptions>,
+) -> bool {
+    if projected == *stored {
+        return true;
+    }
+    if options.any(|o| o.presentation.as_ref().is_some_and(|p| p.auto_subcaptions)) {
+        return false;
+    }
+    crate::documents::documenter::rewrite(&mut projected.blocks, &mut |block| match block {
+        Block::CodeCell(cell) => cell.subfigures.clear(),
+        Block::Container {
+            kind: crate::ir::DocumentContainerKind::GeneratedOutput,
+            blocks,
+            ..
+        } => {
+            for block in blocks {
+                if let Block::Paragraph { inlines, .. } = block
+                    && let [crate::ir::Inline::Image { attributes, .. }] = inlines.as_mut_slice()
+                {
+                    attributes.identifier = None;
+                }
+            }
+        }
+        _ => {}
+    });
+    projected == *stored
+}
+
 fn cells(blocks: &[Block], visit: &mut impl FnMut(&CodeCell)) {
     for block in blocks {
         match block {
@@ -416,6 +453,60 @@ fn cells(blocks: &[Block], visit: &mut impl FnMut(&CodeCell)) {
 }
 fn no_outputs(blocks: &[Block]) -> bool {
     let mut empty = true;
-    cells(blocks, &mut |cell| empty &= cell.outputs.is_empty());
+    cells(blocks, &mut |cell| {
+        empty &= cell.outputs.is_empty() && cell.subfigures.is_empty()
+    });
     empty
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::documents::{AuthoredFormat, parse_authored_document};
+    use crate::execution::EffectiveCellOptions;
+
+    #[test]
+    fn legacy_projection_allows_omitted_but_not_partial_or_changed_panel_ids() {
+        let legacy = parse_authored_document(
+            "```{python}\n#| label: fig-demo\n#| fig-subcap: [First, Second]\nplot()\n```\n",
+            AuthoredFormat::Qmd,
+        )
+        .document;
+        let projected = |ids: &[&str]| {
+            let mut document = legacy.clone();
+            let [Block::CodeCell(cell)] = document.blocks.as_mut_slice() else {
+                panic!("expected executable cell");
+            };
+            cell.subfigures = ids.iter().map(|id| id.to_string()).collect();
+            document
+        };
+        let current = projected(&["fig-demo-1", "fig-demo-2"]);
+        let mut options = EffectiveCellOptions::default();
+        options.fig_subcap.value = vec!["First".into(), "Second".into()];
+        assert!(matches_projection(
+            current.clone(),
+            &legacy,
+            [&options].into_iter()
+        ));
+        for invalid in [
+            projected(&["fig-demo-1"]),
+            projected(&["fig-demo-2", "fig-demo-1"]),
+        ] {
+            assert!(!matches_projection(
+                current.clone(),
+                &invalid,
+                [&options].into_iter()
+            ));
+        }
+        options.fig_subcap.value.clear();
+        options
+            .presentation
+            .get_or_insert_default()
+            .auto_subcaptions = true;
+        assert!(!matches_projection(
+            current,
+            &legacy,
+            [&options].into_iter()
+        ));
+    }
 }

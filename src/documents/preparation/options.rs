@@ -434,7 +434,7 @@ enum ParsedOption {
     TableCaption(String),
     FigAlt(String),
     FigCap(String),
-    FigSubcap(Vec<String>),
+    FigSubcap(Option<Vec<String>>),
 }
 
 fn parse_option(
@@ -540,7 +540,8 @@ fn parse_option(
         "tbl-cap" => ParsedOption::TableCaption(value.string()?),
         "fig-alt" => ParsedOption::FigAlt(value.string()?),
         "fig-cap" => ParsedOption::FigCap(value.string()?),
-        "fig-subcap" => ParsedOption::FigSubcap(value.strings()?),
+        "fig-subcap" if value.boolean() == Some(true) => ParsedOption::FigSubcap(None),
+        "fig-subcap" => ParsedOption::FigSubcap(Some(value.strings()?)),
         _ => return None,
     })
 }
@@ -601,7 +602,18 @@ fn apply(options: &mut EffectiveCellOptions, value: ParsedOption, origin: Option
                 origin,
             }
         }
-        ParsedOption::FigSubcap(value) => options.fig_subcap = EffectiveOption { value, origin },
+        ParsedOption::FigSubcap(captions) => {
+            if captions.is_none() || options.presentation.is_some() {
+                options
+                    .presentation
+                    .get_or_insert_default()
+                    .auto_subcaptions = captions.is_none();
+            }
+            options.fig_subcap = EffectiveOption {
+                value: captions.unwrap_or_default(),
+                origin,
+            };
+        }
     }
 }
 

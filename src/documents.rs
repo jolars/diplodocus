@@ -956,6 +956,7 @@ impl AdapterContext<'_> {
                 options,
                 resolved_options,
                 outputs: Vec::new(),
+                subfigures: Vec::new(),
                 code_span: cell.code_range().map(span),
                 span: span(cell.text_range()),
             });
@@ -1836,6 +1837,13 @@ pub(crate) fn project_outputs(
                 valid = false;
                 return;
             };
+            cell.subfigures = record
+                .outputs
+                .iter()
+                .filter(|output| crate::execution::selected_figure(output))
+                .enumerate()
+                .filter_map(|(index, _)| cross_references::panel_id(&record.options, index))
+                .collect();
             cell.outputs = record
                 .outputs
                 .iter()

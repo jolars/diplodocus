@@ -214,7 +214,103 @@ impl Number {
     }
 }
 
-fn panel_letter(mut index: usize) -> String {
+pub(crate) fn panel_parent(options: &crate::execution::EffectiveCellOptions) -> Option<&str> {
+    let label = options.label.value.as_deref()?;
+    (options.execution.shows_output()
+        && Kind::of(label) == Some(Kind::Figure)
+        && (!options.fig_subcap.value.is_empty()
+            || options
+                .presentation
+                .as_ref()
+                .is_some_and(|p| p.auto_subcaptions)))
+    .then_some(label)
+}
+
+pub(crate) fn panel_id(
+    options: &crate::execution::EffectiveCellOptions,
+    index: usize,
+) -> Option<String> {
+    panel_parent(options).map(|label| format!("{label}-{}", index + 1))
+}
+
+// Native figures carry their target on the image. Never descend into
+// arbitrary generated content when collecting authored cross-references.
+pub(crate) fn panels(block: &Block) -> Vec<&str> {
+    match block {
+        Block::CodeCell(cell) => cell.subfigures.iter().map(String::as_str).collect(),
+        Block::Container {
+            kind: DocumentContainerKind::GeneratedChunk,
+            blocks,
+            ..
+        } => blocks
+            .iter()
+            .filter_map(|block| match block {
+                Block::Container {
+                    kind: DocumentContainerKind::GeneratedOutput,
+                    blocks,
+                    ..
+                } => Some(blocks),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|block| {
+                if let Block::Paragraph { inlines, .. } = block
+                    && let [Inline::Image { attributes, .. }] = inlines.as_slice()
+                {
+                    return attributes.identifier.as_ref().map(|id| id.value.as_str());
+                }
+                None
+            })
+            .collect(),
+        _ => vec![],
+    }
+}
+
+pub(crate) fn panel_conflict(
+    blocks: &[Block],
+    plan: &super::QmdPreparation,
+    executed: bool,
+) -> Option<(String, SourceSpan)> {
+    if !plan.execution_eligible {
+        return None;
+    }
+    if !executed {
+        return plan
+            .cells
+            .iter()
+            .filter(|cell| cell.options.execution.eval.value)
+            .find_map(|cell| {
+                (0..cell.options.fig_subcap.value.len())
+                    .filter_map(|index| panel_id(&cell.options, index))
+                    .find(|id| plan.authored_anchors.contains(id))
+                    .map(|id| (id, cell.cell.span))
+            });
+    }
+    let mut conflict = None;
+    walk(blocks, &mut |block| {
+        if conflict.is_some() {
+            return;
+        }
+        let span = match block {
+            Block::CodeCell(cell) => cell.span,
+            Block::Container {
+                kind: DocumentContainerKind::GeneratedChunk,
+                span,
+                ..
+            } => *span,
+            _ => return,
+        };
+        if let Some(id) = panels(block)
+            .into_iter()
+            .find(|id| plan.authored_anchors.contains(*id))
+        {
+            conflict = Some((id.to_owned(), span));
+        }
+    });
+    conflict
+}
+
+pub(crate) fn panel_letter(mut index: usize) -> String {
     let mut letters = Vec::new();
     loop {
         letters.push(char::from(b'a' + (index % 26) as u8));
@@ -314,14 +410,23 @@ pub(crate) fn numbers(blocks: &[Block]) -> BTreeMap<String, Number> {
         for (id, kind) in listing.into_iter().chain(target) {
             let ordinal = next.entry(kind).or_default();
             *ordinal += 1;
-            result.insert(
-                id.clone(),
-                Number {
-                    kind,
-                    ordinal: *ordinal,
-                    subfigure: None,
-                },
-            );
+            let number = Number {
+                kind,
+                ordinal: *ordinal,
+                subfigure: None,
+            };
+            result.insert(id.clone(), number);
+            if kind == Kind::Figure {
+                for (index, panel) in panels(block).into_iter().enumerate() {
+                    result.insert(
+                        panel.to_owned(),
+                        Number {
+                            subfigure: Some(index),
+                            ..number
+                        },
+                    );
+                }
+            }
         }
     });
     result

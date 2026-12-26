@@ -357,8 +357,19 @@ hist(airquality$Temp[airquality$Month == 8])
 ```
 ````
 
-Use one subcaption per plot. The group caption appears below the plots.
-The alt text describes the plots for readers who cannot see them.
+Use one subcaption per plot. The plots above have captions `(a) July` and
+`(b) August`. The group caption appears below the plots. The alt text
+describes the plots for readers who cannot see them.
+
+Reference the group with `@fig-distributions` or link to individual plots with
+`@fig-distributions-1` and `@fig-distributions-2`. Diplodocus numbers the
+plots in output order, skipping text and tables. Each plot needs an ID of its
+own, so leave those numbered IDs free elsewhere on the page.
+
+Set `fig-subcap: true` to show just `(a)`, `(b)`, and so on. This works even
+when the number of plots depends on the data. A source check can verify the
+parent label without running the code. A build checks that each referenced
+plot appears in the final output.
 
 Choose one layout per cell. `layout-ncol` sets the number of columns and
 `layout-nrow` sets the number of rows. For unequal widths, use `layout` with

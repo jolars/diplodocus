@@ -169,7 +169,7 @@ The gaps below concern writing and rendering guides for the web.
 
 - [x] Give executable [listings](https://quarto.org/docs/authoring/cross-references.html#code-listings)
   their own `lst-label` and `lst-cap`, independent of output captions.
-- [ ] Generate [subfigure](https://quarto.org/docs/authoring/cross-references.html#subfigures)
+- [x] Generate [subfigure](https://quarto.org/docs/authoring/cross-references.html#subfigures)
   targets such as `@fig-plot-1` and support `fig-subcap: true`.
 - [ ] Allow independent labels for [subtables](https://quarto.org/docs/authoring/cross-references.html#subtables).
 

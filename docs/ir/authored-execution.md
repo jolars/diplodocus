@@ -335,8 +335,11 @@ before publication. A nonempty `fig-subcap` list must match the number of
 selected SVG, PNG, or JPEG asset representations. Each surviving slot counts
 once, including repeated uses of the same asset. MIME alternatives and cleared
 slots do not count. Skipped cells retain their options without figure-count
-validation. An executed cell with no figures still fails when it declares
-subcaptions.
+validation. An executed cell with no figures still fails when it declares a
+nonempty list. With `fig-subcap: true`, `OutputPresentation.auto_subcaptions`
+requests letters without imposing a figure count. For a visible group with a
+`fig-` label, `CodeCell.subfigures` records the generated IDs in figure order.
+Native guides carry the IDs on the generated images.
 
 Mismatches return `ExecutionFailureKind::OutputValidation` with one
 `invalid-figure-options` error per cell, in supplied cell order. Each diagnostic

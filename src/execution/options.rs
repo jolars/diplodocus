@@ -163,6 +163,9 @@ pub struct OutputPresentation {
     pub layout_valign: Option<OutputVerticalAlignment>,
     /// Responsive arrangement of results.
     pub layout: Option<OutputLayout>,
+    /// Letter each selected figure without requiring an explicit caption list.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_subcaptions: bool,
     /// Literal caption for generated tables.
     pub table_caption: Option<String>,
 }

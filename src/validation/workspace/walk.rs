@@ -150,6 +150,11 @@ fn collect_document_anchors(blocks: &[Block], effective_labels: bool) -> BTreeSe
 }
 fn collect_anchors(blocks: &[Block], anchors: &mut BTreeSet<String>, effective_labels: bool) {
     for block in blocks {
+        anchors.extend(
+            crate::documents::cross_references::panels(block)
+                .into_iter()
+                .map(str::to_owned),
+        );
         match block {
             Block::ApiDocumentation { identifier, .. } => {
                 anchors.insert(identifier.clone());

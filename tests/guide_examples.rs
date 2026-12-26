@@ -34,7 +34,7 @@ raise AssertionError("illustrative fence ran")
 
 const QMD_GUIDE: &str = r#"# Shared guide
 
-[Jump to the result](#result) and see @lst-r-source and @fig-r-result.
+[Jump to the result](#result) and see @lst-r-source, @fig-r-result and @fig-r-result-1.
 
 ```{python}
 #| package: demo
@@ -182,11 +182,14 @@ fn assert_shared_guide(extension: &str, guide: &str, format: &str, failure: &str
         assert!(html.contains("illustrative fence ran"));
         assert!(html.contains("alt=\"Three observations\""));
         assert!(html.contains("Native plot"));
-        assert!(html.contains("Series A"));
+        assert!(html.contains("href=\"#fig-r-result-1\">Figure 1 (a)</a>"));
+        assert!(html.contains("id=\"fig-r-result-1\""));
+        assert!(html.contains("(a) Series A"));
         assert!(html.contains("width:75%"));
         let md = root.read("site/guide.md");
         assert!(md.contains("![Three observations]"));
-        assert!(md.contains("Native plot") && md.contains("Series A"));
+        assert!(md.contains("Native plot") && md.contains("(a) Series A"));
+        assert!(md.contains("id=\"fig-r-result-1\""));
         for page in [&html, &md] {
             assert!(!page.contains("Hidden source caption"));
             assert!(!page.contains("Listing 1"));

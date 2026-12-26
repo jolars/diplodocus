@@ -13,6 +13,9 @@ pub(crate) struct CrossReferences<'a> {
     workspace: &'a Workspace,
     pages: BTreeMap<&'a str, BTreeMap<String, Label>>,
     targets: BTreeMap<String, Vec<&'a str>>,
+    // Before execution a caption list bounds the panel count. Automatic
+    // lettering has no known upper bound until the final displays arrive.
+    pending: BTreeMap<String, Vec<(&'a str, Option<usize>)>>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -82,7 +85,45 @@ impl<'a> CrossReferences<'a> {
             workspace,
             pages,
             targets,
+            pending: BTreeMap::new(),
         }
+    }
+
+    pub(super) fn allow_pending_panels(&mut self, sources: &'a crate::assembly::WorkspaceSources) {
+        for (page, prepared) in sources.prepared_pages() {
+            let Some(plan) = prepared
+                .preparation()
+                .filter(|plan| plan.execution_eligible)
+            else {
+                continue;
+            };
+            for cell in &plan.cells {
+                let options = &cell.options;
+                if options.execution.eval.value
+                    && let Some(parent) = crate::documents::cross_references::panel_parent(options)
+                {
+                    let count = options.fig_subcap.value.len();
+                    self.pending
+                        .entry(parent.to_owned())
+                        .or_default()
+                        .push((page, (count != 0).then_some(count)));
+                }
+            }
+        }
+    }
+
+    pub(super) fn pending_panels(&self, key: &str) -> impl Iterator<Item = &'a str> + Clone {
+        let pending = key.rsplit_once('-').and_then(|(parent, suffix)| {
+            if suffix.starts_with(['0', '+']) {
+                return None;
+            }
+            Some((self.pending.get(parent)?, suffix.parse::<usize>().ok()?))
+        });
+        pending.into_iter().flat_map(|(pages, index)| {
+            pages.iter().filter_map(move |&(page, count)| {
+                count.is_none_or(|limit| index <= limit).then_some(page)
+            })
+        })
     }
 
     pub(crate) fn resolve(&self, source: &DocumentIdentity, key: &str) -> Option<ReferenceTarget> {
@@ -93,12 +134,19 @@ impl<'a> CrossReferences<'a> {
         if !is_qmd(source) {
             return None;
         }
-        if self.number(page, key).is_some() {
+        let pending = self.pending_panels(key);
+        if self.number(page, key).is_some() || pending.clone().any(|id| id == page) {
             return Some(ReferenceTarget::Anchor {
                 fragment: key.into(),
             });
         }
-        let candidates = self.targets.get(key)?;
+        let candidates = self
+            .targets
+            .get(key)
+            .into_iter()
+            .flatten()
+            .copied()
+            .chain(pending);
         let target = |page: &str| ReferenceTarget::Page {
             page: page.into(),
             fragment: Some(key.into()),
@@ -109,23 +157,21 @@ impl<'a> CrossReferences<'a> {
             && self.workspace.package_releases.contains_key(package)
         {
             let mut same_release = candidates
-                .iter()
-                .filter(|&&id| self.workspace.pages[id].owner == source.owner);
-            if let Some(&first) = same_release.next() {
+                .clone()
+                .filter(|&id| self.workspace.pages[id].owner == source.owner);
+            if let Some(first) = same_release.next() {
                 return same_release.next().is_none().then(|| target(first));
             }
         }
-        let mut current = candidates
-            .iter()
-            .filter(|&&id| match &self.workspace.pages[id].owner {
-                ContentOwner::Project => true,
-                ContentOwner::Package { package } => self
-                    .workspace
-                    .package_releases
-                    .get(package)
-                    .is_none_or(|release| release.latest),
-            });
-        let &first = current.next()?;
+        let mut current = candidates.filter(|&id| match &self.workspace.pages[id].owner {
+            ContentOwner::Project => true,
+            ContentOwner::Package { package } => self
+                .workspace
+                .package_releases
+                .get(package)
+                .is_none_or(|release| release.latest),
+        });
+        let first = current.next()?;
         current.next().is_none().then(|| target(first))
     }
 

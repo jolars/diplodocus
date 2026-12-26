@@ -979,3 +979,37 @@ fn executable_listing_options_validate_labels_and_share_the_page_anchor_namespac
         assert_eq!(conflict.parsed.diagnostics[0].related_spans.len(), 1);
     }
 }
+
+#[test]
+fn automatic_subcaptions_preserve_precedence_and_do_not_set_a_count() {
+    for (inline, hashpipe, automatic, expected) in [
+        ("", "true", true, vec![]),
+        (
+            "fig-subcap=true",
+            "[first, second]",
+            false,
+            vec!["first", "second"],
+        ),
+        ("", "[]", false, vec![]),
+    ] {
+        let source = format!(
+            "```{{python {inline}}}\n#| label: fig-example\n#| fig-subcap: {hashpipe}\npass\n```\n"
+        );
+        let prepared = prepare(&source, true).preparation.unwrap();
+        let options = &prepared.cells[0].options;
+        assert_eq!(
+            options
+                .presentation
+                .as_ref()
+                .is_some_and(|p| p.auto_subcaptions),
+            automatic
+        );
+        assert_eq!(options.fig_subcap.value, expected);
+        assert!(matches!(
+            options.fig_subcap.origin,
+            OptionOrigin::Hashpipe { .. }
+        ));
+    }
+    let invalid = "```{python}\n#| fig-subcap: 'true'\npass\n```\n";
+    assert!(prepare(invalid, true).preparation.is_none());
+}

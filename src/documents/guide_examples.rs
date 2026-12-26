@@ -396,6 +396,7 @@ fn project_qmd(
             span,
         });
         if !outputs.is_empty() {
+            let mut figure = 0;
             blocks.push(Block::Container {
                 kind: DocumentContainerKind::GeneratedOutput,
                 identifier: None,
@@ -404,13 +405,22 @@ fn project_qmd(
                     .map(|output| {
                         let mut block = super::documenter::rendered_output(output, span);
                         if let Block::Paragraph { inlines, .. } = &mut block
-                            && let [Inline::Image { alt, .. }] = inlines.as_mut_slice()
-                            && let Some(value) = &prepared.options.fig_alt.value
+                            && let [
+                                Inline::Image {
+                                    alt, attributes, ..
+                                },
+                            ] = inlines.as_mut_slice()
                         {
-                            alt.push(Inline::Text {
-                                value: value.clone(),
-                                span,
-                            });
+                            attributes.identifier =
+                                super::cross_references::panel_id(&prepared.options, figure)
+                                    .map(|value| SpannedString { value, span });
+                            figure += 1;
+                            if let Some(value) = &prepared.options.fig_alt.value {
+                                alt.push(Inline::Text {
+                                    value: value.clone(),
+                                    span,
+                                });
+                            }
                         }
                         block
                     })

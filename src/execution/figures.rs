@@ -76,7 +76,7 @@ pub fn validate_figure_options(
     }
 }
 
-fn selected_figure(output: &ExecutionOutput) -> bool {
+pub(crate) fn selected_figure(output: &ExecutionOutput) -> bool {
     matches!(
         output.output.representations.first(),
         Some(OutputRepresentation::Asset { media_type, .. })

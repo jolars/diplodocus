@@ -35,7 +35,28 @@ pub(super) fn listing<'a>(
     Some(Listing { id, title })
 }
 
-pub(super) fn figure(image: &str, options: &EffectiveCellOptions, index: usize) -> String {
+pub(super) fn subcaption(options: &EffectiveCellOptions, index: usize) -> Option<String> {
+    let caption = options.fig_subcap.value.get(index);
+    let automatic = options
+        .presentation
+        .as_ref()
+        .is_some_and(|p| p.auto_subcaptions);
+    if !automatic && crate::documents::cross_references::panel_parent(options).is_none() {
+        return caption.cloned();
+    }
+    let letter = crate::documents::cross_references::panel_letter(index);
+    Some(match caption.filter(|s| !s.is_empty()) {
+        Some(text) => format!("({letter}) {text}"),
+        None => format!("({letter})"),
+    })
+}
+
+pub(super) fn figure(
+    image: &str,
+    options: &EffectiveCellOptions,
+    index: usize,
+    id: Option<&str>,
+) -> String {
     let presentation = options.presentation.as_deref();
     let align = match presentation.and_then(|s| s.alignment.or(s.layout_align)) {
         Some(FigureAlignment::Left) => "left",
@@ -64,11 +85,13 @@ pub(super) fn figure(image: &str, options: &EffectiveCellOptions, index: usize) 
         }
     }
     let mut html = format!(
-        r#"<figure class="output-figure figure-{align}" style="{}">{image}"#,
+        r#"<figure class="output-figure figure-{align}"{} style="{}">{image}"#,
+        id.map(|id| format!(r#" id="{}""#, escape(id)))
+            .unwrap_or_default(),
         escape(&style)
     );
-    if let Some(caption) = options.fig_subcap.value.get(index) {
-        write!(html, "<figcaption>{}</figcaption>", escape(caption)).unwrap();
+    if let Some(caption) = subcaption(options, index) {
+        write!(html, "<figcaption>{}</figcaption>", escape(&caption)).unwrap();
     }
     html.push_str("</figure>");
     html

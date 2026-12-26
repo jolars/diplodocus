@@ -5,7 +5,8 @@ fig-height: 2
 
 # Comparing fitted trends
 
-Both models predict the same four observations. See @fig-trends and @tbl-errors.
+Compare the linear fit in @fig-trends-1 with the curved fit in @fig-trends-2.
+See @fig-trends and @tbl-errors for the predictions and errors.
 
 ```{python}
 #| echo: false

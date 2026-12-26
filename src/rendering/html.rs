@@ -2804,6 +2804,7 @@ impl Renderer<'_, '_> {
                                     &self.image(image, false, false)?,
                                     options,
                                     figures,
+                                    None,
                                 );
                                 figures += 1;
                                 slot
@@ -3424,7 +3425,13 @@ impl Renderer<'_, '_> {
                                 self.standalone
                             )?
                         );
-                        slot = super::outputs::figure(&image, options, figure);
+                        let panel = cell.subfigures.get(figure).filter(|_| embed.is_none());
+                        slot = super::outputs::figure(
+                            &image,
+                            options,
+                            figure,
+                            panel.map(String::as_str),
+                        );
                         figure += 1;
                     }
                 }

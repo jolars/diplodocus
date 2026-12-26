@@ -502,6 +502,9 @@ pub struct CodeCell {
     /// Execution outputs in event order; absent for unexecuted authored cells.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outputs: Vec<CellOutput>,
+    /// Addressable panels in visible figure order after execution.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subfigures: Vec<String>,
     /// Envelope around the executable source segments.
     pub code_span: Option<SourceSpan>,
     /// Full fenced-cell range.

@@ -964,16 +964,21 @@ impl Markdown<'_, '_> {
                         if let Block::CodeBlock { source, .. } = block {
                             output.push_str(&fence(source, "text"));
                         } else {
-                            output.push_str(&self.blocks(std::slice::from_ref(block))?);
                             if let Block::Paragraph { inlines, .. } = block
-                                && matches!(inlines.as_slice(), [Inline::Image { .. }])
+                                && let [Inline::Image { attributes, .. }] = inlines.as_slice()
                             {
+                                if let Some(id) = &attributes.identifier {
+                                    anchor(&mut output, &id.value);
+                                }
+                                output.push_str(&self.blocks(std::slice::from_ref(block))?);
                                 if let Some(caption) =
-                                    options.and_then(|o| o.fig_subcap.value.get(figures))
+                                    options.and_then(|o| super::outputs::subcaption(o, figures))
                                 {
-                                    writeln!(output, "{}\n", escape(caption)).unwrap();
+                                    writeln!(output, "{}\n", escape(&caption)).unwrap();
                                 }
                                 figures += 1;
+                            } else {
+                                output.push_str(&self.blocks(std::slice::from_ref(block))?);
                             }
                         }
                     }
@@ -1369,10 +1374,14 @@ impl Markdown<'_, '_> {
                         let alt = options
                             .and_then(|o| o.fig_alt.value.as_deref())
                             .unwrap_or("");
+                        if let Some(id) = cell.subfigures.get(figures).filter(|_| embed.is_none()) {
+                            anchor(&mut output, id);
+                        }
                         writeln!(output, "![{}]({})\n", escape(alt), link_url(&url)).unwrap();
-                        if let Some(caption) = options.and_then(|o| o.fig_subcap.value.get(figures))
+                        if let Some(caption) =
+                            options.and_then(|o| super::outputs::subcaption(o, figures))
                         {
-                            writeln!(output, "{}\n", escape(caption)).unwrap();
+                            writeln!(output, "{}\n", escape(&caption)).unwrap();
                         }
                         figures += 1;
                     }

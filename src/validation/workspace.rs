@@ -440,13 +440,21 @@ impl ResolutionError {
 /// This operation never discovers a kernel, runs authored code, reads an
 /// execution cache, or publishes output. It checks only outputs already present.
 pub fn resolve_workspace(sources: &WorkspaceSources) -> Result<ResolvedWorkspace, ResolutionError> {
-    resolve(sources, sources.native_assets.clone(), false)
+    resolve(
+        sources,
+        sources.native_assets.clone(),
+        ResolutionPhase::Source,
+    )
 }
 
 pub(crate) fn resolve_bundle(
     sources: &WorkspaceSources,
 ) -> Result<ResolvedWorkspace, ResolutionError> {
-    resolve(sources, sources.native_assets.clone(), true)
+    resolve(
+        sources,
+        sources.native_assets.clone(),
+        ResolutionPhase::Bundle,
+    )
 }
 
 /// Resolve executed documents and copy their verified final staged asset bytes.
@@ -493,7 +501,7 @@ pub fn resolve_executed_workspace(
             );
         }
     }
-    resolve(executed.sources(), generated, false)
+    resolve(executed.sources(), generated, ResolutionPhase::Executed)
 }
 
 struct DocumentContext<'a> {
@@ -504,10 +512,17 @@ struct DocumentContext<'a> {
     entity: DiagnosticEntity,
 }
 
+#[derive(PartialEq, Eq)]
+enum ResolutionPhase {
+    Source,
+    Bundle,
+    Executed,
+}
+
 fn resolve(
     sources: &WorkspaceSources,
     generated: BTreeMap<DiagnosticPath, ContentAsset>,
-    bundle_export: bool,
+    phase: ResolutionPhase,
 ) -> Result<ResolvedWorkspace, ResolutionError> {
     sources.revalidate()?;
     let workspace = sources.workspace();
@@ -710,8 +725,12 @@ fn resolve(
             }
         }
     }
+    let mut cross_references = super::CrossReferences::new(workspace);
+    if phase == ResolutionPhase::Source {
+        cross_references.allow_pending_panels(sources);
+    }
     let mut resolution = Resolver {
-        cross_references: super::CrossReferences::new(workspace),
+        cross_references,
         sources,
         pages,
         release_pages,
@@ -950,6 +969,31 @@ fn resolve(
         .map(|component| component.id.as_str())
         .collect();
     for context in documents {
+        if let DocumentIdentity::Page { page } = &context.identity
+            && let Some(prepared) = sources.prepared_pages().get(page)
+            && let Some(plan) = prepared.preparation()
+            && let Some((id, span)) = crate::documents::cross_references::panel_conflict(
+                &context.document.document.blocks,
+                plan,
+                phase == ResolutionPhase::Executed,
+            )
+        {
+            let mut diagnostic = Diagnostic::new(
+                DiagnosticCode::InvalidFigureOptions,
+                Severity::Error,
+                format!(
+                    "Generated subfigure `{id}` conflicts with an authored anchor on this page."
+                ),
+            )
+            .with_entity(context.entity.clone())
+            .with_source(DiagnosticSource::Repository {
+                repository: prepared.location.repository.clone(),
+                path: prepared.location.path.clone(),
+            });
+            diagnostic.span = Some(span);
+            crate::assembly::remap_include_diagnostic(&mut diagnostic, &prepared.source_ranges);
+            resolution.result.diagnostics.insert(diagnostic);
+        }
         if !workspace.release_capture
             && let Err(error) = crate::components::validate_blocks(
                 &context.document.document.blocks,
@@ -1022,7 +1066,9 @@ fn resolve(
                     } else {
                         Ok(reference.target.clone())
                     }
-                } else if deferred && (bundle_export || workspace.release_capture) {
+                } else if deferred
+                    && (phase == ResolutionPhase::Bundle || workspace.release_capture)
+                {
                     return;
                 } else {
                     resolution.reference(&context, kind, spelling, generated)
@@ -1176,6 +1222,14 @@ struct Resolver<'a> {
 }
 
 impl Resolver<'_> {
+    fn has_anchor(&self, document: &DocumentIdentity, fragment: &str) -> bool {
+        self.anchors
+            .get(document)
+            .is_some_and(|ids| ids.contains(fragment))
+            || matches!(document, DocumentIdentity::Page { page }
+                if self.cross_references.pending_panels(fragment).any(|id| id == page))
+    }
+
     fn repository_id<'a>(&'a self, context: &'a DocumentContext<'_>) -> Option<&'a str> {
         context
             .document
@@ -1430,12 +1484,7 @@ impl Resolver<'_> {
             .map_err(|_| invalid)?;
         if file.is_empty() {
             let fragment = fragment.filter(|f| !f.is_empty()).ok_or(invalid)?;
-            if kind == ReferenceKind::Image
-                || !self
-                    .anchors
-                    .get(&context.identity)
-                    .is_some_and(|a| a.contains(&fragment))
-            {
+            if kind == ReferenceKind::Image || !self.has_anchor(&context.identity, &fragment) {
                 return Err(invalid);
             }
             return Ok(ReferenceTarget::Anchor { fragment });
@@ -1594,10 +1643,7 @@ impl Resolver<'_> {
             };
             if let Some(fragment) = &fragment
                 && !fragment.is_empty()
-                && !self
-                    .anchors
-                    .get(&DocumentIdentity::Page { page: page.clone() })
-                    .is_some_and(|a| a.contains(fragment))
+                && !self.has_anchor(&DocumentIdentity::Page { page: page.clone() }, fragment)
             {
                 return Err(invalid);
             }
