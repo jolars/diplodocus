@@ -46,7 +46,8 @@ main {
   width: 100%;
   max-width: 52rem;
   min-width: 0;
-  padding: 2rem 2.5rem 4rem;
+  --article-gutter: 2.5rem;
+  padding: 2rem var(--article-gutter) 4rem;
   overflow-wrap: anywhere;
 }
 
@@ -73,7 +74,7 @@ main {
   main {
     grid-row: 1;
     justify-self: center;
-    padding-inline: 3.5rem;
+    --article-gutter: 3.5rem;
   }
 }
 
@@ -99,7 +100,8 @@ main {
 
   main {
     grid-column: 1 / -1;
-    padding: 1.5rem 1rem 3rem;
+    --article-gutter: 1rem;
+    padding: 1.5rem var(--article-gutter) 3rem;
   }
 }
 
@@ -154,4 +156,13 @@ main {
     margin-left: 0;
     text-align: left;
   }
+}
+
+/* Only top-level blocks can borrow the main column's gutters. */
+main > .column-page {
+  margin-inline: calc(-.5 * var(--article-gutter));
+}
+
+main > .column-screen {
+  margin-inline: calc(-1 * var(--article-gutter));
 }

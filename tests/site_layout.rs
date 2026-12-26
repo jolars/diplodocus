@@ -99,3 +99,34 @@ content:
         }
     }
 }
+
+#[test]
+fn article_layout_survives_offline_rendering() {
+    let root = support::TestWorkspace::new();
+    root.write(
+        "diplodocus.yaml",
+        "project: {name: Article}\ncontent: [{path: docs, mount: guide, format: qmd}]\n",
+    );
+    root.write(
+        "docs/index.qmd",
+        include_str!("fixtures/article-layout.qmd"),
+    );
+    let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+    let snapshot = Snapshot::from_sources(&sources, &resolve_workspace(&sources).unwrap()).unwrap();
+    let portable = support::TestWorkspace::new();
+    let path = portable.path().join("snapshot.sqlite");
+    snapshot.publish(&path).unwrap();
+    drop((sources, root));
+    let snapshot = Snapshot::load(path).unwrap();
+    let site = Site::new(&snapshot).unwrap();
+    let rendered = render_site(&site).unwrap();
+    let fragments = render_fragments(&site).unwrap();
+    for output in [&rendered, &fragments] {
+        let html = std::str::from_utf8(&output.files()["guide/index.html"].bytes).unwrap();
+        assert!(html.contains(r#"<div class="column-page" id="prediction-code">"#));
+        assert!(html.contains(r#"<div class="column-screen">"#));
+    }
+    let markdown = std::str::from_utf8(&rendered.files()["guide/index.md"].bytes).unwrap();
+    assert!(markdown.contains("model.predict") && markdown.contains("mean_absolute_error"));
+    assert!(!markdown.contains("column-screen"));
+}

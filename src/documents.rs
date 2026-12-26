@@ -520,7 +520,9 @@ impl AdapterContext<'_> {
             BlockNode::FencedDiv(div) => {
                 if self.qmd_syntax
                     && let Some(attrs) = div.attributes().map(attributes)
-                    && let Some(kind) = self.conditional(&attrs, span(fallback_range))
+                    && let Some(kind) = self
+                        .column_kind(&attrs, span(fallback_range))
+                        .or_else(|| self.conditional(&attrs, span(fallback_range)))
                 {
                     return Some(Block::Container {
                         kind,

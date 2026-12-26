@@ -2652,6 +2652,8 @@ impl Renderer<'_, '_> {
                         continue;
                     }
                     let (tag, class) = match kind {
+                        DocumentContainerKind::PageColumn => ("div", "column-page"),
+                        DocumentContainerKind::ScreenColumn => ("div", "column-screen"),
                         DocumentContainerKind::Conditional { html: false, .. } => continue,
                         DocumentContainerKind::Conditional { html: true, .. } => {
                             ("div", "content-visible")

@@ -45,7 +45,8 @@ body:is([data-layout=home], [data-layout=wide], [data-layout=full]) {
 [data-layout=full] main {
   max-width: 76rem;
   margin: 0 auto;
-  padding-inline: 2.5rem;
+  --article-gutter: 2.5rem;
+  padding-inline: var(--article-gutter);
   padding-bottom: 5rem;
 }
 
@@ -59,7 +60,8 @@ body:is([data-layout=home], [data-layout=wide], [data-layout=full]) {
 
 [data-layout=full] main {
   max-width: none;
-  padding-inline: var(--page-gutter);
+  --article-gutter: var(--page-gutter);
+  padding-inline: var(--article-gutter);
 }
 
 .home-hero {
@@ -226,7 +228,8 @@ a.home-feature:hover {
   .home-page,
   [data-layout=wide] main,
   [data-layout=full] main {
-    padding-inline: 1.5rem;
+    --article-gutter: 1.5rem;
+    padding-inline: var(--article-gutter);
     padding-bottom: 3rem;
   }
 
@@ -235,7 +238,8 @@ a.home-feature:hover {
   }
 
   [data-layout=full] main {
-    padding-inline: var(--page-gutter);
+    --article-gutter: var(--page-gutter);
+    padding-inline: var(--article-gutter);
   }
 
   .home-hero {

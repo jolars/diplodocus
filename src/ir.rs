@@ -356,6 +356,10 @@ impl Block {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DocumentContainerKind {
+    /// A block extending partway into the article gutters.
+    PageColumn,
+    /// A block spanning the available article width.
+    ScreenColumn,
     /// Visibility of a Quarto conditional div in each generated output.
     Conditional {
         /// Show this div in HTML.

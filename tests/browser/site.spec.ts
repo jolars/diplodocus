@@ -2495,3 +2495,17 @@ test("QMD plots share a row on desktop and stack on mobile", async ({ page }, in
   await fitsViewport(page);
   await capture(page, info, "output-layout", false);
 });
+
+test("QMD article layouts stay inside the navigation", async ({ page }, info) => {
+  await page.goto("/console-output/article-layout.html");
+  const main = (await page.locator("main").boundingBox())!;
+  const text = (await page.locator("main > p").first().boundingBox())!;
+  const wide = (await page.locator(".column-page").boundingBox())!;
+  const screen = (await page.locator(".column-screen").boundingBox())!;
+  expect(wide.width).toBeGreaterThan(text.width);
+  expect(screen.width).toBeGreaterThan(wide.width);
+  expect(screen.x).toBeGreaterThanOrEqual(main.x);
+  expect(screen.x + screen.width).toBeLessThanOrEqual(main.x + main.width + 1);
+  await fitsViewport(page);
+  await capture(page, info, "article-layout");
+});

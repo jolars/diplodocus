@@ -53,3 +53,31 @@ impl PageLayout {
         }))
     }
 }
+
+impl super::AdapterContext<'_> {
+    pub(super) fn column_kind(
+        &mut self,
+        attributes: &crate::ir::Attributes,
+        span: crate::ir::SourceSpan,
+    ) -> Option<crate::ir::DocumentContainerKind> {
+        use crate::ir::DocumentContainerKind;
+        let kind = attributes
+            .classes
+            .iter()
+            .find_map(|class| match class.value.as_str() {
+                "column-page" => Some(DocumentContainerKind::PageColumn),
+                "column-screen" => Some(DocumentContainerKind::ScreenColumn),
+                _ => None,
+            })?;
+        if attributes.classes.len() != 1 || !attributes.key_values.is_empty() {
+            let mut diagnostic = Diagnostic::new(
+                DiagnosticCode::InvalidPageLayout,
+                Severity::Error,
+                "Use one column class per div. Nest other layouts inside it.",
+            );
+            diagnostic.span = Some(span);
+            self.diagnostics.push(diagnostic);
+        }
+        Some(kind)
+    }
+}

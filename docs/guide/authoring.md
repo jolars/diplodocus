@@ -855,6 +855,23 @@ Use `layout: full` when tables or plots need the same width as the navbar.
 Both wider layouts retain the navbar, search, and footer. At the site root,
 `presentation.home` takes precedence over the page layout.
 
+### Widen a block
+
+For a wide table, plot, or code example in a QMD page, use a top-level
+fenced div. The `.column-page` class extends halfway into the article’s
+gutters. Use `.column-screen` to fill both gutters. The sidebar and table
+of contents keep their space. Nested blocks stay within their parent.
+
+```markdown
+::: {.column-page}
+
+| Model | Training time | Prediction time | Accuracy |
+|-------|--------------:|----------------:|---------:|
+| Tree  |           2 s |            3 ms |      91% |
+
+:::
+```
+
 ## Tabsets
 
 Use a fenced div with the `.panel-tabset` class to present alternatives in tabs.
