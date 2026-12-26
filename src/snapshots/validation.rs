@@ -431,6 +431,19 @@ impl Snapshot {
                     kind == reference.kind && spelling == reference.spelling,
                     "reference association",
                 )?;
+                if kind == ReferenceKind::Embed {
+                    let (file, selector) = spelling
+                        .split_once('#')
+                        .ok_or(SnapshotError::Invalid("embed selector"))?;
+                    let valid = match &reference.target {
+                        ReferenceTarget::Notebook { .. } => file.ends_with(".ipynb"),
+                        ReferenceTarget::Page {
+                            fragment: Some(id), ..
+                        } => file.ends_with(".qmd") && !id.is_empty(),
+                        _ => false,
+                    };
+                    require(valid && !selector.is_empty(), "embed target")?;
+                }
                 if kind == ReferenceKind::CrossReference {
                     require(
                         !generated_output
@@ -478,9 +491,16 @@ impl Snapshot {
                             "semantic reference",
                         )?;
                     }
+                    ReferenceTarget::Notebook { cells } => require(
+                        kind == ReferenceKind::Embed
+                            && !cells.is_empty()
+                            && cells.iter().all(crate::documents::embeds::valid_cell),
+                        "notebook cell",
+                    )?,
                     ReferenceTarget::Page { page, fragment } => {
                         require(
-                            kind == ReferenceKind::Link && workspace.pages.contains_key(page),
+                            matches!(kind, ReferenceKind::Link | ReferenceKind::Embed)
+                                && workspace.pages.contains_key(page),
                             "page reference",
                         )?;
                         if let Some(fragment) = fragment
@@ -613,7 +633,10 @@ impl Snapshot {
                     && *digest == asset.fingerprint.value,
                 "asset bytes",
             )?;
-            if asset.media_type != "application/octet-stream" {
+            if !matches!(
+                asset.media_type.as_str(),
+                "application/octet-stream" | "video/mp4" | "video/webm" | "video/ogg"
+            ) {
                 validate_authored_image_bytes(&asset.media_type, &asset.bytes)
                     .map_err(|_| SnapshotError::Invalid("asset media"))?;
             }

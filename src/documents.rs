@@ -25,6 +25,7 @@ use crate::ir::{
 };
 pub(crate) mod cross_references;
 pub(crate) mod documenter;
+pub(crate) mod embeds;
 pub(crate) mod figures;
 pub(crate) mod footnotes;
 mod fragments;
@@ -391,6 +392,32 @@ impl AdapterContext<'_> {
         let fallback_kind = format!("{:?}", block.syntax_kind());
         let fallback_raw = block.source_text();
         let fallback_range = block.text_range();
+        if self.authored_figures
+            && matches!(block, BlockNode::Paragraph(_) | BlockNode::Plain(_))
+            && let Some(result) = embeds::parse(
+                fallback_raw.trim(),
+                span(fallback_range),
+                self.resource_target,
+            )
+        {
+            return Some(match result {
+                Ok(block) => block,
+                Err(message) => {
+                    let mut diagnostic = Diagnostic::new(
+                        DiagnosticCode::UnsupportedAuthoredSyntax,
+                        Severity::Error,
+                        message,
+                    );
+                    diagnostic.span = Some(span(fallback_range));
+                    self.diagnostics.push(diagnostic);
+                    Block::Unsupported {
+                        source_kind: fallback_kind,
+                        raw: fallback_raw,
+                        span: span(fallback_range),
+                    }
+                }
+            });
+        }
         match block {
             BlockNode::YamlMetadata(metadata) if self.fragment => {
                 Some(self.unsupported_syntax(metadata.syntax()))

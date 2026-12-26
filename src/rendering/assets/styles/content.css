@@ -779,3 +779,16 @@ button.code-marker {
     padding: 3rem 1rem 1rem;
   }
 }
+
+.embedded-video,
+.notebook-image {
+  display: block;
+  max-width: 100%;
+  margin: 1.5rem auto;
+  border: 0;
+}
+
+.embedded-video {
+  background: #111;
+  border-radius: .5rem;
+}

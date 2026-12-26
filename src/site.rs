@@ -1289,6 +1289,7 @@ impl<'a> Site<'a> {
 
     pub(crate) fn target(&self, from: &str, target: &ReferenceTarget) -> Result<String, SiteError> {
         let (route, fragment) = match target {
+            ReferenceTarget::Notebook { .. } => return Err(SiteError::Evidence),
             ReferenceTarget::External { url } => return Ok(url.clone()),
             ReferenceTarget::Repository { .. } => {
                 return crate::validation::repository_target_url(self.workspace, target)
@@ -1343,6 +1344,9 @@ impl<'a> Site<'a> {
             "image/png" => "png",
             "image/jpeg" => "jpg",
             "image/svg+xml" => "svg",
+            "video/mp4" => "mp4",
+            "video/webm" => "webm",
+            "video/ogg" => "ogv",
             _ => "bin",
         };
         Ok(format!("assets/{digest}.{extension}"))

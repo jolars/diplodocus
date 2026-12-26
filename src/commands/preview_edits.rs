@@ -61,6 +61,15 @@ impl PreviewSources {
                 shared.insert(prepared.path.clone());
             }
         }
+        // Editing a selected cell also changes every page that embeds it.
+        for reference in resolved.records().iter().flat_map(|doc| &doc.references) {
+            if reference.kind == validation::ReferenceKind::Embed
+                && let validation::ReferenceTarget::Page { page, .. } = &reference.target
+                && let Some(prepared) = sources.prepared_pages().get(page)
+            {
+                shared.insert(prepared.path.clone());
+            }
+        }
         let shared_targets: BTreeSet<_> = resolved.shared_file_targets().collect();
         let dependencies = sources.preview_dependencies();
         for (id, prepared) in sources.prepared_pages() {

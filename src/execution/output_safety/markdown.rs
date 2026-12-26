@@ -407,7 +407,8 @@ impl Live<'_> {
                         raw,
                         span,
                     },
-                    Block::ApiDocumentation { .. }
+                    Block::Embed { .. }
+                    | Block::ApiDocumentation { .. }
                     | Block::CodeBlock {
                         presentation: Some(_),
                         ..

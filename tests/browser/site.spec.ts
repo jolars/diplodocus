@@ -2453,3 +2453,22 @@ test("QMD diagrams render without JavaScript or remote requests", async ({ brows
     await page.close();
   }
 });
+
+test("QMD embeds reuse selected outputs and fit the viewport", async ({ page }, info) => {
+  await page.route("https://www.youtube-nocookie.com/**", route => route.fulfill({
+    contentType: "text/html",
+    body: '<body style="display:grid;place-items:center;background:#152233;color:white;font:18px system-ui">Project walkthrough</body>',
+  }));
+  await page.goto("/console-output/embeds.html");
+  const player = page.locator("iframe.embedded-video");
+  await expect(player).toHaveAttribute("title", "Project walkthrough");
+  await expect(player).toHaveAttribute("src", "https://www.youtube-nocookie.com/embed/abc-123");
+  const cells = page.locator(".code-cell");
+  await expect(cells).toHaveCount(2);
+  await expect(cells.first()).toContainText("print(19 + 23)");
+  await expect(cells.first()).toContainText("42");
+  await expect(cells.last()).toContainText("second line");
+  await expect(cells.last()).not.toContainText("print(");
+  await fitsViewport(page);
+  await capture(page, info, "embeds", false);
+});

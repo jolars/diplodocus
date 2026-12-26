@@ -3,6 +3,7 @@
 Code keeps its shaded background and syntax colors. Results appear separately.
 
 ```{python}
+#| label: console-example
 print('  <result>& "quoted"\n    second line')
 ```
 

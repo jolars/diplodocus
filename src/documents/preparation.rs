@@ -229,7 +229,8 @@ impl PreparationContext<'_> {
                     self.inlines(inlines);
                 }
                 Block::Paragraph { inlines, .. } => self.inlines(inlines),
-                Block::ApiDocumentation { .. }
+                Block::Embed { .. }
+                | Block::ApiDocumentation { .. }
                 | Block::ThematicBreak { .. }
                 | Block::CodeBlock { .. }
                 | Block::Unsupported { .. }

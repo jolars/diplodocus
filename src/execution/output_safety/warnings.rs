@@ -82,7 +82,7 @@ fn visit_blocks<'a>(
                 }
             }
             Block::ThematicBreak { .. } | Block::CodeBlock { .. } => {}
-            Block::CodeCell(_) | Block::DisplayMath { .. } => {
+            Block::Embed { .. } | Block::CodeCell(_) | Block::DisplayMath { .. } => {
                 return Err(RestoreRejection::Structure);
             }
         }

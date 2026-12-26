@@ -2538,6 +2538,7 @@ impl Renderer<'_, '_> {
                     });
             }
             match block {
+                Block::Embed { target, kind, .. } => html.push_str(&self.embed(target, kind)?),
                 Block::ApiDocumentation {
                     item,
                     selection,
@@ -2932,7 +2933,7 @@ impl Renderer<'_, '_> {
                     });
                 }
                 Block::CodeCell(cell) => {
-                    html.push_str(&self.code_cell(cell, annotations.as_ref())?)
+                    html.push_str(&self.code_cell(cell, annotations.as_ref(), None)?)
                 }
                 Block::Table {
                     caption,
@@ -3124,16 +3125,113 @@ impl Renderer<'_, '_> {
             .presented(source, language, &settings, markers)
     }
 
+    fn embed(&mut self, target: &str, kind: &EmbedKind) -> Result<String, SiteError> {
+        use super::embeds::{self, Selection};
+        use crate::documents::embeds::{Video, video};
+        if let EmbedKind::Video {
+            title,
+            label,
+            width,
+            height,
+            aspect: (w, h),
+            start,
+        } = kind
+        {
+            let url = self.reference(ReferenceKind::Link, target)?;
+            let width = width
+                .or_else(|| height.and_then(|height| height.checked_mul(*w)?.checked_div(*h)))
+                .map(|width| format!("{width}px"))
+                .unwrap_or_else(|| "100%".into());
+            let attrs = format!(
+                r#"class="embedded-video" style="width:{width};aspect-ratio:{w}/{h}" title="{}" aria-label="{}""#,
+                escape(title),
+                escape(label)
+            );
+            return Ok(match video(target).ok_or(SiteError::Evidence)? {
+                Video::File => {
+                    let time = start.map(|s| format!("#t={s}")).unwrap_or_default();
+                    format!(
+                        r#"<video {attrs} controls preload="metadata" playsinline src="{}{time}"><a href="{}">{}</a></video>"#,
+                        escape(&url),
+                        escape(&url),
+                        escape(title)
+                    )
+                }
+                Video::Player(mut player) => {
+                    if let Some(start) = start
+                        && player.starts_with("https://www.youtube-nocookie.com/")
+                    {
+                        write!(player, "?start={start}").unwrap();
+                    }
+                    format!(
+                        r#"<iframe {attrs} src="{}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>"#,
+                        escape(&player)
+                    )
+                }
+            });
+        }
+        match embeds::select(self.site, self.resolved, target)? {
+            Selection::Notebook(cells) => {
+                let mut html = String::new();
+                for cell in cells {
+                    let (source, output) = embeds::visibility(kind, &cell.outputs);
+                    html.push_str("<div class=\"code-cell\">");
+                    if source {
+                        html.push_str(&self.highlighter.render(&cell.source, Some(&cell.language)));
+                    }
+                    if output {
+                        for value in &cell.outputs {
+                            match value {
+                                NotebookOutput::Text { text } => {
+                                    html.push_str(&render_console_output(text))
+                                }
+                                NotebookOutput::Image { media_type, data } => {
+                                    write!(
+                                        html,
+                                        r#"<img class="notebook-image" alt="Notebook output" src="data:{};base64,{}">"#,
+                                        escape(media_type),
+                                        escape(data)
+                                    ).unwrap()
+                                }
+                            }
+                        }
+                    }
+                    html.push_str("</div>");
+                }
+                Ok(html)
+            }
+            Selection::Page {
+                route,
+                page,
+                ordinal,
+            } => {
+                let mut renderer = Renderer {
+                    page,
+                    resolved: page.resolved,
+                    document_route: route,
+                    cell: ordinal,
+                    headings: Vec::new(),
+                    identifiers: BTreeSet::new(),
+                    document_navigation: false,
+                    tab_icons: self.tab_icons,
+                    ..*self
+                };
+                renderer.code_cell(&page.cells[ordinal].cell, None, Some(kind))
+            }
+        }
+    }
+
     fn code_cell(
         &mut self,
         cell: &CodeCell,
         annotations: Option<&super::annotations::Annotations>,
+        embed: Option<&EmbedKind>,
     ) -> Result<String, SiteError> {
         let ordinal = self.cell;
         self.cell += 1;
         let mut html = String::new();
         let executed = self.page.executed;
-        let (view, options) = if let Some(page) = executed {
+        let (mut view, options) = if let Some(page) = executed {
             let record = page
                 .record()
                 .cells
@@ -3151,9 +3249,13 @@ impl Renderer<'_, '_> {
         } else {
             return Ok(self.cell_source(cell, &cell.source, annotations));
         };
+        if let Some(kind) = embed {
+            super::embeds::restrict(&mut view, kind);
+        }
         let label = options
             .and_then(|o| o.label.value.as_ref())
-            .or_else(|| cell.identifier.as_ref().map(|s| &s.value));
+            .or_else(|| cell.identifier.as_ref().map(|s| &s.value))
+            .filter(|_| embed.is_none());
         write!(
             html,
             "<div class=\"code-cell\"{}>",

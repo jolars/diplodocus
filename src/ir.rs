@@ -133,10 +133,47 @@ pub struct Document {
     pub blocks: Vec<Block>,
 }
 
+/// Presentation of a standalone Quarto shortcode.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum EmbedKind {
+    /// Embed an approved video player or a video file.
+    Video {
+        /// Title and Markdown link text.
+        title: String,
+        /// Accessible player name.
+        label: String,
+        /// Optional display width in pixels.
+        width: Option<u32>,
+        /// Optional display height in pixels.
+        height: Option<u32>,
+        /// Responsive width and height proportions.
+        aspect: (u32, u32),
+        /// Start time in seconds.
+        start: Option<u32>,
+    },
+    /// Selected cells from a local QMD page or notebook.
+    Cell {
+        /// Whether to include source, defaulting to source when no outputs exist.
+        echo: Option<bool>,
+        /// Whether to show saved outputs.
+        output: bool,
+    },
+}
+
 /// A block in an authored document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Block {
+    /// A standalone Quarto video or selected notebook content.
+    Embed {
+        /// Resource path or URL including any cell selector.
+        target: String,
+        /// Display settings for this occurrence.
+        kind: Box<EmbedKind>,
+        /// Authored shortcode range.
+        span: SourceSpan,
+    },
     /// API documentation embedded by a static authored assembly directive.
     ApiDocumentation {
         /// Canonical item whose signatures and documentation are presented.
@@ -801,5 +838,35 @@ pub enum Inline {
         raw: String,
         /// Full source range.
         span: SourceSpan,
+    },
+}
+
+/// Portable, non-executable content selected from a Jupyter notebook.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotebookCell {
+    /// Validated code fence language.
+    pub language: String,
+    /// Source without the cell option preamble.
+    pub source: String,
+    /// Saved outputs in notebook order.
+    pub outputs: Vec<NotebookOutput>,
+}
+
+/// A safe display alternative from a saved notebook output.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum NotebookOutput {
+    /// Literal text, never interpreted as markup.
+    Text {
+        /// Output text.
+        text: String,
+    },
+    /// A validated raster image.
+    Image {
+        /// PNG or JPEG.
+        media_type: String,
+        /// Canonical base64 image payload.
+        data: String,
     },
 }

@@ -73,6 +73,7 @@ fn remap_inlines(inlines: &mut [Inline], offsets: &[usize]) {
 
 pub(crate) fn remap_block(block: &mut Block, offsets: &[usize]) {
     match block {
+        Block::Embed { span, .. } => remap(span, offsets),
         Block::Paragraph { inlines, span } => {
             remap(span, offsets);
             remap_inlines(inlines, offsets);

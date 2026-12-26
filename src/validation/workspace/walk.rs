@@ -7,6 +7,15 @@ pub(crate) fn references(
 ) {
     for block in blocks {
         match block {
+            Block::Embed { target, kind, span } => visit(
+                match kind.as_ref() {
+                    EmbedKind::Video { .. } => ReferenceKind::Link,
+                    EmbedKind::Cell { .. } => ReferenceKind::Embed,
+                },
+                target,
+                *span,
+                false,
+            ),
             Block::Paragraph { inlines, .. } | Block::Heading { inlines, .. } => {
                 inlines_references(inlines, generated, visit)
             }

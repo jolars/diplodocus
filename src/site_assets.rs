@@ -12,6 +12,9 @@ pub(crate) fn media_type(path: &str) -> &'static str {
     }
     match Path::new(path).extension().and_then(|value| value.to_str()) {
         Some("svg") => "image/svg+xml",
+        Some("mp4" | "m4v") => "video/mp4",
+        Some("webm") => "video/webm",
+        Some("ogv") => "video/ogg",
         Some("png") => "image/png",
         Some("jpg" | "jpeg") => "image/jpeg",
         Some("ico") => "image/x-icon",

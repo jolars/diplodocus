@@ -325,6 +325,44 @@ the lightbox with Escape. Without JavaScript, the image link opens the image
 directly. Images linked to another destination keep that link. Markdown exports
 preserve the images and captions in reading order.
 
+## Videos and notebook cells
+
+Put each shortcode in its own paragraph in a QMD page.
+
+```markdown
+{{< video media/tour.mp4 title="Project tour" width="640" >}}
+
+{{< video https://youtu.be/VIDEO_ID title="Walkthrough" start="30" >}}
+```
+
+Diplodocus copies local MP4, M4V, WebM, and OGV files into the site. You can
+also link to an HTTPS video file or a YouTube, Vimeo, or Brightcove player.
+Use `aria-label` to give the player a different accessible name. Set `width`
+and `height` in pixels or use `aspect-ratio="4x3"`. The default ratio is 16:9.
+For video files and YouTube, `start` gives the start time in seconds.
+Markdown exports link to the video.
+
+To reuse a calculation, select a labeled code cell in another QMD page in
+your site or a code cell in a local Jupyter notebook.
+
+```markdown
+{{< embed analysis.qmd#summary >}}
+
+{{< embed results.ipynb#totals echo=true >}}
+
+{{< embed results.ipynb#setup output=false >}}
+```
+
+The embed shows the available output by default. If there is no output, it
+shows the source. Use `echo=true` to show both or `output=false` to show only
+the source. QMD embeds respect the original page's visibility settings and
+reuse its execution results.
+
+Diplodocus reads saved notebook results without running the notebook. It
+looks for a cell ID first, then a label, then all cells with the matching
+tag in notebook order. It displays text, PNG, and JPEG output. It skips
+interactive HTML and JavaScript.
+
 ## Diagrams
 
 Use `{mermaid}` or `{dot}` in a Quarto Markdown guide to draw a diagram.

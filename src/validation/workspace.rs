@@ -43,7 +43,7 @@ pub(crate) fn external_url_allowed(kind: ReferenceKind, spelling: &str, generate
         ReferenceKind::Image => {
             !generated && matches!(url.scheme(), "https" | "http") && url.host_str().is_some()
         }
-        ReferenceKind::Semantic | ReferenceKind::CrossReference => false,
+        ReferenceKind::Embed | ReferenceKind::Semantic | ReferenceKind::CrossReference => false,
     }
 }
 
@@ -115,6 +115,11 @@ pub enum DocumentIdentity {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ReferenceTarget {
+    /// Selected, inert Jupyter notebook data.
+    Notebook {
+        /// Matching cells in their original order.
+        cells: Vec<crate::ir::NotebookCell>,
+    },
     /// Canonical API item, including callable-family identity.
     Item {
         /// Package-scoped identity.
@@ -164,6 +169,8 @@ pub enum ReferenceTarget {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ReferenceKind {
+    /// A selected cell in an authored page or Jupyter notebook.
+    Embed,
     /// Quarto-style reference to a numbered authored anchor.
     CrossReference,
     /// Code-only semantic reference.
@@ -1594,6 +1601,22 @@ impl Resolver<'_> {
             {
                 return Err(invalid);
             }
+            if kind == ReferenceKind::Embed {
+                let selector = fragment.as_deref().ok_or(invalid)?;
+                let prepared = self
+                    .sources
+                    .prepared_pages()
+                    .get(page)
+                    .and_then(|p| p.preparation())
+                    .ok_or(invalid)?;
+                if !prepared
+                    .cells
+                    .iter()
+                    .any(|cell| cell.options.label.value.as_deref() == Some(selector))
+                {
+                    return Err(invalid);
+                }
+            }
             return Ok(ReferenceTarget::Page {
                 page: page.clone(),
                 fragment,
@@ -1632,6 +1655,17 @@ impl Resolver<'_> {
             boundary,
         )
         .map_err(|_| invalid)?;
+        if kind == ReferenceKind::Embed {
+            if path.extension().and_then(|ext| ext.to_str()) != Some("ipynb") {
+                return Err(invalid);
+            }
+            let bytes = fs::read(&path).map_err(|_| invalid)?;
+            let cells =
+                crate::documents::embeds::notebook(&bytes, fragment.as_deref().ok_or(invalid)?)
+                    .ok_or(invalid)?;
+            self.observe_asset(candidate, path, boundary, fingerprint_bytes(&bytes))?;
+            return Ok(ReferenceTarget::Notebook { cells });
+        }
         let asset = self.collect_asset(candidate, path, boundary, kind)?;
         Ok(ReferenceTarget::Asset { asset, fragment })
     }
@@ -1654,6 +1688,9 @@ impl Resolver<'_> {
             Some("png") => "image/png",
             Some("jpeg" | "jpg") => "image/jpeg",
             Some("svg") => "image/svg+xml",
+            Some("mp4" | "m4v") => "video/mp4",
+            Some("webm") => "video/webm",
+            Some("ogv") => "video/ogg",
             _ => "application/octet-stream",
         };
         if (kind == ReferenceKind::Image || media_type.starts_with("image/"))
@@ -1675,6 +1712,18 @@ impl Resolver<'_> {
                 bytes,
             },
         )?;
+        self.observe_asset(candidate, path, boundary, fingerprint)?;
+        Ok(asset)
+    }
+
+    fn observe_asset(
+        &mut self,
+        candidate: PathBuf,
+        path: PathBuf,
+        boundary: &Path,
+        fingerprint: Fingerprint,
+    ) -> Result<(), DiagnosticCode> {
+        let invalid = DiagnosticCode::UnresolvedDocumentReference;
         let observation = AssetObservation {
             path,
             boundary: boundary.to_owned(),
@@ -1692,7 +1741,7 @@ impl Resolver<'_> {
         } else {
             self.result.inputs.insert(candidate, observation);
         }
-        Ok(asset)
+        Ok(())
     }
 }
 

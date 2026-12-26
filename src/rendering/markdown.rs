@@ -859,6 +859,7 @@ impl Markdown<'_, '_> {
                 .filter(|notes| notes.mode == "none");
             let display_source = removed.as_ref().map(|notes| notes.source.as_str());
             match node {
+                Block::Embed { target, kind, .. } => output.push_str(&self.embed(target, kind)?),
                 Block::ApiDocumentation {
                     item,
                     selection,
@@ -1046,7 +1047,7 @@ impl Markdown<'_, '_> {
                     language.as_deref().unwrap_or(""),
                     presentation.as_deref().and_then(|p| p.filename.as_deref()),
                 )),
-                Block::CodeCell(cell) => output.push_str(&self.cell(cell, display_source)?),
+                Block::CodeCell(cell) => output.push_str(&self.cell(cell, display_source, None)?),
                 Block::Table {
                     caption,
                     rows,
@@ -1156,10 +1157,63 @@ impl Markdown<'_, '_> {
         writeln!(output, "| {} |", markers.join(" | ")).unwrap();
     }
 
-    fn cell(&mut self, cell: &CodeCell, display_source: Option<&str>) -> Result<String, SiteError> {
+    fn embed(&mut self, target: &str, kind: &EmbedKind) -> Result<String, SiteError> {
+        use super::embeds::{self, Selection};
+        if let EmbedKind::Video { title, .. } = kind {
+            let url = self.reference(ReferenceKind::Link, target)?;
+            return Ok(format!("[{}]({})\n\n", escape(title), link_url(&url)));
+        }
+        match embeds::select(self.site, self.resolved, target)? {
+            Selection::Notebook(cells) => {
+                let mut md = String::new();
+                for cell in cells {
+                    let (source, output) = embeds::visibility(kind, &cell.outputs);
+                    if source {
+                        md.push_str(&fence(&cell.source, &cell.language));
+                    }
+                    if output {
+                        for value in &cell.outputs {
+                            match value {
+                                NotebookOutput::Text { text } => md.push_str(&fence(text, "text")),
+                                NotebookOutput::Image { media_type, data } => writeln!(
+                                    md,
+                                    "![Notebook output](data:{media_type};base64,{data})\n"
+                                )
+                                .unwrap(),
+                            }
+                        }
+                    }
+                }
+                Ok(md)
+            }
+            Selection::Page {
+                route,
+                page,
+                ordinal,
+            } => {
+                let mut renderer = Markdown {
+                    page,
+                    resolved: page.resolved,
+                    document_route: route,
+                    cell: ordinal,
+                    identifiers: BTreeSet::new(),
+                    headings: false,
+                    ..*self
+                };
+                renderer.cell(&page.cells[ordinal].cell, None, Some(kind))
+            }
+        }
+    }
+
+    fn cell(
+        &mut self,
+        cell: &CodeCell,
+        display_source: Option<&str>,
+        embed: Option<&EmbedKind>,
+    ) -> Result<String, SiteError> {
         let ordinal = self.cell;
         self.cell += 1;
-        let (view, options) = if let Some(executed) = self.page.executed {
+        let (mut view, options) = if let Some(executed) = self.page.executed {
             let record = executed
                 .record()
                 .cells
@@ -1183,9 +1237,13 @@ impl Markdown<'_, '_> {
             ));
         };
         let mut output = String::new();
+        if let Some(kind) = embed {
+            super::embeds::restrict(&mut view, kind);
+        }
         let label = options
             .and_then(|options| options.label.value.as_ref())
-            .or_else(|| cell.identifier.as_ref().map(|id| &id.value));
+            .or_else(|| cell.identifier.as_ref().map(|s| &s.value))
+            .filter(|_| embed.is_none());
         if let Some(label) = label
             && let Some(number) = self
                 .site

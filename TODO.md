@@ -110,9 +110,8 @@ The gaps below concern writing and rendering guides for the web.
 - [x] Render Mermaid and Graphviz fences as diagrams, with a text fallback for
   Markdown exports.
   [Quarto diagrams](https://quarto.org/docs/authoring/diagrams.html)
-- [ ] Support authored video embeds and selected cells or outputs from another
-  QMD page or notebook. Authors currently need to link to a video or arrange
-  the embed through a custom browser component. [Quarto
+- [x] Support authored video embeds and selected cells or outputs from another
+  QMD page or notebook. [Quarto
   videos](https://quarto.org/docs/authoring/videos.html) [Quarto notebook
   embeds](https://quarto.org/docs/authoring/notebook-embed.html)
 - [ ] Support inline computed values and document parameters so prose and

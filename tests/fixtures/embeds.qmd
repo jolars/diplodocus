@@ -1,0 +1,13 @@
+# Reusing results
+
+## Walkthrough
+
+{{< video https://youtu.be/abc-123 title="Project walkthrough" width="640" >}}
+
+## Saved notebook calculation
+
+{{< embed embeds.ipynb#addition echo=true >}}
+
+## Output from another guide
+
+{{< embed index.qmd#console-example >}}

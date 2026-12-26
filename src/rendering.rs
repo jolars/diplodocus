@@ -4,6 +4,7 @@ pub(crate) mod anchors;
 mod annotations;
 mod callout;
 pub(crate) mod cpp;
+mod embeds;
 mod footer;
 mod fragment_images;
 mod fragments;
