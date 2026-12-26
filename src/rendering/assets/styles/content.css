@@ -157,6 +157,16 @@ code {
   font-size: 1em;
 }
 
+kbd {
+  padding: .08em .35em;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--inline-code-background);
+  font-size: .875em;
+  overflow-wrap: anywhere;
+}
+
 :not(pre) > code {
   border-radius: 4px;
   padding: 3px 6px;

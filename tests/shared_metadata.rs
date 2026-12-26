@@ -99,3 +99,162 @@ fn detects_new_defaults_and_reports_invalid_overridden_layer() {
     root.write("docs/_metadata.yaml", "toc-depth: 4\n");
     assert!(assemble_workspace(&config).is_err());
 }
+
+#[test]
+fn shortcodes_and_conditionals_survive_offline_generation() {
+    let root = workspace();
+    root.write("docs/_variables.yml", "product:\n  name: 'Cats & <Dogs>'\n");
+    root.write("docs/_metadata.yml", "author: [Ada, Sam]\ntoc: true\n");
+    root.write(
+        "docs/nested/page.qmd",
+        r#"---
+title: Shortcuts
+---
+Press {{< kbd Ctrl-C >}} for {{< var product.name >}} by {{< meta author.2 >}}.
+
+{{< kbd mac=Command-C win=Ctrl-C >}}
+
+Literal `{{< meta title >}}` and {{{< var product.name >}}}.
+
+::: {.content-visible when-format="html" when-meta="toc"}
+
+Web only {{< meta title >}}.
+
+:::
+
+::: {.content-hidden unless-format="markdown"}
+
+Markdown only.
+
+:::
+
+::: {.content-visible when-format="pdf"}
+
+Print only.
+
+:::
+"#,
+    );
+    let config = root.path().join("diplodocus.yaml");
+    commands::build(BuildOptions {
+        config,
+        output: root.path().join("site"),
+    })
+    .unwrap();
+    let html = root.read("site/nested/page.html");
+    assert!(html.contains("Press <kbd>Ctrl-C</kbd> for Cats &amp; &lt;Dogs&gt; by Sam."));
+    assert!(html.contains("macOS <kbd>Command-C</kbd>, Windows <kbd>Ctrl-C</kbd>"));
+    assert!(
+        html.contains("Web only Shortcuts.")
+            && !html.contains("Markdown only.")
+            && !html.contains("Print only.")
+    );
+    assert!(
+        html.contains("<code>{{&lt; meta title &gt;}}</code>")
+            && html.contains("{{&lt; var product.name &gt;}}")
+    );
+    let md = root.read("site/nested/page.md");
+    assert!(
+        md.contains("`Ctrl-C`")
+            && md.contains("Markdown only.")
+            && !md.contains("Web only")
+            && !md.contains("Print only."),
+        "{md}"
+    );
+    root.remove("docs/_variables.yml");
+    commands::generate(GenerateOptions {
+        input: root.path().join(".diplodocus/documentation.sqlite"),
+        output: root.path().join("offline"),
+    })
+    .unwrap();
+    support::assert_output_tree(&root.path().join("site"), &root.path().join("offline"));
+}
+
+#[test]
+fn rejects_missing_values_and_malformed_conditions() {
+    let root = workspace();
+    for content in [
+        "{{< var absent >}}",
+        "{{< meta missing >}}",
+        "{{< kbd mac=A mac=B >}}",
+        "::: {.content-visible when-formt=html}\n\nBody\n\n:::",
+    ] {
+        root.write("docs/index.qmd", format!("# Guide\n\n{content}\n"));
+        assert!(
+            assemble_workspace(root.path().join("diplodocus.yaml")).is_err(),
+            "{content}"
+        );
+    }
+}
+
+#[test]
+fn variable_files_are_validated_tracked_and_overridable() {
+    let root = workspace();
+    let config = root.path().join("diplodocus.yaml");
+    root.write(
+        "docs/index.qmd",
+        r#"---
+variables:
+  tool:
+    version: 3
+---
+
+# Tool
+
+Version {{< var tool.version >}}.
+"#,
+    );
+    let initial = assemble_workspace(&config).unwrap();
+    root.write("docs/_variables.yaml", "tool: {version: 2, version: 1}\n");
+    assert!(initial.revalidate().is_err());
+    let error = assemble_workspace(&config).unwrap_err();
+    assert!(
+        format!("{error:?}").contains("_variables.yaml"),
+        "{error:?}"
+    );
+    root.write("docs/_variables.yaml", "tool: {version: 2}\n");
+    commands::build(BuildOptions {
+        config,
+        output: root.path().join("site"),
+    })
+    .unwrap();
+    assert!(root.read("site/index.html").contains("Version 3."));
+}
+
+#[test]
+fn nested_conditions_in_includes_use_the_pages_current_variables() {
+    let root = workspace();
+    root.write(
+        "docs/index.qmd",
+        "# Guide\n\n{{< include ../parts/example.md >}}\n",
+    );
+    root.write(
+        "parts/example.md",
+        r#":::: {.content-visible when-meta="variables.examples"}
+
+::: {.content-visible unless-format="markdown"}
+
+Example {{< var example >}}.
+
+:::
+
+::::
+"#,
+    );
+    for enabled in [false, true, false] {
+        root.write(
+            "docs/_variables.yml",
+            format!("examples: {enabled}\nexample: Zebra\n"),
+        );
+        commands::build(BuildOptions {
+            config: root.path().join("diplodocus.yaml"),
+            output: root.path().join("site"),
+        })
+        .unwrap();
+        assert_eq!(
+            root.read("site/index.html").contains("Example Zebra."),
+            enabled
+        );
+        assert!(!root.read("site/index.md").contains("Example Zebra."));
+    }
+}

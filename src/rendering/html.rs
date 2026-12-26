@@ -2239,6 +2239,7 @@ impl Renderer<'_, '_> {
             match inline {
                 Inline::Styled { style, inlines, .. } => {
                     let tag = match style {
+                        InlineStyle::Keyboard => "kbd",
                         InlineStyle::Superscript => "sup",
                         InlineStyle::Subscript => "sub",
                         InlineStyle::SmallCaps => "span class=\"small-caps\"",
@@ -2651,6 +2652,10 @@ impl Renderer<'_, '_> {
                         continue;
                     }
                     let (tag, class) = match kind {
+                        DocumentContainerKind::Conditional { html: false, .. } => continue,
+                        DocumentContainerKind::Conditional { html: true, .. } => {
+                            ("div", "content-visible")
+                        }
                         DocumentContainerKind::CrossReference => ("div", "cross-reference-target"),
                         DocumentContainerKind::Disclosure { .. } => ("details", "disclosure"),
                         DocumentContainerKind::DefinitionList => ("dl", "definition-list"),

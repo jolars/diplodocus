@@ -144,8 +144,7 @@ The gaps below concern writing and rendering guides for the web.
   files, with per-page overrides for settings such as table-of-contents
   depth. [Quarto project
   metadata](https://quarto.org/docs/projects/quarto-projects.html#metadata-merging)
-- [ ] Add built-in shortcodes for repeated values and keyboard shortcuts (`var`,
-  `meta`, and `kbd`), and support conditional blocks for output formats or
-  build profiles. [Quarto
+- [x] Support `var`, `meta`, and `kbd` shortcodes and conditional divs for
+  HTML, Markdown, and boolean metadata. [Quarto
   shortcodes](https://quarto.org/docs/authoring/shortcodes.html) [Quarto
   conditional content](https://quarto.org/docs/authoring/conditional.html)

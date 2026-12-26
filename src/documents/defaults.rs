@@ -12,7 +12,7 @@ use panache_parser::syntax::AstNode;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-fn by_directory(root: &Path, path: &Path) -> Vec<[PathBuf; 2]> {
+fn layers(root: &Path, path: &Path) -> Vec<[PathBuf; 2]> {
     let mut dirs = path
         .parent()
         .into_iter()
@@ -20,13 +20,16 @@ fn by_directory(root: &Path, path: &Path) -> Vec<[PathBuf; 2]> {
         .take_while(|dir| dir.starts_with(root))
         .collect::<Vec<_>>();
     dirs.reverse();
-    dirs.into_iter()
-        .map(|dir| ["_metadata.yml", "_metadata.yaml"].map(|name| dir.join(name)))
+    std::iter::once(["_variables.yml", "_variables.yaml"].map(|name| root.join(name)))
+        .chain(
+            dirs.into_iter()
+                .map(|dir| ["_metadata.yml", "_metadata.yaml"].map(|name| dir.join(name))),
+        )
         .collect()
 }
 
 pub(crate) fn candidates(root: &Path, path: &Path) -> impl Iterator<Item = PathBuf> {
-    by_directory(root, path).into_iter().flatten()
+    layers(root, path).into_iter().flatten()
 }
 
 fn error(location: &SourceLocation, message: impl Into<String>) -> IncludeError {
@@ -152,6 +155,37 @@ impl Node {
     }
 }
 
+pub(crate) fn is_variables(file: &Path) -> bool {
+    file.file_stem().is_some_and(|stem| stem == "_variables")
+}
+
+// Variable names such as "layout" or "author" are data, not page options.
+fn variables(source: &str, location: &SourceLocation, dir: &Path) -> Result<Node, IncludeError> {
+    use panache_parser::syntax::{parse_yaml_documents, validate_yaml_text};
+    validate_yaml_text(source).map_err(|e| error(location, e.message()))?;
+    let documents = parse_yaml_documents(source);
+    let [document] = documents.as_slice() else {
+        return Err(error(location, "Expected one YAML document of variables."));
+    };
+    let Some(value @ MetadataValue::Mapping { .. }) =
+        document.as_node().as_ref().map(super::yaml_value)
+    else {
+        return Err(error(location, "Expected a YAML mapping of variables."));
+    };
+    let mut diagnostics = super::preparation::syntax_diagnostics(document.syntax());
+    super::preparation::variable_diagnostics(&value, &mut diagnostics);
+    if !diagnostics.is_empty() {
+        for diagnostic in &mut diagnostics {
+            diagnostic.source = Some(super::includes::source(location));
+        }
+        return Err(IncludeError::Diagnostics(diagnostics));
+    }
+    Ok(Node::Map(vec![(
+        "variables".into(),
+        Node::read(&value, source, dir),
+    )]))
+}
+
 fn layer(
     text: &str,
     offset: usize,
@@ -208,7 +242,7 @@ pub(super) fn apply(
 ) -> Result<(), IncludeError> {
     let mut merged = Node::Map(vec![]);
     let page = expanded.inputs[0].0.clone();
-    for pair in by_directory(root, path) {
+    for pair in layers(root, path) {
         let mut found = false;
         for file in &pair {
             match fs::symlink_metadata(file) {
@@ -225,7 +259,11 @@ pub(super) fn apply(
             if found {
                 return Err(error(
                     &location,
-                    "Choose either _metadata.yml or _metadata.yaml in each directory.",
+                    format!(
+                        "Choose either {} or {}.",
+                        pair[0].file_name().unwrap().display(),
+                        pair[1].file_name().unwrap().display()
+                    ),
                 ));
             }
             found = true;
@@ -235,14 +273,13 @@ pub(super) fn apply(
                 .lines()
                 .all(|l| l.trim().is_empty() || l.trim_start().starts_with('#'))
             {
-                let (wrapped, offset) = frame(&source);
-                merged.merge(layer(
-                    &wrapped,
-                    offset,
-                    &location,
-                    file.parent().unwrap(),
-                    collection,
-                )?);
+                let dir = file.parent().unwrap();
+                if is_variables(file) {
+                    merged.merge(variables(&source, &location, dir)?);
+                } else {
+                    let (wrapped, offset) = frame(&source);
+                    merged.merge(layer(&wrapped, offset, &location, dir, collection)?);
+                }
             }
             expanded.metadata_paths.push(file.clone());
             expanded.inputs.push((location, source));

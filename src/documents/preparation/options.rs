@@ -29,6 +29,17 @@ pub(super) fn document_defaults(
     for entry in entries {
         match entry.key.value.as_str() {
             // Shared page metadata is validated for every authored format.
+            "variables" => {
+                if matches!(entry.value, MetadataValue::Mapping { .. }) {
+                    variable_diagnostics(&entry.value, diagnostics);
+                } else {
+                    diagnostics.push(error(
+                        DiagnosticCode::InvalidQmdMetadata,
+                        "Expected a mapping of variables.",
+                        entry.span,
+                    ));
+                }
+            }
             "params" | "layout" | "bibliography" | "csl" | "nocite" | "tbl-colwidths"
             | "subtitle" | "description" | "author" | "date" | "toc" | "toc-depth"
             | "number-sections" | "number-depth" => {}
@@ -177,6 +188,26 @@ pub(super) fn document_defaults(
         }
     }
     (options, veto, freeze)
+}
+
+pub(in crate::documents) fn variable_diagnostics(
+    value: &MetadataValue,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    match value {
+        MetadataValue::Mapping { entries, .. } => {
+            duplicate_metadata(entries, diagnostics);
+            for entry in entries {
+                variable_diagnostics(&entry.value, diagnostics);
+            }
+        }
+        MetadataValue::Sequence { items, .. } => {
+            for item in items {
+                variable_diagnostics(item, diagnostics);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn duplicate_metadata(entries: &[MetadataEntry], diagnostics: &mut Vec<Diagnostic>) {

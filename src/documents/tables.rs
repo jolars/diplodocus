@@ -14,8 +14,8 @@ use crate::ir::{
 };
 
 use super::{
-    AdapterContext, AuthoredFormat, ParseMode, attributes, cross_references,
-    parse_document_with_resources, span, spans, table_alignment,
+    AdapterContext, AuthoredFormat, ParseMode, attributes, cross_references, parse_with_metadata,
+    span, spans, table_alignment,
 };
 
 pub(super) fn document_widths(
@@ -329,11 +329,12 @@ impl AdapterContext<'_> {
             spans::remap(&mut range, &offsets);
             (self.resource_target)(value, range)
         };
-        let parsed = parse_document_with_resources(
+        let parsed = parse_with_metadata(
             content,
             AuthoredFormat::Qmd,
             ParseMode::TableCell,
             &target,
+            self.metadata,
         );
         let mut blocks = parsed.document.blocks;
         for block in &mut blocks {

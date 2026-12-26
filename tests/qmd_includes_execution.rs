@@ -468,3 +468,30 @@ fn shared_execution_defaults_merge_parameters_and_invalidate_auto_freeze() {
     build(&root, &output);
     assert!(root.read("site/index.html").contains("Result 42"));
 }
+
+#[test]
+fn conditional_divs_control_presentation_without_skipping_execution() {
+    let root = workspace("python3");
+    root.write("pages/_variables.yml", "layout: internal\n");
+    root.write(
+        "pages/index.qmd",
+        r#"# Guide
+
+::: {.content-hidden when-format="html"}
+
+```{python}
+answer = 42
+print("Hidden result")
+```
+
+:::
+
+The {{< var layout >}} result is `{python} answer`.
+"#,
+    );
+    build(&root, &root.path().join("site"));
+    let html = root.read("site/index.html");
+    assert!(html.contains("The internal result is 42."));
+    assert!(!html.contains("Hidden result") && !html.contains("answer = 42"));
+    assert!(root.read("site/index.md").contains("Hidden result"));
+}

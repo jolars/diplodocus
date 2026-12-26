@@ -411,6 +411,8 @@ test("code chunks and API signatures stay highlighted without JavaScript", async
 
 test("QMD guide front matter renders the title block and controls section navigation", async ({ page }, info) => {
   await page.goto("/console-output/guide-front-matter.html");
+  await expect(page.locator("main kbd")).toHaveText("Ctrl-F");
+  await expect(page.getByText("Search this file for a metric.")).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Comparing prediction metrics");
   await expect(page.getByText("A worked example using the same inputs")).toBeVisible();
   await expect(page.getByText("Maya Chen, Rafael Ortiz · 2026-03-05")).toBeVisible();

@@ -21,6 +21,7 @@ use super::{AuthoredFormat, DocumentParse, ParseMode, parse_document_with_resour
 mod computations;
 mod options;
 pub(super) use options::valid_label;
+pub(super) use options::variable_diagnostics;
 pub(super) mod scalars;
 
 /// A validated authored document and, when valid QMD, its preparation data.

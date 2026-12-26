@@ -356,6 +356,13 @@ impl Block {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DocumentContainerKind {
+    /// Visibility of a Quarto conditional div in each generated output.
+    Conditional {
+        /// Show this div in HTML.
+        html: bool,
+        /// Show this div in the Markdown companion.
+        markdown: bool,
+    },
     /// An authored block with a typed Quarto cross-reference identifier.
     CrossReference,
     /// A disclosure whose first paragraph is its summary and remaining blocks are its body.
@@ -417,6 +424,8 @@ pub enum FigureAlignment {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum InlineStyle {
+    /// A keyboard shortcut.
+    Keyboard,
     /// Raised inline content.
     Superscript,
     /// Lowered inline content.

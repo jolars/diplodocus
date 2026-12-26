@@ -1240,7 +1240,8 @@ fn authored_assets(
         if content.format == crate::documents::AuthoredFormat::Qmd {
             for file in crate::documents::defaults::candidates(source_root, path) {
                 observe(&file, observed);
-                if file.symlink_metadata().is_ok_and(|m| m.is_file())
+                if !crate::documents::defaults::is_variables(&file)
+                    && file.symlink_metadata().is_ok_and(|m| m.is_file())
                     && let Ok(source) = fs::read_to_string(&file)
                 {
                     observe_references(

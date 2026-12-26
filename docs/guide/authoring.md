@@ -48,7 +48,7 @@ Collections use Quarto Markdown (`format: qmd`) by default. Write new pages as
 :   [Julia Documenter pages](extraction/julia.md#documenter-pages) (`.md`) with
     API links and directives.
 
-### Share defaults across pages
+### Share defaults across pages {#share-defaults-across-pages}
 
 For a QMD collection rooted at `docs`, put shared frontmatter settings in
 `docs/_metadata.yml`. For example, to use one bibliography and show two
@@ -78,6 +78,72 @@ bibliography, use a list such as `bibliography: [extra.bib]` in the page.
 Shared metadata accepts the same options as page frontmatter. The collection
 still controls whether code can run and which engine it uses. These defaults
 apply only to QMD pages read from files.
+
+### Reuse values and show keyboard shortcuts
+
+Put values that several QMD pages share in `_variables.yml` or
+`_variables.yaml` at the collection root. For example, save this mapping
+in `docs/_variables.yml` for a collection rooted at `docs`.
+
+```yaml
+package:
+  name: Evergreen
+  version: "2.1"
+```
+
+Use `var` to insert a value and `meta` to read the page’s effective
+frontmatter, including [shared defaults](#share-defaults-across-pages).
+
+```markdown
+---
+title: Release notes
+---
+
+# {{< meta title >}}
+
+Install {{< var package.name >}} {{< var package.version >}}.
+Press {{< kbd Ctrl-F >}} to find a change.
+```
+
+Use dots to follow nested keys and count list items from one. For example,
+`{{< meta author.1 >}}` selects the first name in a list of authors. A
+`variables` mapping in shared defaults or page frontmatter can override
+individual values. Values appear as plain text. A missing key or a key
+that names an entire mapping or list produces an error.
+
+For platform-specific shortcuts, write
+`{{< kbd mac=Command-F win=Ctrl-F linux=Ctrl-F >}}`. Readers see each
+shortcut with its platform label. Use triple braces to show a shortcode
+literally, as in `{{{< meta title >}}}`.
+
+### Show content conditionally
+
+Use a fenced div to show different instructions on the HTML page and in
+its Markdown companion.
+
+```markdown
+::: {.content-visible when-format="html"}
+
+Use the search box at the top of the page.
+
+:::
+
+::: {.content-hidden when-format="html"}
+
+Search this file for the function name.
+
+:::
+```
+
+Use `when-format` to match a format and `unless-format` to exclude it.
+Use `when-meta` or `unless-meta` with a boolean setting such as `toc` or
+`variables.show_examples`. A missing setting counts as false. All conditions
+must match for `.content-visible` to show the block or `.content-hidden` to
+hide it.
+
+Visibility only changes the rendered output. Diplodocus still checks links,
+runs eligible cells, and stores the content in the snapshot. Use
+`eval: false` to skip a cell. Keep secrets out of variables and hidden blocks.
 
 ### Executable cells {#qmd-cells}
 

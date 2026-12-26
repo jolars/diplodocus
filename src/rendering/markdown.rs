@@ -785,6 +785,13 @@ impl Markdown<'_, '_> {
                 Inline::Strikeout { inlines, .. } => {
                     write!(output, "~~{}~~", self.inlines(inlines)?).unwrap()
                 }
+                Inline::Styled {
+                    style: crate::ir::InlineStyle::Keyboard,
+                    inlines,
+                    ..
+                } => {
+                    output.push_str(&code(&crate::documents::inline_text(inlines)));
+                }
                 Inline::Styled { inlines, .. } => output.push_str(&self.inlines(inlines)?),
                 Inline::Citation { raw, inlines, .. } => {
                     if inlines.is_empty() {
@@ -961,6 +968,15 @@ impl Markdown<'_, '_> {
                     blocks,
                     ..
                 } => {
+                    if matches!(
+                        kind,
+                        DocumentContainerKind::Conditional {
+                            markdown: false,
+                            ..
+                        }
+                    ) {
+                        continue;
+                    }
                     if *kind == DocumentContainerKind::QmdFootnotes && blocks.is_empty() {
                         continue;
                     }

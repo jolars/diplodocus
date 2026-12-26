@@ -36,6 +36,7 @@ pub(crate) mod includes;
 mod layout;
 mod preparation;
 mod rmarkdown;
+mod shortcodes;
 pub(crate) mod spans;
 mod tables;
 
@@ -133,6 +134,16 @@ pub(crate) fn parse_document_with_resources(
     mode: ParseMode,
     resource_target: &dyn Fn(&str, SourceSpan) -> String,
 ) -> DocumentParse {
+    parse_with_metadata(source, format, mode, resource_target, None)
+}
+
+fn parse_with_metadata(
+    source: &str,
+    format: AuthoredFormat,
+    mode: ParseMode,
+    resource_target: &dyn Fn(&str, SourceSpan) -> String,
+    inherited: Option<(&MetadataValue, &str)>,
+) -> DocumentParse {
     if format == AuthoredFormat::Documenter {
         return crate::extractors::julia::docstrings::parse_documenter(source);
     }
@@ -198,7 +209,21 @@ pub(crate) fn parse_document_with_resources(
         .filter_map(panache_parser::syntax::FootnoteDefinition::cast)
         .map(|note| (note.id(), note.content()))
         .collect();
+    let frontmatter = parsed
+        .document()
+        .frontmatter()
+        .and_then(|metadata| metadata.document())
+        .map(|document| {
+            document.as_node().map_or_else(
+                || MetadataValue::Null {
+                    span: span(document.syntax().text_range()),
+                },
+                |value| yaml_value(&value),
+            )
+        });
     let mut context = AdapterContext {
+        metadata: inherited.or_else(|| frontmatter.as_ref().map(|value| (value, source))),
+        qmd_syntax: format == AuthoredFormat::Qmd && !fragment && mode != ParseMode::Evaluated,
         format,
         cross_references: matches!(
             mode,
@@ -275,18 +300,6 @@ pub(crate) fn parse_document_with_resources(
         ));
     }
 
-    let frontmatter = parsed
-        .document()
-        .frontmatter()
-        .and_then(|metadata| metadata.document())
-        .map(|document| {
-            document.as_node().map_or_else(
-                || MetadataValue::Null {
-                    span: span(document.syntax().text_range()),
-                },
-                |value| yaml_value(&value),
-            )
-        });
     if !fragment && let Err(diagnostic) = PageLayout::from_metadata(frontmatter.as_ref()) {
         context.diagnostics.push(*diagnostic);
     }
@@ -332,6 +345,7 @@ pub(crate) fn parse_document_with_resources(
     }
     context.diagnostics.sort();
 
+    let diagnostics = context.diagnostics;
     let mut document = Document {
         span: span(parsed.document().syntax().text_range()),
         frontmatter: if fragment { None } else { frontmatter },
@@ -342,7 +356,7 @@ pub(crate) fn parse_document_with_resources(
     }
     DocumentParse {
         document,
-        diagnostics: context.diagnostics,
+        diagnostics,
     }
 }
 
@@ -367,6 +381,8 @@ pub fn parse_collection_document(
 }
 
 struct AdapterContext<'a> {
+    metadata: Option<(&'a MetadataValue, &'a str)>,
+    qmd_syntax: bool,
     resource_target: &'a dyn Fn(&str, SourceSpan) -> String,
     format: AuthoredFormat,
     cross_references: bool,
@@ -502,6 +518,17 @@ impl AdapterContext<'_> {
             }
             BlockNode::CodeBlock(code) => Some(self.code_block(code)),
             BlockNode::FencedDiv(div) => {
+                if self.qmd_syntax
+                    && let Some(attrs) = div.attributes().map(attributes)
+                    && let Some(kind) = self.conditional(&attrs, span(fallback_range))
+                {
+                    return Some(Block::Container {
+                        kind,
+                        identifier: attrs.identifier.map(|id| id.value),
+                        blocks: div.block_nodes().filter_map(|b| self.block(b)).collect(),
+                        span: span(fallback_range),
+                    });
+                }
                 if self.authored_bibliography
                     && div.attributes().and_then(|a| a.id()).as_deref() == Some("refs")
                 {
@@ -1087,7 +1114,12 @@ impl AdapterContext<'_> {
             {
                 continue;
             }
-            if self.cross_references
+            if self.qmd_syntax
+                && node.syntax_kind() == SyntaxKind::SHORTCODE
+                && let Some(values) = self.shortcode(&node.source_text(), span(node.text_range()))
+            {
+                inlines.extend(values);
+            } else if self.cross_references
                 && node.syntax_kind() == SyntaxKind::CITATION
                 && let Some(group) =
                     cross_references::reference_group(&node.source_text(), span(node.text_range()))

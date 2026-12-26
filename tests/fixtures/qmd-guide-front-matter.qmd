@@ -20,6 +20,18 @@ number-depth: 2
 Use the same observations for each prediction metric. See @sec-inputs for
 the dataset and @sec-reading for background.
 
+::: {.content-visible when-format="html"}
+
+Press {{< kbd Ctrl-F >}} to find a metric on this page.
+
+:::
+
+::: {.content-hidden when-format="html"}
+
+Search this file for a metric.
+
+:::
+
 ## Inputs {#sec-inputs}
 
 Start with held-out observations and one set of predictions.
