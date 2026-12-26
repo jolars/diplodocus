@@ -2596,3 +2596,25 @@ test("QMD article layouts stay inside the navigation", async ({ page }, info) =>
   }
   await capture(page, info, "article-layout");
 });
+
+test("Quarto subtables share a caption and link to individual tables", async ({ page }, info) => {
+  await page.goto("/console-output/output-layout.html");
+  const group = page.locator("#tbl-predictions");
+  await expect(group.locator("figcaption")).toHaveText("Table 2: Predictions for the first two observations.");
+  const tables = group.getByRole("table");
+  await expect(tables.locator("caption")).toHaveText(["(a) Linear fit", "(b) Curved fit"]);
+  const [first, second] = await tables.evaluateAll(elements => elements.map(el => el.getBoundingClientRect()));
+  if (info.project.name === "mobile") {
+    expect(second.top).toBeGreaterThan(first.bottom);
+  } else {
+    expect(second.left).toBeGreaterThan(first.right);
+    expect(second.top).toBeCloseTo(first.top, 0);
+  }
+  await fitsViewport(page);
+  await capture(page, info, "subtables", false);
+  for (const [id, label] of [["tbl-linear", "Table 2 (a)"], ["tbl-curved", "Table 2 (b)"]]) {
+    await page.getByRole("link", { name: label, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp("#" + id + "$"));
+    await expect(page.locator("#" + id).getByRole("table")).toBeInViewport();
+  }
+});

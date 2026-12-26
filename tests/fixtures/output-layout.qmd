@@ -36,3 +36,26 @@ for path in ["M 20 130 L 364 42", "M 20 152 Q 150 20 364 60"]:
 #| tbl-cap: Mean absolute error by model
 display({"text/html": "<div><table><thead><tr><th>Model</th><th>Error</th></tr></thead><tbody><tr><td>Linear</td><td>1.8</td></tr><tr><td>Curved</td><td>0.4</td></tr></tbody></table></div>"}, raw=True)
 ```
+
+## Predictions by model
+
+Compare @tbl-linear and @tbl-curved in @tbl-predictions.
+
+::: {#tbl-predictions layout-ncol=2}
+
+| Observation | Prediction |
+|:------------|-----------:|
+| 1           |        2.4 |
+| 2           |        3.8 |
+
+: Linear fit {#tbl-linear}
+
+| Observation | Prediction |
+|:------------|-----------:|
+| 1           |        1.9 |
+| 2           |        4.1 |
+
+: Curved fit {#tbl-curved}
+
+Predictions for the first two observations.
+:::

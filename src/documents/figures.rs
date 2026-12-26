@@ -21,7 +21,7 @@ fn alignment(value: Option<&str>) -> FigureAlignment {
     }
 }
 
-fn whitespace(inline: &Inline) -> bool {
+pub(super) fn whitespace(inline: &Inline) -> bool {
     matches!(
         inline,
         Inline::Space { .. } | Inline::SoftBreak { .. } | Inline::HardBreak { .. }
@@ -219,32 +219,11 @@ pub(super) fn panel(
     span: SourceSpan,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Block {
-    let mut dimensions = attributes
-        .key_values
-        .iter()
-        .filter(|pair| matches!(pair.key.value.as_str(), "layout-ncol" | "layout-nrow"));
-    if let Some(first) = dimensions.next()
-        && (dimensions.next().is_some() || first.value.value.parse::<NonZeroU8>().is_err())
-    {
-        let mut diagnostic = Diagnostic::new(
-            DiagnosticCode::InvalidPageLayout,
-            Severity::Error,
-            "Specify either layout-ncol or layout-nrow once, with an integer from 1 to 255.",
-        );
-        diagnostic.span = Some(first.key.span);
-        diagnostics.push(diagnostic);
-    }
     let caption = has_figure_id(&attributes)
         && blocks.len() > 1
         && matches!(blocks.last(), Some(Block::Paragraph { .. }));
     let body_count = blocks.len() - usize::from(caption);
-    let columns = columns(&attributes).or_else(|| {
-        let count = body_count
-            .div_ceil(usize::from(rows(&attributes)?.get()))
-            .min(u8::MAX.into());
-        NonZeroU8::new(count as u8)
-    });
-    // Only figure panels have captions, alignment and subfigure numbering.
+    let columns = panel_columns(&attributes, body_count, diagnostics);
     if let Some(columns) = columns
         && !has_figure_id(&attributes)
         && !blocks.iter().all(|block| {
@@ -295,4 +274,32 @@ pub(crate) fn dimension(value: &str) -> Option<String> {
         "px" | "%" | "em" | "rem" | "in" | "cm" | "mm" | "pt" => Some(value.into()),
         _ => None,
     }
+}
+
+pub(super) fn panel_columns(
+    attributes: &Attributes,
+    body_count: usize,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<NonZeroU8> {
+    let mut dimensions = attributes
+        .key_values
+        .iter()
+        .filter(|pair| matches!(pair.key.value.as_str(), "layout-ncol" | "layout-nrow"));
+    if let Some(first) = dimensions.next()
+        && (dimensions.next().is_some() || first.value.value.parse::<NonZeroU8>().is_err())
+    {
+        let mut diagnostic = Diagnostic::new(
+            DiagnosticCode::InvalidPageLayout,
+            Severity::Error,
+            "Specify either layout-ncol or layout-nrow once, with an integer from 1 to 255.",
+        );
+        diagnostic.span = Some(first.key.span);
+        diagnostics.push(diagnostic);
+    }
+    columns(attributes).or_else(|| {
+        let count = body_count
+            .div_ceil(usize::from(rows(attributes)?.get()))
+            .min(u8::MAX.into());
+        NonZeroU8::new(count as u8)
+    })
 }

@@ -38,7 +38,7 @@ mod preparation;
 mod rmarkdown;
 mod shortcodes;
 pub(crate) mod spans;
-mod tables;
+pub(crate) mod tables;
 
 pub use fragments::{MarkdownFragmentOrigin, MarkdownFragmentParse, parse_markdown_fragment};
 pub(crate) use layout::PageLayout;
@@ -606,14 +606,44 @@ impl AdapterContext<'_> {
                     }
                     if self.authored_figures
                         && let Some(attributes) = div.attributes().map(attributes)
-                        && figures::is_panel(&attributes)
+                        && (figures::is_panel(&attributes)
+                            || self.authored_tables && tables::has_table_id(&attributes))
                     {
+                        let grid = figures::is_panel(&attributes);
+                        let blocks = div
+                            .block_nodes()
+                            .filter_map(|block| {
+                                if grid {
+                                    self.panel_child(block)
+                                } else {
+                                    self.block(block)
+                                }
+                            })
+                            .collect::<Vec<_>>();
+                        let range = span(div.syntax().text_range());
+                        if self.authored_tables
+                            && tables::has_table_id(&attributes)
+                            && tables::is_panel(&blocks)
+                        {
+                            return Some(tables::panel(
+                                attributes,
+                                blocks,
+                                range,
+                                &mut self.diagnostics,
+                            ));
+                        }
+                        if !grid && let Some(id) = attributes.identifier {
+                            return Some(cross_references::wrap(
+                                DocumentContainerKind::CrossReference,
+                                id.value,
+                                blocks,
+                                range,
+                            ));
+                        }
                         return Some(figures::panel(
                             attributes,
-                            div.block_nodes()
-                                .filter_map(|block| self.panel_child(block))
-                                .collect(),
-                            span(div.syntax().text_range()),
+                            blocks,
+                            range,
                             &mut self.diagnostics,
                         ));
                     }

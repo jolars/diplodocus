@@ -918,6 +918,41 @@ impl Markdown<'_, '_> {
                     attributes, blocks, ..
                 } => output.push_str(&self.tabset(attributes, blocks)?),
                 Block::Container {
+                    kind: DocumentContainerKind::TablePanel { .. },
+                    identifier,
+                    blocks,
+                    ..
+                } => {
+                    let id = identifier.as_deref().ok_or(SiteError::Evidence)?;
+                    anchor(&mut output, id);
+                    let (tables, caption) = crate::documents::tables::split_panel(blocks);
+                    for (index, block) in tables.iter().enumerate() {
+                        let (child, table) =
+                            crate::documents::tables::subtable(block).ok_or(SiteError::Evidence)?;
+                        if let Some(child) = child {
+                            anchor(&mut output, child);
+                        }
+                        let letter = crate::documents::cross_references::panel_letter(index);
+                        write!(output, "**({letter})**").unwrap();
+                        if matches!(table, Block::Table { caption, .. } if caption.is_empty()) {
+                            output.push_str("\n\n");
+                        } else {
+                            output.push(' ');
+                        }
+                        output.push_str(&self.blocks(std::slice::from_ref(table))?);
+                    }
+                    if let Some(label) = self
+                        .site
+                        .local_cross_reference_label(self.resolved, Some(id))
+                    {
+                        write!(output, "**{}**", escape(&label)).unwrap();
+                        if !caption.is_empty() {
+                            output.push_str(": ");
+                        }
+                    }
+                    writeln!(output, "{}\n", self.inlines(caption)?).unwrap();
+                }
+                Block::Container {
                     kind: DocumentContainerKind::DefinitionList,
                     identifier,
                     blocks,

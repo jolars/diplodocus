@@ -18,6 +18,83 @@ use super::{
     span, spans, table_alignment,
 };
 
+pub(super) fn has_table_id(attributes: &Attributes) -> bool {
+    attributes.identifier.as_ref().is_some_and(|id| {
+        cross_references::Kind::of(&id.value) == Some(cross_references::Kind::Table)
+    })
+}
+
+/// Only direct tables participate. A table inside a cell has its own numbering.
+pub(crate) fn subtable(block: &Block) -> Option<(Option<&str>, &Block)> {
+    match block {
+        Block::Table { .. } => Some((None, block)),
+        Block::Container {
+            kind: DocumentContainerKind::CrossReference,
+            identifier: Some(id),
+            blocks,
+            ..
+        } if cross_references::Kind::of(id) == Some(cross_references::Kind::Table)
+            && matches!(blocks.as_slice(), [Block::Table { .. }]) =>
+        {
+            Some((Some(id), &blocks[0]))
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn split_panel(blocks: &[Block]) -> (&[Block], &[Inline]) {
+    match blocks.split_last() {
+        Some((Block::Paragraph { inlines, .. }, tables)) => (tables, inlines),
+        _ => (blocks, &[]),
+    }
+}
+
+pub(super) fn is_panel(blocks: &[Block]) -> bool {
+    let (tables, _) = split_panel(blocks);
+    !tables.is_empty()
+        && tables.iter().all(|block| subtable(block).is_some())
+        && (tables.len() > 1 || matches!(tables[0], Block::Container { .. }))
+}
+
+pub(super) fn panel(
+    attributes: Attributes,
+    mut blocks: Vec<Block>,
+    span: SourceSpan,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Block {
+    let columns =
+        super::figures::panel_columns(&attributes, split_panel(&blocks).0.len(), diagnostics)
+            .unwrap_or(std::num::NonZeroU8::MIN);
+    // Caption attributes and line endings can leave only whitespace after
+    // removing an ID. Such a panel needs a letter without a text caption.
+    for block in &mut blocks {
+        let block = match block {
+            Block::Container { blocks, .. } => {
+                let [table] = blocks.as_mut_slice() else {
+                    continue;
+                };
+                table
+            }
+            other => other,
+        };
+        if let Block::Table { caption, .. }
+        | Block::Paragraph {
+            inlines: caption, ..
+        } = block
+        {
+            while caption.last().is_some_and(super::figures::whitespace) {
+                caption.pop();
+            }
+        }
+    }
+    Block::Container {
+        kind: DocumentContainerKind::TablePanel { columns },
+        identifier: attributes.identifier.map(|id| id.value),
+        blocks,
+        span,
+    }
+}
+
 pub(super) fn document_widths(
     metadata: Option<&MetadataValue>,
     diagnostics: &mut Vec<Diagnostic>,

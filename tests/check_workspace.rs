@@ -278,3 +278,51 @@ fn tree(root: &std::path::Path) -> Vec<(std::path::PathBuf, Option<Vec<u8>>)> {
     files.sort();
     files
 }
+
+#[test]
+fn quarto_subtables_reject_duplicate_targets_and_invalid_layouts() {
+    let root = support::TestWorkspace::new();
+    root.write(
+        "diplodocus.yaml",
+        "project: {name: Subtables}\ncontent: [{path: docs, mount: guide, format: qmd}]\n",
+    );
+    for (columns, second, expected) in [
+        (2, "tbl-first", "conflicts with another authored anchor"),
+        (0, "tbl-second", "layout-ncol"),
+    ] {
+        root.write(
+            "docs/index.qmd",
+            format!(
+                r#"# Guide
+
+See @tbl-first.
+
+::: {{#tbl-group layout-ncol={columns}}}
+
+| A | B |
+|---|---|
+| 1 | 2 |
+
+: First {{#tbl-first}}
+
+| C | D |
+|---|---|
+| 3 | 4 |
+
+: Second {{#{second}}}
+
+Results
+:::
+"#
+            ),
+        );
+        let output = std::process::Command::new(cargo_bin("diplodocus"))
+            .current_dir(root.path())
+            .arg("check")
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{expected}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(expected), "{stderr}");
+    }
+}

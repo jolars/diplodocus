@@ -400,6 +400,11 @@ pub enum DocumentContainerKind {
         /// Whether the last child is the caption.
         caption: bool,
     },
+    /// Tables sharing a number, followed by an optional caption paragraph.
+    TablePanel {
+        /// Number of columns before stacking on narrow screens.
+        columns: std::num::NonZeroU8,
+    },
     /// The article's endnotes.
     Footnotes,
     /// One addressable endnote.

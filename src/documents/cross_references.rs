@@ -198,12 +198,12 @@ pub(super) fn wrap(
 pub(crate) struct Number {
     kind: Kind,
     ordinal: usize,
-    subfigure: Option<usize>,
+    panel: Option<usize>,
 }
 
 impl Number {
     pub(crate) fn label(self, number_only: bool) -> String {
-        let ordinal = self.subfigure.map_or_else(
+        let ordinal = self.panel.map_or_else(
             || self.ordinal.to_string(),
             |part| format!("{} ({})", self.ordinal, panel_letter(part)),
         );
@@ -327,44 +327,51 @@ pub(crate) fn numbers(blocks: &[Block]) -> BTreeMap<String, Number> {
     let mut result = BTreeMap::<String, Number>::new();
     walk(blocks, &mut |block| {
         if let Block::Container {
-            kind: DocumentContainerKind::AuthoredFigure { .. },
+            kind: container,
             identifier: Some(id),
             blocks,
             ..
         } = block
-            && Kind::of(id) == Some(Kind::Figure)
+            && matches!(
+                container,
+                DocumentContainerKind::AuthoredFigure { .. }
+                    | DocumentContainerKind::TablePanel { .. }
+            )
         {
-            if result.contains_key(id) {
+            let kind = match container {
+                DocumentContainerKind::TablePanel { .. } => Kind::Table,
+                _ => Kind::Figure,
+            };
+            if Kind::of(id) != Some(kind) || result.contains_key(id) {
                 return;
             }
-            let ordinal = next.entry(Kind::Figure).or_default();
+            let ordinal = next.entry(kind).or_default();
             *ordinal += 1;
             let number = Number {
-                kind: Kind::Figure,
+                kind,
                 ordinal: *ordinal,
-                subfigure: None,
+                panel: None,
             };
             result.insert(id.clone(), number);
-            let panels = blocks.iter().filter(|block| {
-                matches!(
-                    block,
+            let children = blocks.iter().filter_map(|block| {
+                if kind == Kind::Table {
+                    return super::tables::subtable(block).map(|(id, _)| id);
+                }
+                match block {
                     Block::Container {
                         kind: DocumentContainerKind::AuthoredFigure { .. },
+                        identifier,
                         ..
-                    }
-                )
+                    } => Some(identifier.as_deref()),
+                    _ => None,
+                }
             });
-            for (index, panel) in panels.enumerate() {
-                if let Block::Container {
-                    identifier: Some(id),
-                    ..
-                } = panel
-                    && Kind::of(id) == Some(Kind::Figure)
-                {
+            for (index, child) in children.enumerate() {
+                if let Some(id) = child.filter(|id| Kind::of(id) == Some(kind)) {
                     result.insert(
-                        id.clone(),
+                        id.to_owned(),
                         Number {
-                            subfigure: Some(index),
+                            panel: Some(index),
                             ..number
                         },
                     );
@@ -408,12 +415,16 @@ pub(crate) fn numbers(blocks: &[Block]) -> BTreeMap<String, Number> {
             _ => None,
         };
         for (id, kind) in listing.into_iter().chain(target) {
+            // The parent already assigned this child a letter.
+            if result.get(id).is_some_and(|number| number.panel.is_some()) {
+                continue;
+            }
             let ordinal = next.entry(kind).or_default();
             *ordinal += 1;
             let number = Number {
                 kind,
                 ordinal: *ordinal,
-                subfigure: None,
+                panel: None,
             };
             result.insert(id.clone(), number);
             if kind == Kind::Figure {
@@ -421,7 +432,7 @@ pub(crate) fn numbers(blocks: &[Block]) -> BTreeMap<String, Number> {
                     result.insert(
                         panel.to_owned(),
                         Number {
-                            subfigure: Some(index),
+                            panel: Some(index),
                             ..number
                         },
                     );
@@ -446,7 +457,8 @@ pub(crate) fn retained_mode(blocks: &[Block]) -> super::ParseMode {
             Block::Embed { .. }
                 | Block::Container {
                     kind: DocumentContainerKind::Bibliography
-                        | DocumentContainerKind::LayoutGrid { .. },
+                        | DocumentContainerKind::LayoutGrid { .. }
+                        | DocumentContainerKind::TablePanel { .. },
                     ..
                 }
         );

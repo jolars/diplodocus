@@ -2246,3 +2246,117 @@ inherited
     assert!(!html.contains("class=\"code-tools\""));
     assert!(!html.contains("class=\"code-source"));
 }
+
+#[test]
+fn qmd_subtables_keep_independent_labels_and_shared_numbering_offline() {
+    let root = support::TestWorkspace::new();
+    root.write(
+        "diplodocus.yaml",
+        "project: {name: Subtables}\ncontent: [{path: docs, mount: guide, format: qmd}]\n",
+    );
+    root.write(
+        "docs/index.qmd",
+        "# Guide\n\nSee @tbl-pair, @tbl-left and [-@tbl-right].\n",
+    );
+    root.write(
+        "docs/results.qmd",
+        r#"# Results
+
+See @tbl-pair, @tbl-left, @tbl-right, @tbl-last, @tbl-extra and @tbl-alone.
+
+::: {#tbl-pair layout-nrow=1}
+
+| Item | Count |
+|------|------:|
+| A    | 3     |
+
+: *First* table {#tbl-left}
+
+| Item | Count |
+|------|------:|
+| B    | 4     |
+
+: {#tbl-right}
+
+Results for **both** samples.
+:::
+
+::: {#tbl-more}
+
+| Item | Count |
+|------|------:|
+| C    | 5     |
+
+: Unlabeled
+
+::: {.list-table #tbl-extra}
+
+Other results
+
+- - Item
+  - Count
+- - D
+  - 6
+
+:::
+
+:::
+
+| Item | Count |
+|------|------:|
+| E    | 7     |
+
+: More {#tbl-last}
+
+::: {#tbl-alone}
+
+| Item | Count |
+|------|------:|
+| F    | 8     |
+
+:::
+"#,
+    );
+    let sources = assemble_workspace(root.path().join("diplodocus.yaml")).unwrap();
+    let snapshot = Snapshot::from_sources(&sources, &resolve_workspace(&sources).unwrap()).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("tables.sqlite");
+    snapshot.publish(&path).unwrap();
+    drop(sources);
+    drop(root);
+    let loaded = Snapshot::load(&path).unwrap();
+    let rendered =
+        diplodocus::rendering::render_site(&diplodocus::site::Site::new(&loaded).unwrap()).unwrap();
+    let file = |path: &str| std::str::from_utf8(&rendered.files()[path].bytes).unwrap();
+    let html = file("guide/results.html");
+    let md = file("guide/results.md");
+    for (id, label) in [
+        ("tbl-pair", "Table 1"),
+        ("tbl-left", "Table 1 (a)"),
+        ("tbl-right", "Table 1 (b)"),
+        ("tbl-extra", "Table 2 (b)"),
+        ("tbl-last", "Table 3"),
+        ("tbl-alone", "Table 4"),
+    ] {
+        assert!(
+            html.contains(&format!("href=\"#{id}\">{label}</a>")),
+            "{id}"
+        );
+        for page in [html, md] {
+            assert_eq!(page.matches(&format!("id=\"{id}\"")).count(), 1, "{id}");
+        }
+    }
+    assert!(html.contains("style=\"--layout-columns:2\""));
+    assert!(html.contains("<caption>(a) <em>First</em> table</caption>"));
+    assert!(html.contains("<caption>(b)</caption>"));
+    assert!(
+        html.contains(
+            "<figcaption>Table 1: Results for <strong>both</strong> samples.</figcaption>"
+        )
+    );
+    assert!(md.contains("**(a)** *First* table"));
+    assert!(md.contains("**(b)**\n\n|"));
+    assert!(md.contains("**Table 1**: Results for **both** samples."));
+    assert!(file("guide/index.html").contains("href=\"results.html#tbl-right\">1 (b)</a>"));
+    assert!(file("guide/index.md").contains("[Table 1 (a)](<results.html#tbl-left>)"));
+}

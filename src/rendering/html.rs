@@ -2642,6 +2642,61 @@ impl Renderer<'_, '_> {
                     html.push_str(&self.tabset(attributes, blocks)?);
                 }
                 Block::Container {
+                    kind: DocumentContainerKind::TablePanel { columns },
+                    identifier,
+                    blocks,
+                    ..
+                } => {
+                    let id = identifier.as_deref().ok_or(SiteError::Evidence)?;
+                    let (tables, caption) = crate::documents::tables::split_panel(blocks);
+                    write!(html, r#"<figure class="table-panel" id="{}"><div class="layout-grid" style="--layout-columns:{columns}">"#, escape(id)).unwrap();
+                    for (index, block) in tables.iter().enumerate() {
+                        let Some((
+                            child,
+                            Block::Table {
+                                caption,
+                                rows,
+                                alignments,
+                                layout,
+                                ..
+                            },
+                        )) = crate::documents::tables::subtable(block)
+                        else {
+                            return Err(SiteError::Evidence);
+                        };
+                        html.push_str("<div class=\"layout-cell\"");
+                        if let Some(child) = child {
+                            write!(html, " id=\"{}\"", escape(child)).unwrap();
+                        }
+                        html.push('>');
+                        let marker = format!(
+                            "({})",
+                            crate::documents::cross_references::panel_letter(index)
+                        );
+                        self.table(
+                            &mut html,
+                            caption,
+                            rows,
+                            alignments,
+                            layout.as_ref(),
+                            Some((&marker, " ")),
+                        )?;
+                        html.push_str("</div>");
+                    }
+                    html.push_str("</div><figcaption>");
+                    if let Some(label) = self
+                        .site
+                        .local_cross_reference_label(self.resolved, Some(id))
+                    {
+                        html.push_str(&escape(&label));
+                        if !caption.is_empty() {
+                            html.push_str(": ");
+                        }
+                    }
+                    html.push_str(&self.inlines(caption)?);
+                    html.push_str("</figcaption></figure>");
+                }
+                Block::Container {
                     kind:
                         DocumentContainerKind::AuthoredFigure {
                             columns,
@@ -2683,8 +2738,9 @@ impl Renderer<'_, '_> {
                         DocumentContainerKind::DefinitionTerm => ("dt", "definition-term"),
                         DocumentContainerKind::Definition => ("dd", "definition-body"),
                         DocumentContainerKind::Figure => ("figure", "article-figure"),
-                        DocumentContainerKind::AuthoredFigure { .. } => {
-                            unreachable!("authored figure rendered above")
+                        DocumentContainerKind::AuthoredFigure { .. }
+                        | DocumentContainerKind::TablePanel { .. } => {
+                            unreachable!("authored panel rendered above")
                         }
                         DocumentContainerKind::Footnotes | DocumentContainerKind::QmdFootnotes => {
                             ("section", "footnotes")
@@ -2733,7 +2789,7 @@ impl Renderer<'_, '_> {
                             rows,
                             alignments,
                             layout.as_ref(),
-                            number.as_deref(),
+                            number.as_deref().map(|label| (label, ": ")),
                         )?;
                         write!(html, "</{tag}>").unwrap();
                         continue;
@@ -3036,7 +3092,7 @@ impl Renderer<'_, '_> {
         rows: &[TableRow],
         alignments: &[TableAlignment],
         layout: Option<&TableLayout>,
-        label: Option<&str>,
+        label: Option<(&str, &str)>,
     ) -> Result<(), SiteError> {
         let widths = layout.and_then(|layout| {
             if layout.column_widths.is_empty() {
@@ -3060,10 +3116,10 @@ impl Renderer<'_, '_> {
         }
         if !caption.is_empty() || label.is_some() {
             html.push_str("<caption>");
-            if let Some(label) = label {
+            if let Some((label, separator)) = label {
                 html.push_str(&escape(label));
                 if !caption.is_empty() {
-                    html.push_str(": ");
+                    html.push_str(separator);
                 }
             }
             html.push_str(&self.inlines(caption)?);

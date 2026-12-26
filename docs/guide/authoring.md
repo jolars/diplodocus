@@ -786,6 +786,36 @@ References look for a target on the current page first. To link to a target in
 another guide, use an ID that identifies one target across the published guides.
 `diplodocus check` reports missing and ambiguous targets.
 
+### Subtables
+
+Give a fenced div a `tbl-` ID and each table its own `tbl-` ID. The final
+paragraph in the div serves as the shared caption.
+
+> ```markdown
+> Compare @tbl-sales with the summer results in @tbl-summer.
+>
+> ::: {#tbl-sales layout-ncol=2}
+>
+> | Region | Sales |
+> |--------|------:|
+> | North  |    42 |
+>
+> : Spring {#tbl-spring}
+>
+> | Region | Sales |
+> |--------|------:|
+> | North  |    57 |
+>
+> : Summer {#tbl-summer}
+>
+> Sales by season.
+> :::
+> ```
+
+If this is the first table on the page, `@tbl-sales` links to Table 1 and
+`@tbl-summer` links to Table 1 (b). To show only the letter above a subtable,
+omit the caption text and keep the ID, as in `: {#tbl-summer}`.
+
 ## Grid and list tables
 
 Use a grid table or a list table when cells need multiple paragraphs, lists,
