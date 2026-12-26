@@ -50,7 +50,11 @@ Different metrics weigh errors differently.
 
 # Results {#sec-results}
 
-Compare the metrics together.
+Compare the metrics [on this page]{.content-visible when-format="html"}[in this file]{.content-hidden when-format="html"}.
+
+```{.python .content-visible when-format="markdown"}
+print("Plain file example")
+```
 
 ::: {.callout-tip collapse="true"}
 ## Compare like with like
@@ -58,7 +62,7 @@ Compare the metrics together.
 Use the same units for all predictions.
 :::
 
-```{.python filename="metrics.py" code-line-numbers="true" code-highlight-lines="2"}
+```{.python .content-visible unless-format="pdf" filename="metrics.py" code-line-numbers="true" code-highlight-lines="2"}
 difference = actual - predicted  # <1>
 error = abs(difference)  # <2>
 ```

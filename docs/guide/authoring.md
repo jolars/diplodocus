@@ -141,6 +141,18 @@ Use `when-meta` or `unless-meta` with a boolean setting such as `toc` or
 must match for `.content-visible` to show the block or `.content-hidden` to
 hide it.
 
+Apply the same conditions to a bracketed span to change part of a sentence,
+or to a static code fence to select a whole example.
+
+````markdown
+Search [this page]{.content-visible when-format="html"}[this file]{.content-hidden when-format="html"}.
+
+```{.python .content-visible when-meta="variables.show_examples"}
+print("Example")
+```
+````
+
+For executable cells, put the condition on a fenced div around the cell.
 Visibility only changes the rendered output. Diplodocus still checks links,
 runs eligible cells, and stores the content in the snapshot. Use
 `eval: false` to skip a cell. Keep secrets out of variables and hidden blocks.

@@ -413,6 +413,14 @@ test("QMD guide front matter renders the title block and controls section naviga
   await page.goto("/console-output/guide-front-matter.html");
   await expect(page.locator("main kbd")).toHaveText("Ctrl-F");
   await expect(page.getByText("Search this file for a metric.")).toHaveCount(0);
+  await expect(page.getByText("Compare the metrics on this page.")).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText("in this file");
+  await expect(page.locator("main pre")).toHaveCount(1);
+  const markdown = await page.request.get("/console-output/guide-front-matter.md");
+  const text = await markdown.text();
+  expect(text).toContain("Compare the metrics in this file.");
+  expect(text).toContain("Plain file example");
+  expect(text).not.toContain("Compare the metrics on this page.");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Comparing prediction metrics");
   await expect(page.getByText("A worked example using the same inputs")).toBeVisible();
   await expect(page.getByText("Maya Chen, Rafael Ortiz · 2026-03-05")).toBeVisible();

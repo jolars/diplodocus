@@ -19,9 +19,9 @@ use crate::diagnostics::{
 };
 use crate::ir::{
     AttributeKeyValue, Attributes, Block, CalloutKind, CellOption, CellOptionResolution, CodeCell,
-    Document, DocumentContainerKind, Inline, ListItem, MetadataEntry, MetadataValue,
-    ResolvedCellOption, SourceSegment, SourceSpan, SpannedString, TableAlignment, TableCell,
-    TableRow,
+    ContentVisibility, Document, DocumentContainerKind, Inline, ListItem, MetadataEntry,
+    MetadataValue, ResolvedCellOption, SourceSegment, SourceSpan, SpannedString, TableAlignment,
+    TableCell, TableRow,
 };
 pub(crate) mod cross_references;
 pub(crate) mod defaults;
@@ -530,7 +530,7 @@ impl AdapterContext<'_> {
                     && let Some(attrs) = div.attributes().map(attributes)
                     && let Some(kind) = self
                         .column_kind(&attrs, span(fallback_range))
-                        .or_else(|| self.conditional(&attrs, span(fallback_range)))
+                        .or_else(|| self.conditional_div(&attrs, span(fallback_range)))
                 {
                     return Some(Block::Container {
                         kind,
@@ -953,36 +953,50 @@ impl AdapterContext<'_> {
         if self.format == AuthoredFormat::Qmd
             && let Some(info) = code.info()
         {
-            for token in info
+            let mut attrs = structured_attributes(info.syntax());
+            // Panache treats the first dot class of a static fence as its language.
+            if let Some(first) = info
                 .syntax()
                 .children_with_tokens()
                 .filter_map(|t| t.into_token())
-                .filter(|t| t.kind() == SyntaxKind::ATTR_CLASS)
+                .find(|t| {
+                    t.kind() == SyntaxKind::CODE_LANGUAGE
+                        && t.prev_token().is_some_and(|p| p.text() == ".")
+                })
             {
-                let class = token.text().trim_start_matches('.');
-                if class == "numberLines" {
+                attrs.classes.insert(
+                    0,
+                    SpannedString {
+                        value: first.text().to_owned(),
+                        span: span(first.text_range()),
+                    },
+                );
+                language = None;
+            }
+            attrs.classes.retain(|class| {
+                let name = class.value.as_str();
+                if matches!(name, "content-visible" | "content-hidden") {
+                    return true;
+                }
+                if name == "numberLines" {
                     presentation.line_numbers = Some(true);
-                } else if let Some(overflow) = class
+                } else if let Some(overflow) = name
                     .strip_prefix("code-overflow-")
                     .and_then(crate::ir::CodeOverflow::parse)
                 {
                     presentation.overflow = Some(overflow);
                 } else if language.is_none() {
-                    language = Some(class.to_owned());
+                    language = Some(name.to_owned());
                 }
-            }
-            for node in info
-                .syntax()
-                .children()
-                .filter(|n| n.kind() == SyntaxKind::ATTR_KEY_VALUE)
-            {
-                let mut tokens = node.children_with_tokens().filter_map(|t| t.into_token());
-                if let Some(key) = tokens.find(|t| t.kind() == SyntaxKind::ATTR_KEY)
-                    && let Some(value) = tokens.find(|t| t.kind() == SyntaxKind::ATTR_VALUE)
-                {
-                    presentation.set(key.text(), value.text().trim_matches(['\'', '"']));
-                }
-            }
+                false
+            });
+            attrs.key_values.retain(|attr| {
+                let key = attr.key.value.as_str();
+                // Let the condition checker diagnose misspellings after removing
+                // the options owned by listing and code presentation.
+                key != "lst-cap" && !presentation.set(key, &attr.value.value)
+            });
+            presentation.visibility = self.conditional(&attrs, range);
         }
         let block = Block::CodeBlock {
             presentation: (presentation != Default::default()).then(|| Box::new(presentation)),
@@ -1269,16 +1283,18 @@ impl AdapterContext<'_> {
                     && let Some(attrs) = syntax
                         .children()
                         .find(|c| c.kind() == SyntaxKind::SPAN_ATTRIBUTES)
-                    && matches!(
-                        attrs.text().to_string().as_str(),
-                        "{.aside}" | "{.column-margin}"
-                    )
+                    && let Some(style) = match attrs.text().to_string().as_str() {
+                        "{.aside}" | "{.column-margin}" => Some(crate::ir::InlineStyle::Aside),
+                        _ => self
+                            .conditional(&structured_attributes(&attrs), span(fallback_range))
+                            .map(crate::ir::InlineStyle::Conditional),
+                    }
                     && let Some(content) = syntax
                         .children()
                         .find(|c| c.kind() == SyntaxKind::SPAN_CONTENT)
                 {
                     return Inline::Styled {
-                        style: crate::ir::InlineStyle::Aside,
+                        style,
                         inlines: self.inlines(content.children_with_tokens().map(InlineNode::cast)),
                         span: span(fallback_range),
                     };
@@ -1442,6 +1458,41 @@ impl AdapterContext<'_> {
             span: source_span,
         }
     }
+}
+
+// Panache exposes structured tokens on spans and code fences, but neither
+// node is an AttributeNode. Keep the token ranges for condition diagnostics.
+fn structured_attributes(node: &panache_parser::syntax::SyntaxNode) -> Attributes {
+    let mut attrs = Attributes::default();
+    for token in node.children_with_tokens().filter_map(|t| t.into_token()) {
+        if token.kind() == SyntaxKind::ATTR_CLASS {
+            attrs.classes.push(SpannedString {
+                value: token.text().trim_start_matches('.').to_owned(),
+                span: span(token.text_range()),
+            });
+        }
+    }
+    for pair in node
+        .children()
+        .filter(|n| n.kind() == SyntaxKind::ATTR_KEY_VALUE)
+    {
+        let mut tokens = pair.children_with_tokens().filter_map(|t| t.into_token());
+        if let Some(key) = tokens.find(|t| t.kind() == SyntaxKind::ATTR_KEY)
+            && let Some(value) = tokens.find(|t| t.kind() == SyntaxKind::ATTR_VALUE)
+        {
+            attrs.key_values.push(AttributeKeyValue {
+                key: SpannedString {
+                    value: key.text().to_owned(),
+                    span: span(key.text_range()),
+                },
+                value: SpannedString {
+                    value: value.text().trim_matches(['\'', '"']).to_owned(),
+                    span: span(value.text_range()),
+                },
+            });
+        }
+    }
+    attrs
 }
 
 fn attributes(node: AttributeNode) -> Attributes {
@@ -1729,6 +1780,10 @@ pub(crate) fn inline_text(inlines: &[Inline]) -> String {
     inlines
         .iter()
         .map(|inline| match inline {
+            Inline::Styled {
+                style: crate::ir::InlineStyle::Conditional(ContentVisibility { html: false, .. }),
+                ..
+            } => String::new(),
             Inline::Computed { expression, .. } => expression.clone(),
             Inline::Text { value, .. } | Inline::Code { value, .. } => value.clone(),
             Inline::Space { .. }

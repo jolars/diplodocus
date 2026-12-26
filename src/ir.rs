@@ -433,10 +433,21 @@ pub enum FigureAlignment {
     Right,
 }
 
+/// Visibility resolved from a QMD condition during document preparation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContentVisibility {
+    /// Include in HTML.
+    pub html: bool,
+    /// Include in the Markdown companion.
+    pub markdown: bool,
+}
+
 /// Inline formatting required by articles and citation styles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum InlineStyle {
+    /// An inline passage selected independently for each output format.
+    Conditional(ContentVisibility),
     /// A note attached to a passage of prose.
     Aside,
     /// A keyboard shortcut.
@@ -520,6 +531,9 @@ impl CodeOverflow {
 /// Display options for code, independent of execution.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CodePresentation {
+    /// Conditional visibility of a static fence and its listing caption.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<ContentVisibility>,
     /// Render this source as a diagram in HTML.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diagram: Option<DiagramOptions>,
@@ -561,7 +575,8 @@ impl CodePresentation {
             .collect()
     }
 
-    pub(crate) fn set(&mut self, key: &str, value: &str) {
+    /// Return whether this key belongs to code presentation.
+    pub(crate) fn set(&mut self, key: &str, value: &str) -> bool {
         match key {
             "code-overflow" => self.overflow = CodeOverflow::parse(value),
             "code-annotations" => self.annotations = Some(value.to_owned()),
@@ -571,8 +586,9 @@ impl CodePresentation {
             "code-highlight-lines" | "highlight-lines" => {
                 self.highlight = Self::line_ranges(value).unwrap_or_default()
             }
-            _ => {}
+            _ => return false,
         }
+        true
     }
 }
 

@@ -486,14 +486,20 @@ print("Hidden result")
 
 :::
 
-The {{< var layout >}} result is `{python} answer`.
+The {{< var layout >}} result is [`{python} answer`]{.content-visible when-format="html"}[saved below]{.content-hidden when-format="html"}.
+
+[Computed in Markdown: `{python} answer + 1`]{.content-visible when-format="markdown"}
 "#,
     );
     build(&root, &root.path().join("site"));
     let html = root.read("site/index.html");
     assert!(html.contains("The internal result is 42."));
     assert!(!html.contains("Hidden result") && !html.contains("answer = 42"));
-    assert!(root.read("site/index.md").contains("Hidden result"));
+    assert!(!html.contains("Computed in Markdown") && !html.contains("saved below"));
+    let md = root.read("site/index.md");
+    assert!(md.contains("Hidden result"));
+    assert!(md.contains("The internal result is saved below."));
+    assert!(md.contains("Computed in Markdown: 43"));
 }
 
 #[test]

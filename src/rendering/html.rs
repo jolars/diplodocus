@@ -2242,6 +2242,12 @@ impl Renderer<'_, '_> {
             match inline {
                 Inline::Styled { style, inlines, .. } => {
                     let tag = match style {
+                        InlineStyle::Conditional(visibility) => {
+                            if visibility.html {
+                                html.push_str(&self.inlines(inlines)?);
+                            }
+                            continue;
+                        }
                         InlineStyle::Aside => "span class=\"aside\" role=\"note\"",
                         InlineStyle::Keyboard => "kbd",
                         InlineStyle::Superscript => "sup",
@@ -2534,6 +2540,12 @@ impl Renderer<'_, '_> {
         while let Some(block) = iter.next() {
             let annotations =
                 super::annotations::pair(self.page.document, block, iter.peek().copied());
+            if super::annotations::visibility(block).is_some_and(|v| !v.html) {
+                if annotations.is_some() {
+                    iter.next();
+                }
+                continue;
+            }
             if let Some(notes) = &annotations
                 && notes.mode != "none"
             {
@@ -3508,6 +3520,10 @@ pub(super) fn plain(nodes: &[Inline]) -> String {
             Inline::Math {
                 latex, fallback, ..
             } => fallback.as_ref().unwrap_or(latex).clone(),
+            Inline::Styled {
+                style: InlineStyle::Conditional(ContentVisibility { html: false, .. }),
+                ..
+            } => String::new(),
             Inline::Computed { expression, .. } => expression.clone(),
             Inline::Text { value, .. } | Inline::Code { value, .. } => value.clone(),
             Inline::SemanticReference { target, .. } => target.clone(),

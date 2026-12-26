@@ -1,10 +1,10 @@
-//! Built-in QMD inlines and conditional divs. Resolve values as text, never
+//! Built-in QMD inlines and conditional content. Resolve values as text, never
 //! as source code. Keep both output decisions in the portable document.
 use super::{
-    AdapterContext, Attributes, Diagnostic, DiagnosticCode, DocumentContainerKind, Inline,
+    AdapterContext, Attributes, ContentVisibility, Diagnostic, DiagnosticCode, Inline,
     MetadataValue, Severity, SourceSpan,
 };
-use crate::ir::InlineStyle;
+use crate::ir::{DocumentContainerKind, InlineStyle};
 use std::collections::BTreeSet;
 
 fn lookup<'a>(mut value: &'a MetadataValue, path: &str) -> Option<&'a MetadataValue> {
@@ -144,11 +144,20 @@ impl AdapterContext<'_> {
         Some(literal(raw))
     }
 
-    pub(super) fn conditional(
+    pub(super) fn conditional_div(
         &mut self,
         attrs: &Attributes,
         span: SourceSpan,
     ) -> Option<DocumentContainerKind> {
+        let ContentVisibility { html, markdown } = self.conditional(attrs, span)?;
+        Some(DocumentContainerKind::Conditional { html, markdown })
+    }
+
+    pub(super) fn conditional(
+        &mut self,
+        attrs: &Attributes,
+        span: SourceSpan,
+    ) -> Option<ContentVisibility> {
         let mut classes = attrs
             .classes
             .iter()
@@ -156,7 +165,7 @@ impl AdapterContext<'_> {
         let hidden = classes.next()?.value == "content-hidden";
         if classes.next().is_some() || attrs.classes.len() != 1 {
             self.syntax_error(
-                "A conditional div requires a single visibility class.",
+                "Conditional content requires a single visibility class.",
                 span,
             );
         }
@@ -174,7 +183,7 @@ impl AdapterContext<'_> {
             }
             let (web, md) = match key {
                 "when-format" | "unless-format" => (
-                    matches!(value, "html" | "html4" | "html5"),
+                    matches!(value, "html" | "html4" | "html5" | "html:js"),
                     matches!(
                         value,
                         "markdown" | "md" | "gfm" | "commonmark" | "commonmark_x"
@@ -207,7 +216,7 @@ impl AdapterContext<'_> {
             html &= web != unless;
             markdown &= md != unless;
         }
-        Some(DocumentContainerKind::Conditional {
+        Some(ContentVisibility {
             html: html != hidden,
             markdown: markdown != hidden,
         })

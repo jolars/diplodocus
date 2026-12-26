@@ -160,8 +160,8 @@ The gaps below concern writing and rendering guides for the web.
 - [x] Support `code-overflow: wrap` and `scroll` on pages, cells, and fences,
   plus page-wide [code tools](https://quarto.org/docs/output-formats/html-code.html)
   for showing and hiding source.
-- [ ] Extend [conditional content](https://quarto.org/docs/authoring/conditional.html)
-  to spans and code blocks.
+- [x] Extend [conditional content](https://quarto.org/docs/authoring/conditional.html)
+  to spans and non-executable code blocks.
 - [ ] Assess how to resolve links and nested includes from the main document
   without breaking guides that use paths relative to the partial.
 

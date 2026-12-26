@@ -799,6 +799,13 @@ impl Markdown<'_, '_> {
                 } => {
                     write!(output, "({})", self.inlines(inlines)?).unwrap();
                 }
+                Inline::Styled {
+                    style:
+                        InlineStyle::Conditional(ContentVisibility {
+                            markdown: false, ..
+                        }),
+                    ..
+                } => {}
                 Inline::Styled { inlines, .. } => output.push_str(&self.inlines(inlines)?),
                 Inline::Citation { raw, inlines, .. } => {
                     if inlines.is_empty() {
@@ -874,8 +881,15 @@ impl Markdown<'_, '_> {
         let mut iter = nodes.iter().peekable();
         while let Some(node) = iter.next() {
             // Retain comments alongside the numbered explanations in plain Markdown.
-            let removed = super::annotations::pair(self.page.document, node, iter.peek().copied())
-                .filter(|notes| notes.mode == "none");
+            let annotations =
+                super::annotations::pair(self.page.document, node, iter.peek().copied());
+            if super::annotations::visibility(node).is_some_and(|v| !v.markdown) {
+                if annotations.is_some() {
+                    iter.next();
+                }
+                continue;
+            }
+            let removed = annotations.filter(|notes| notes.mode == "none");
             let display_source = removed.as_ref().map(|notes| notes.source.as_str());
             match node {
                 Block::Embed { target, kind, .. } => output.push_str(&self.embed(target, kind)?),

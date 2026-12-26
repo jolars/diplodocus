@@ -4,6 +4,22 @@
 use crate::documents::AuthoredFormat;
 use crate::ir::{Block, DocumentFormat, SourcedDocument};
 
+/// A listing's caption and label share the visibility of its source.
+pub(super) fn visibility(block: &Block) -> Option<crate::ir::ContentVisibility> {
+    let source = match block {
+        Block::Container {
+            kind: crate::ir::DocumentContainerKind::CrossReference,
+            blocks,
+            ..
+        } => blocks.first()?,
+        _ => block,
+    };
+    match source {
+        Block::CodeBlock { presentation, .. } => presentation.as_ref()?.visibility,
+        _ => None,
+    }
+}
+
 pub(super) struct Annotations {
     pub source: String,
     pub markers: Vec<Option<usize>>,

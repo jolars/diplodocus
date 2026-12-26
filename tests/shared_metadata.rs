@@ -173,7 +173,15 @@ Print only.
 #[test]
 fn rejects_missing_values_and_malformed_conditions() {
     let root = workspace();
+    root.write("docs/_variables.yml", "name: example\n");
     for content in [
+        "[Text]{.content-visible when-formt=html}",
+        "[Text]{.content-hidden when-meta=variables.name}",
+        "```{.python .content-visible whn-format=html}\nx\n```",
+        "[Text]{.content-visible .content-hidden when-format=html}",
+        "[Text]{.content-visible when-format=html when-format=md}",
+        "```{.python .content-visible when-formt=html}\nx\n```",
+        "```{.content-hidden .content-visible}\nx\n```",
         "{{< var absent >}}",
         "{{< meta missing >}}",
         "{{< kbd mac=A mac=B >}}",
@@ -257,4 +265,83 @@ Example {{< var example >}}.
         );
         assert!(!root.read("site/index.md").contains("Example Zebra."));
     }
+}
+
+#[test]
+fn conditional_spans_and_static_fences_survive_offline_generation() {
+    let root = workspace();
+    root.write("docs/_variables.yml", "examples: true\n");
+    root.write("docs/index.qmd", r###"# Guide
+
+Read [**online**]{.content-visible when-format="html"}[offline]{.content-hidden when-format="html"}.
+
+## More [browser]{.content-visible when-format=html5}[companion]{.content-hidden when-format=html}
+
+[A *nested* [secret]{.content-hidden when-meta="variables.examples"} span]{.content-visible when-meta="variables.examples"}.
+
+```{.python .content-visible when-format="html" when-meta="variables.examples" filename="web.py" .numberLines}
+print('web fence')  # <1>
+```
+
+1. Browser annotation.
+
+```{.content-hidden .python when-format="html"}
+print('companion fence')
+```
+
+```{.content-visible unless-format="markdown"}
+plain fence
+```
+
+```{.python #lst-example .content-hidden unless-format="markdown" lst-cap="Offline caption"}
+print('listed fence')
+```
+
+```{.python .content-visible when-meta="variables.missing"}
+never shown
+```
+"###);
+    commands::build(BuildOptions {
+        config: root.path().join("diplodocus.yaml"),
+        output: root.path().join("site"),
+    })
+    .unwrap();
+    let html = root.read("site/index.html");
+    let md = root.read("site/index.md");
+    assert!(html.contains("Read <strong>online</strong>."));
+    assert!(md.contains("Read offline."));
+    for text in [
+        "web.py",
+        "web fence",
+        "Browser annotation.",
+        "plain fence",
+        "More browser",
+    ] {
+        assert!(html.contains(text), "{text}");
+        assert!(!md.contains(text), "{text}");
+    }
+    for text in ["companion fence", "Offline caption", "listed fence"] {
+        assert!(md.contains(text), "{text}");
+        assert!(!html.contains(text), "{text}");
+    }
+    assert!(html.contains("class=\"code-marker\""));
+    assert!(html.contains("data-line=\"1\""));
+    assert!(md.contains("```python\nprint('companion fence')"));
+    assert!(md.contains("More companion"));
+    assert!(!html.contains("More companion"));
+    assert!(html.contains("A <em>nested</em>"));
+    assert!(md.contains("A *nested*"));
+    for output in [&html, &md] {
+        assert!(!output.contains("secret"));
+        assert!(!output.contains("never shown"));
+        assert!(!output.contains("when-format"));
+    }
+    root.remove("docs/_variables.yml");
+    root.remove("docs/index.qmd");
+    commands::generate(GenerateOptions {
+        input: root.path().join(".diplodocus/documentation.sqlite"),
+        output: root.path().join("offline"),
+    })
+    .unwrap();
+    support::assert_output_tree(&root.path().join("site"), &root.path().join("offline"));
 }
