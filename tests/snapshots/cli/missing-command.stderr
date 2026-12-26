@@ -5,6 +5,7 @@ Usage: diplodocus [OPTIONS] <COMMAND>
 Commands:
   build     Build a static documentation site
   check     Check documentation without writing a site
+  freeze    Refresh saved results for one opted-in QMD guide or all frozen guides
   extract   Extract a portable SQLite documentation snapshot
   bundle    Work with portable package API bundles
   release   Record package releases for a release-aware build

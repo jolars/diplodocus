@@ -23,6 +23,7 @@ fn subcommand_help_is_stable() {
     for (command, snapshot) in [
         ("build", "cli/build-help.stdout"),
         ("check", "cli/check-help.stdout"),
+        ("freeze", "cli/freeze-help.stdout"),
         ("serve", "cli/serve-help.stdout"),
         ("extract", "cli/extract-help.stdout"),
         ("generate", "cli/generate-help.stdout"),

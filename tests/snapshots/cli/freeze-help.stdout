@@ -1,0 +1,14 @@
+Refresh saved results for one opted-in QMD guide or all frozen guides
+
+Usage: diplodocus freeze [OPTIONS] [GUIDE]
+
+Arguments:
+  [GUIDE]  Guide path relative to the current directory
+
+Options:
+      --all              Refresh every guide with execute.freeze enabled
+      --color <COLOR>    Control terminal colors in help, diagnostics, and status output [default: auto] [possible values: auto, always, never]
+      --config <CONFIG>  Path to the workspace configuration file
+      --no-progress      Print stage summaries instead of animated progress bars
+  -q, --quiet            Suppress routine status output while retaining warnings and errors
+  -h, --help             Print help
