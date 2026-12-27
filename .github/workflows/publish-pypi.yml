@@ -85,7 +85,7 @@ jobs:
       - name: Build wheel
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
-          maturin-version: v1.17.0
+          maturin-version: v1.17.1
           target: ${{ matrix.target }}
           container: ${{ matrix.container }}
           args: --release --locked --out dist ${{ matrix.compatibility }}
