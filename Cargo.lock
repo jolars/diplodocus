@@ -371,9 +371,9 @@ dependencies = [
 
 [[package]]
 name = "charts-rs"
-version = "2.8.1"
+version = "2.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7231531115fbff1ed35ae1faeb00c647b0e65e7dc58d18cf246b91408805e350"
+checksum = "0ef9b5363f3b61e042c94cfc22972cafd14fe87d845c157921e1a33ff4330aad"
 dependencies = [
  "arc-swap",
  "serde",
