@@ -2658,8 +2658,9 @@ test("Quarto theorem names stay out of section navigation", async ({ page }, inf
 
 test("Quarto caption locations preserve computed values and reading order", async ({ page }, info) => {
   await page.goto("/console-output/captions.html");
+  await expect(page.getByRole("link", { name: "Fig. I", exact: true })).toHaveAttribute("href", /#fig-sizes$/);
   const plot = page.locator("#fig-sizes");
-  await expect(plot.locator(":scope > figcaption:first-child")).toHaveText("Figure 1: Sizes of the 2 samples.");
+  await expect(plot.locator(":scope > figcaption:first-child")).toHaveText("Plot I: Sizes of the 2 samples.");
   await expect(page.locator("#tbl-total > figcaption:last-child")).toHaveText("Table 1: The samples contain 30 observations.");
   const share = page.locator("#tbl-share");
   const note = share.locator(".caption-margin");

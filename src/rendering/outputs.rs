@@ -5,6 +5,7 @@ use std::fmt::Write;
 
 use super::html::escape;
 use crate::documents::cross_references::{self, Kind};
+use crate::documents::crossref_options::Crossref;
 use crate::execution::{
     EffectiveCellOptions, OutputLayout, OutputVerticalAlignment, output_safety::HtmlNode,
 };
@@ -55,6 +56,7 @@ pub(super) struct Listing<'a> {
 
 // Embeds may repeat a source, but only its original page owns the anchor.
 pub(super) fn listing<'a>(
+    style: &Crossref,
     site: &crate::site::Site<'_>,
     document: Option<&crate::validation::ResolvedDocument>,
     cell: &'a crate::ir::CodeCell,
@@ -66,7 +68,7 @@ pub(super) fn listing<'a>(
         .map(String::as_str);
     let caption = cell.scalar_option("lst-cap");
     let title = match (site.local_cross_reference_label(document, id), caption) {
-        (Some(number), Some(caption)) => format!("{number}: {caption}"),
+        (Some(number), Some(caption)) => format!("{number}{} {caption}", style.delimiter()),
         (Some(number), None) => number,
         (None, Some(caption)) => caption.clone(),
         (None, None) => return None,
@@ -74,7 +76,11 @@ pub(super) fn listing<'a>(
     Some(Listing { id, title })
 }
 
-pub(super) fn subcaption(options: &EffectiveCellOptions, index: usize) -> Option<String> {
+pub(super) fn subcaption(
+    style: &Crossref,
+    options: &EffectiveCellOptions,
+    index: usize,
+) -> Option<String> {
     let caption = options.fig_subcap.value.get(index);
     let automatic = options
         .presentation
@@ -85,11 +91,11 @@ pub(super) fn subcaption(options: &EffectiveCellOptions, index: usize) -> Option
     {
         return caption.cloned();
     }
-    Some(lettered_caption(index, caption))
+    Some(lettered_caption(style, index, caption))
 }
 
-fn lettered_caption(index: usize, caption: Option<&String>) -> String {
-    let letter = cross_references::panel_letter(index);
+fn lettered_caption(style: &Crossref, index: usize, caption: Option<&String>) -> String {
+    let letter = style.panel(index);
     match caption.filter(|s| !s.is_empty()) {
         Some(text) => format!("({letter}) {text}"),
         None => format!("({letter})"),
@@ -97,6 +103,7 @@ fn lettered_caption(index: usize, caption: Option<&String>) -> String {
 }
 
 pub(super) fn figure(
+    style_options: &Crossref,
     image: &str,
     options: &EffectiveCellOptions,
     index: usize,
@@ -137,7 +144,7 @@ pub(super) fn figure(
     );
     let start = html.len();
     html.push_str(image);
-    if let Some(caption) = subcaption(options, index) {
+    if let Some(caption) = subcaption(style_options, options, index) {
         figcaption(
             &mut html,
             start,
@@ -250,6 +257,7 @@ pub(super) fn group(
 // Work on a presentation copy only. Cache and snapshot validation must still
 // see the exact output from the kernel.
 pub(super) struct TableCaptions<'a> {
+    style: &'a Crossref,
     caption: Option<&'a str>,
     parts: Option<&'a [String]>,
     location: Option<CaptionLocation>,
@@ -259,12 +267,14 @@ pub(super) struct TableCaptions<'a> {
 
 impl<'a> TableCaptions<'a> {
     pub(super) fn new(
+        style: &'a Crossref,
         options: Option<&'a EffectiveCellOptions>,
         cell: &'a crate::ir::CodeCell,
         embedded: bool,
     ) -> Self {
         let settings = options.and_then(|o| o.presentation.as_deref());
         Self {
+            style,
             caption: settings.and_then(|s| s.table_caption.as_deref()),
             parts: settings.and_then(|s| s.table_subcaptions.as_deref()),
             location: settings.and_then(|s| s.table_location),
@@ -282,7 +292,9 @@ impl<'a> TableCaptions<'a> {
             return None;
         }
         match (number.filter(|_| !self.ids.is_empty()), self.caption) {
-            (Some(label), Some(text)) if !text.is_empty() => Some(format!("{label}: {text}")),
+            (Some(label), Some(text)) if !text.is_empty() => {
+                Some(format!("{label}{} {text}", self.style.delimiter()))
+            }
             (Some(label), _) => Some(label),
             (_, text) => text.map(str::to_owned),
         }
@@ -294,7 +306,7 @@ impl<'a> TableCaptions<'a> {
         let Some(parts) = self.parts else {
             return (None, self.caption.unwrap_or_default().into());
         };
-        let caption = lettered_caption(index, parts.get(index));
+        let caption = lettered_caption(self.style, index, parts.get(index));
         (self.ids.get(index).map(String::as_str), caption)
     }
 

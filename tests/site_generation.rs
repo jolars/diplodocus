@@ -2476,3 +2476,45 @@ Shared *caption*.
     assert!(md.find("| 1 | 2 |").unwrap() < md.find("Below").unwrap());
     assert!(md.find("Above").unwrap() < md.find("| 3 | 4 |").unwrap());
 }
+
+#[test]
+fn crossref_formats_titles_links_sections_and_number_only_references() {
+    let (html, md) = render_code_guide(
+        r#"---
+number-sections: true
+crossref:
+  labels: roman i
+  fig-title: "Plot & data"
+  fig-prefix: Fig.
+  fig-labels: alpha Y
+  sec-prefix: Part
+  title-delim: "!"
+  ref-hyperlink: false
+---
+
+# Report
+
+## Results {#sec-results}
+
+See @fig-one, [-@fig-two], @fig-three, @tbl-data and @sec-results.
+
+![First](https://example.com/first.png){#fig-one}
+
+![Second](https://example.com/second.png){#fig-two}
+
+![Third](https://example.com/third.png){#fig-three}
+
+| A | B |
+|---|---|
+| 1 | 2 |
+
+: Values {#tbl-data}
+"#,
+    );
+    assert!(html.contains("Plot &amp; data Y! First"));
+    assert!(html.contains("Table i! Values"));
+    assert!(!html.contains("class=\"cross-reference\""));
+    for page in [html, md] {
+        assert!(page.contains("See Fig. Y, Z, Fig. AA, Table i and Part i."));
+    }
+}

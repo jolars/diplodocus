@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use crate::documents::AuthoredFormat;
-use crate::documents::cross_references::{Number, numbers};
+use crate::documents::cross_references::{Kind, numbers};
+use crate::documents::crossref_options::Crossref;
 use crate::documents::guide::{GuideMetadata, sections};
 use crate::ir::{ContentOwner, Document, DocumentFormat, Page, Workspace};
 
@@ -19,10 +20,20 @@ pub(crate) struct CrossReferences<'a> {
 }
 
 #[derive(PartialEq, Eq)]
-pub(crate) enum Label {
-    Ordinal(Number),
-    Section(String),
-    Heading(String),
+pub(crate) struct Label {
+    number: String,
+    pub(crate) title: String,
+    reference: String,
+}
+
+impl Label {
+    fn new(style: &Crossref, kind: Kind, number: String) -> Self {
+        Self {
+            title: style.label(kind, &number, true),
+            reference: style.label(kind, &number, false),
+            number,
+        }
+    }
 }
 
 pub(crate) fn page_labels(
@@ -30,30 +41,31 @@ pub(crate) fn page_labels(
     title: &str,
     guide: Option<&GuideMetadata>,
 ) -> BTreeMap<String, Label> {
+    // Resolve formatting on the target page so incoming links use its numbering.
+    let defaults = Crossref::default();
+    let style = guide.map_or(&defaults, |g| &g.crossref);
     let mut labels: BTreeMap<_, _> = numbers(&document.blocks)
         .into_iter()
-        .map(|(key, number)| (key, Label::Ordinal(number)))
+        .map(|(key, number)| {
+            let (kind, number) = number.formatted(style);
+            (key, Label::new(style, kind, number))
+        })
         .collect();
     for section in sections(document, title, guide) {
         if let Some(key) = section.identifier
             && let Some(label) = labels.get_mut(key)
         {
-            *label = section
-                .number
-                .map_or_else(|| Label::Heading(section.title), Label::Section);
+            *label = match section.number {
+                Some(number) => Label::new(style, Kind::Section, number),
+                None => Label {
+                    number: section.title.clone(),
+                    title: section.title.clone(),
+                    reference: section.title,
+                },
+            };
         }
     }
     labels
-}
-
-impl Label {
-    pub(crate) fn label(&self, number_only: bool) -> String {
-        match self {
-            Self::Ordinal(number) => number.label(number_only),
-            Self::Section(number) if !number_only => format!("Section {number}"),
-            Self::Section(number) | Self::Heading(number) => number.clone(),
-        }
-    }
 }
 
 fn is_qmd(page: &Page) -> bool {
@@ -200,6 +212,10 @@ impl<'a> CrossReferences<'a> {
             } => self.number(page, fragment),
             _ => None,
         }?;
-        Some(number.label(number_only))
+        Some(if number_only {
+            number.number.clone()
+        } else {
+            number.reference.clone()
+        })
     }
 }

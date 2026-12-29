@@ -2149,7 +2149,8 @@ impl Renderer<'_, '_> {
             .unwrap_or_default();
         let content = self.inlines(caption)?;
         if !text.is_empty() && !content.trim().is_empty() {
-            text.push_str(": ");
+            text.push_str(&escape(self.page.crossref().delimiter()));
+            text.push(' ');
         }
         text.push_str(content.trim_end());
         Ok(text)
@@ -2342,17 +2343,24 @@ impl Renderer<'_, '_> {
                 image @ Inline::Image { .. } => html.push_str(&self.image(image, false, false)?),
                 Inline::CrossReference {
                     key, number_only, ..
-                } => write!(
-                    html,
-                    "<a class=\"cross-reference\" href=\"{}\">{}</a>",
-                    escape(&self.reference(ReferenceKind::CrossReference, key)?),
-                    escape(
-                        &self
-                            .site
-                            .cross_reference_label(self.resolved, key, *number_only)?
-                    ),
-                )
-                .unwrap(),
+                } => {
+                    let text = escape(&self.site.cross_reference_label(
+                        self.resolved,
+                        key,
+                        *number_only,
+                    )?);
+                    if self.page.crossref().hyperlink == Some(false) {
+                        html.push_str(&text);
+                    } else {
+                        let href = self.reference(ReferenceKind::CrossReference, key)?;
+                        write!(
+                            html,
+                            r#"<a class="cross-reference" href="{}">{text}</a>"#,
+                            escape(&href)
+                        )
+                        .unwrap();
+                    }
+                }
                 Inline::SemanticReference { target, .. } => write!(
                     html,
                     "<a href=\"{}\"><code>{}</code></a>",
@@ -2498,7 +2506,11 @@ impl Renderer<'_, '_> {
             None => String::new(),
         };
         let title = match label {
-            Some(label) if !title.is_empty() => format!("{}: {title}", escape(&label)),
+            Some(label) if !title.is_empty() => format!(
+                "{}{} {title}",
+                escape(&label),
+                escape(self.page.crossref().delimiter())
+            ),
             Some(label) => escape(&label),
             None if title.is_empty() => format!("{kind:?}"),
             None => title,
@@ -2739,17 +2751,14 @@ impl Renderer<'_, '_> {
                             write!(html, " id=\"{}\"", escape(child)).unwrap();
                         }
                         html.push('>');
-                        let marker = format!(
-                            "({})",
-                            crate::documents::cross_references::panel_letter(index)
-                        );
+                        let marker = format!("({})", self.page.crossref().panel(index));
                         self.table(
                             &mut html,
                             caption,
                             rows,
                             alignments,
                             layout.as_ref(),
-                            Some((&marker, " ")),
+                            Some((&marker, "")),
                         )?;
                         html.push_str("</div>");
                     }
@@ -2860,7 +2869,9 @@ impl Renderer<'_, '_> {
                             rows,
                             alignments,
                             layout.as_ref(),
-                            number.as_deref().map(|label| (label, ": ")),
+                            number
+                                .as_deref()
+                                .map(|label| (label, self.page.crossref().delimiter())),
                         )?;
                         write!(html, "</{tag}>").unwrap();
                         continue;
@@ -2930,6 +2941,7 @@ impl Renderer<'_, '_> {
                                 && let [image @ Inline::Image { .. }] = inlines.as_slice()
                             {
                                 let slot = super::outputs::figure(
+                                    self.page.crossref(),
                                     &self.image(image, false, false)?,
                                     options,
                                     figures,
@@ -3189,7 +3201,8 @@ impl Renderer<'_, '_> {
         if let Some((label, separator)) = label {
             text.push_str(&escape(label));
             if !caption.is_empty() {
-                text.push_str(separator);
+                text.push_str(&escape(separator));
+                text.push(' ');
             }
         }
         text.push_str(&self.inlines(caption)?);
@@ -3486,9 +3499,13 @@ impl Renderer<'_, '_> {
                 annotations,
             )
         });
-        if let Some(listing) =
-            super::outputs::listing(self.site, self.resolved, cell, embed.is_some())
-        {
+        if let Some(listing) = super::outputs::listing(
+            self.page.crossref(),
+            self.site,
+            self.resolved,
+            cell,
+            embed.is_some(),
+        ) {
             html.push_str("<div class=\"cross-reference-target\"");
             if let Some(id) = listing.id {
                 write!(html, " id=\"{}\"", escape(id)).unwrap();
@@ -3529,7 +3546,12 @@ impl Renderer<'_, '_> {
             html.push_str(&code);
         }
         let mut figure = 0;
-        let mut tables = super::outputs::TableCaptions::new(options, cell, embed.is_some());
+        let mut tables = super::outputs::TableCaptions::new(
+            self.page.crossref(),
+            options,
+            cell,
+            embed.is_some(),
+        );
         let mut slots = Vec::new();
         for output in view.outputs {
             let mut slot = String::new();
@@ -3569,6 +3591,7 @@ impl Renderer<'_, '_> {
                         );
                         let panel = cell.subfigures.get(figure).filter(|_| embed.is_none());
                         slot = super::outputs::figure(
+                            self.page.crossref(),
                             &image,
                             options,
                             figure,

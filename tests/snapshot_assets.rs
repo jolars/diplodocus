@@ -274,12 +274,18 @@ async fn output_layout_and_table_captions_survive_cache_and_offline_generation()
     use diplodocus::assembly::WorkspaceExecution;
     use diplodocus::validation::resolve_executed_workspace;
     let root = workspace(true);
-    let source = format!(
-        "{}\n{}",
-        include_str!("fixtures/output-layout.qmd").replace(
+    let trends = include_str!("fixtures/output-layout.qmd")
+        .replacen(
+            "---\n",
+            "---\ncrossref:\n  fig-prefix: Fig.\n  fig-labels: roman\n  subref-labels: roman i\n",
+            1,
+        )
+        .replace(
             "#| label: fig-trends",
-            "#| label: fig-trends\n#| fig-cap-location: top"
-        ),
+            "#| label: fig-trends\n#| fig-cap-location: top",
+        );
+    let source = format!(
+        "{trends}\n{}",
         r#"
 ```{python}
 #| echo: false
@@ -364,12 +370,12 @@ for i in range(4):
     let file = |name: &str| std::str::from_utf8(&rendered.files()[name].bytes).unwrap();
     let html = file("guide/index.html");
     let md = file("guide/index.md");
-    assert!(file("guide/other.html").contains("href=\"index.html#fig-trends-2\">Figure 1 (b)</a>"));
-    assert!(file("guide/other.html").contains("href=\"index.html#fig-trends-1\">1 (a)</a>"));
-    assert!(file("guide/other.html").contains("href=\"index.html#tbl-samples-2\">3 (b)</a>"));
+    assert!(file("guide/other.html").contains("href=\"index.html#fig-trends-2\">Fig. I (ii)</a>"));
+    assert!(file("guide/other.html").contains("href=\"index.html#fig-trends-1\">I (i)</a>"));
+    assert!(file("guide/other.html").contains("href=\"index.html#tbl-samples-2\">3 (ii)</a>"));
     for page in [html, md] {
-        assert!(page.contains("(a) Training"));
-        assert!(page.contains("(b) Validation"));
+        assert!(page.contains("(i) Training"));
+        assert!(page.contains("(ii) Validation"));
         assert_eq!(
             page.matches("Table 3: Errors on the two samples.").count(),
             1
@@ -377,12 +383,12 @@ for i in range(4):
         for id in ["tbl-samples-1", "tbl-samples-2", "tbl-auto-1", "tbl-auto-2"] {
             assert_eq!(page.matches(&format!("id=\"{id}\"")).count(), 1, "{id}");
         }
-        assert!(page.contains("<caption>(a)</caption>"));
-        assert!(page.contains("<caption>(b)</caption>"));
+        assert!(page.contains("<caption>(i)</caption>"));
+        assert!(page.contains("<caption>(ii)</caption>"));
         assert!(
-            page.find("The curved fit follows").unwrap() < page.find("(a) Linear fit").unwrap()
+            page.find("The curved fit follows").unwrap() < page.find("(i) Linear fit").unwrap()
         );
-        assert!(page.contains("(b) Curved fit"));
+        assert!(page.contains("(ii) Curved fit"));
         assert_eq!(page.matches("id=\"fig-trends-1\"").count(), 1);
         assert_eq!(page.matches("id=\"fig-trends-2\"").count(), 1);
     }

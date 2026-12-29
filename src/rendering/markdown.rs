@@ -858,17 +858,19 @@ impl Markdown<'_, '_> {
                 .unwrap(),
                 Inline::CrossReference {
                     key, number_only, ..
-                } => write!(
-                    output,
-                    "[{}]({})",
-                    escape(
-                        &self
-                            .site
-                            .cross_reference_label(self.resolved, key, *number_only)?
-                    ),
-                    link_url(&self.reference(ReferenceKind::CrossReference, key)?),
-                )
-                .unwrap(),
+                } => {
+                    let text = escape(&self.site.cross_reference_label(
+                        self.resolved,
+                        key,
+                        *number_only,
+                    )?);
+                    if self.page.crossref().hyperlink == Some(false) {
+                        output.push_str(&text);
+                    } else {
+                        let href = self.reference(ReferenceKind::CrossReference, key)?;
+                        write!(output, "[{text}]({})", link_url(&href)).unwrap();
+                    }
+                }
                 Inline::Unsupported { raw, .. } => output.push_str(&code(raw)),
             }
         }
@@ -989,7 +991,7 @@ impl Markdown<'_, '_> {
                         if let Some(child) = child {
                             anchor(&mut output, child);
                         }
-                        let letter = crate::documents::cross_references::panel_letter(index);
+                        let letter = self.page.crossref().panel(index);
                         self.table(&mut output, table, Some(format!("**({letter})**")))?;
                     }
                     let text = self.numbered_caption(Some(id), caption)?;
@@ -1010,7 +1012,10 @@ impl Markdown<'_, '_> {
                     let prefix = self
                         .site
                         .local_cross_reference_label(self.resolved, Some(id))
-                        .map(|label| format!("**{}**", escape(&label)));
+                        .map(|label| {
+                            let delim = self.page.crossref().delimiter.as_deref().unwrap_or("");
+                            format!("**{}**{}", escape(&label), escape(delim))
+                        });
                     self.table(&mut output, &blocks[0], prefix)?;
                 }
                 Block::Container {
@@ -1073,9 +1078,9 @@ impl Markdown<'_, '_> {
                                 }
                                 let panel_start = output.len();
                                 output.push_str(&self.blocks(std::slice::from_ref(block))?);
-                                if let Some(caption) =
-                                    options.and_then(|o| super::outputs::subcaption(o, figures))
-                                {
+                                if let Some(caption) = options.and_then(|o| {
+                                    super::outputs::subcaption(self.page.crossref(), o, figures)
+                                }) {
                                     super::outputs::place(
                                         &mut output,
                                         panel_start,
@@ -1176,7 +1181,8 @@ impl Markdown<'_, '_> {
                         }
                         if let Some(title) = title {
                             if !text.is_empty() {
-                                text.push_str(": ");
+                                text.push_str(&escape(self.page.crossref().delimiter()));
+                                text.push(' ');
                             }
                             text.push_str(&match title {
                                 Title::Text(value) => escape(value),
@@ -1356,7 +1362,8 @@ impl Markdown<'_, '_> {
         if let Some(label) = self.site.local_cross_reference_label(self.resolved, id) {
             write!(text, "**{}**", escape(&label)).unwrap();
             if !caption.is_empty() {
-                text.push_str(": ");
+                text.push_str(&escape(self.page.crossref().delimiter()));
+                text.push(' ');
             }
         }
         writeln!(text, "{}\n", self.inlines(caption)?.trim_end()).unwrap();
@@ -1473,9 +1480,13 @@ impl Markdown<'_, '_> {
                 cell.presentation().filename.as_deref(),
             )
         });
-        if let Some(listing) =
-            super::outputs::listing(self.site, self.resolved, cell, embed.is_some())
-        {
+        if let Some(listing) = super::outputs::listing(
+            self.page.crossref(),
+            self.site,
+            self.resolved,
+            cell,
+            embed.is_some(),
+        ) {
             if let Some(id) = listing.id {
                 anchor(&mut output, id);
             }
@@ -1495,7 +1506,12 @@ impl Markdown<'_, '_> {
         if let Some(code) = source {
             output.push_str(&code);
         }
-        let mut tables = super::outputs::TableCaptions::new(options, cell, embed.is_some());
+        let mut tables = super::outputs::TableCaptions::new(
+            self.page.crossref(),
+            options,
+            cell,
+            embed.is_some(),
+        );
         let start = output.len();
         let settings = options.and_then(|o| o.presentation.as_deref());
         let location = settings.and_then(|s| s.figure_location);
@@ -1527,9 +1543,9 @@ impl Markdown<'_, '_> {
                         }
                         let panel_start = output.len();
                         writeln!(output, "![{}]({})\n", escape(alt), link_url(&url)).unwrap();
-                        if let Some(caption) =
-                            options.and_then(|o| super::outputs::subcaption(o, figures))
-                        {
+                        if let Some(caption) = options.and_then(|o| {
+                            super::outputs::subcaption(self.page.crossref(), o, figures)
+                        }) {
                             super::outputs::place(
                                 &mut output,
                                 panel_start,

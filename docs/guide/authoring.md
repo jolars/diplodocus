@@ -839,6 +839,31 @@ References look for a target on the current page first. To link to a target in
 another guide, use an ID that identifies one target across the published guides.
 `diplodocus check` reports missing and ambiguous targets.
 
+### Cross-reference labels
+
+Use `crossref` in the page front matter to change caption titles, references,
+and numbering. These settings label the first figure **Plot I** in its
+caption and **Fig. I** in links to it, including links from other pages.
+
+```yaml
+crossref:
+  fig-title: Plot
+  fig-prefix: Fig.
+  fig-labels: roman
+  tbl-prefix: Tab.
+  title-delim: "."
+  subref-labels: alpha A
+```
+
+Use the ID prefix for each type, such as `tbl` for tables or `thm` for
+theorems. Set `labels` for all types or override it with a setting such as
+`tbl-labels`. Choose `arabic` (1, 2), `roman` (I, II), `roman i` (i, ii),
+or `alpha` followed by a starting letter, such as `alpha c` (c, d).
+Subfigures and subtables use `subref-labels`, which defaults to `alpha a`.
+
+Set `ref-hyperlink: false` under `crossref` to show references on the page
+as plain text. Diplodocus still checks that each target exists.
+
 ### Subtables
 
 Give a fenced div a `tbl-` ID and each table its own `tbl-` ID. The final

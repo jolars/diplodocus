@@ -1,4 +1,8 @@
 ---
+crossref:
+  fig-title: Plot
+  fig-prefix: Fig.
+  fig-labels: roman
 fig-cap-location: top
 tbl-cap-location: bottom
 ---

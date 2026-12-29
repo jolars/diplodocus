@@ -181,7 +181,7 @@ The gaps below concern writing and rendering guides for the web.
   including lemmas, corollaries, propositions, conjectures, definitions,
   examples, exercises, solutions, remarks, and algorithms.
 - [x] Support `fig-cap-location`, `tbl-cap-location`, and computed captions.
-- [ ] Allow custom [cross-reference prefixes and numbering](https://quarto.org/docs/authoring/cross-reference-options.html).
+- [x] Allow custom [cross-reference prefixes and numbering](https://quarto.org/docs/authoring/cross-reference-options.html).
 
 ### 4. Guide navigation
 

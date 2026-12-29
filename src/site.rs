@@ -124,6 +124,12 @@ pub(crate) struct ResolvedPageMetadata<'a> {
 }
 
 impl<'a> PageModel<'a> {
+    pub(crate) fn crossref(&self) -> &crate::documents::crossref_options::Crossref {
+        static DEFAULT: std::sync::LazyLock<crate::documents::crossref_options::Crossref> =
+            std::sync::LazyLock::new(Default::default);
+        self.guide.as_ref().map_or(&DEFAULT, |g| &g.crossref)
+    }
+
     pub(crate) fn prepared_cell(&self, span: crate::ir::SourceSpan) -> Option<&PreparedCell> {
         let index = self
             .cells
@@ -1294,7 +1300,7 @@ impl<'a> Site<'a> {
     ) -> Option<String> {
         self.cross_references
             .local(&document?.document, identifier?)
-            .map(|number| number.label(false))
+            .map(|number| number.title.clone())
     }
 
     pub(crate) fn target(&self, from: &str, target: &ReferenceTarget) -> Result<String, SiteError> {

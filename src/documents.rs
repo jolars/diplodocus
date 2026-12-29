@@ -24,6 +24,7 @@ use crate::ir::{
     TableCell, TableRow,
 };
 pub(crate) mod cross_references;
+pub(crate) mod crossref_options;
 pub(crate) mod defaults;
 pub(crate) mod documenter;
 pub(crate) mod embeds;

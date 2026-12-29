@@ -1078,3 +1078,28 @@ pass
         assert!(cell.preparation.is_none(), "{option}");
     }
 }
+
+#[test]
+fn crossref_reports_bad_schemes_keys_and_types_at_the_declaration() {
+    for option in [
+        "labels: decimal",
+        "fig-labels: alpha xyz",
+        "tbl-title: true",
+        "eq-prefix: [Equation]",
+        "ref-hyperlink: no",
+        "wrong-prefix: Plot",
+        "subref-labels: 42",
+    ] {
+        let source = format!("---\ncrossref:\n  {option}\n---\n\n# Page\n");
+        let doc = prepare(&source, false);
+        assert!(
+            doc.parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.code == DiagnosticCode::InvalidQmdMetadata
+                    && d.span.is_some()
+                    && d.message.contains(option.split_once(':').unwrap().0)),
+            "{option}"
+        );
+    }
+}

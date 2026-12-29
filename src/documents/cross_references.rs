@@ -267,15 +267,12 @@ pub(crate) struct Number {
 }
 
 impl Number {
-    pub(crate) fn label(self, number_only: bool) -> String {
-        let ordinal = self.panel.map_or_else(
-            || self.ordinal.to_string(),
-            |part| format!("{} ({})", self.ordinal, panel_letter(part)),
-        );
-        if number_only {
-            return ordinal;
+    pub(crate) fn formatted(self, style: &super::crossref_options::Crossref) -> (Kind, String) {
+        let mut number = style.number(self.kind, self.ordinal);
+        if let Some(part) = self.panel {
+            number.push_str(&format!(" ({})", style.panel(part)));
         }
-        format!("{} {ordinal}", self.kind.name())
+        (self.kind, number)
     }
 }
 

@@ -10,6 +10,7 @@ use super::{AuthoredFormat, inline_text, preparation::scalars::Value};
 
 #[derive(Clone, Debug)]
 pub(crate) struct GuideMetadata {
+    pub crossref: super::crossref_options::Crossref,
     pub figure_location: Option<crate::ir::CaptionLocation>,
     pub table_location: Option<crate::ir::CaptionLocation>,
     pub subtitle: Option<String>,
@@ -85,6 +86,7 @@ impl GuideMetadata {
         mut invalid: impl FnMut(Diagnostic),
     ) -> Self {
         let mut guide = Self {
+            crossref: Default::default(),
             figure_location: None,
             table_location: None,
             subtitle: None,
@@ -107,6 +109,10 @@ impl GuideMetadata {
             let option = key.value.as_str();
             let scalar = Value::Yaml(value, source);
             let message = match option {
+                "crossref" => {
+                    guide.crossref.read(value, source, *span, &mut invalid);
+                    continue;
+                }
                 "subtitle" | "description" | "date" => {
                     if let Some(value) = text(value, source) {
                         match option {
@@ -314,7 +320,11 @@ pub(crate) fn sections<'a>(
                 Some(
                     counter[..=index]
                         .iter()
-                        .map(usize::to_string)
+                        .map(|n| {
+                            guide
+                                .crossref
+                                .number(super::cross_references::Kind::Section, *n)
+                        })
                         .collect::<Vec<_>>()
                         .join("."),
                 )
