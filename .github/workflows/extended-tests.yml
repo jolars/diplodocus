@@ -29,7 +29,7 @@ jobs:
           ) }}
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/install-devenv
+      - uses: jolars/setup-devenv@v1
       - name: Build devenv shell
         run: devenv shell -- true
       - uses: Swatinem/rust-cache@v2
