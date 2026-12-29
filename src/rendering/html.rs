@@ -762,6 +762,7 @@ impl PageRenderer<'_, '_> {
         let metadata = site.page_metadata(route, page);
         let home = site.home(route);
         let layout = page.layout();
+        let mut guide_navigation = None;
         let markdown_path = super::fragments::markdown_path(route)?;
         let page_math = super::fragments::page_uses_math(site, page);
         let mut renderer = Renderer {
@@ -899,7 +900,7 @@ impl PageRenderer<'_, '_> {
                 )
             )
             .unwrap();
-            super::navigation::contextual(&mut html, site, route);
+            guide_navigation = Some(super::navigation::contextual(&mut html, site, route));
             html.push_str("</div></details></nav><div class=\"page-content\">");
             if home.is_some() {
                 html.push_str("<main id=\"main\" class=\"home-page\">");
@@ -907,6 +908,9 @@ impl PageRenderer<'_, '_> {
                 html.push_str("<main id=\"main\" class=\"package-overview\">");
             } else {
                 html.push_str("<main id=\"main\">");
+                if let Some(guide) = &guide_navigation {
+                    html.push_str(guide.breadcrumbs());
+                }
             }
         } else if package_overview {
             html.push_str("<div class=\"package-overview\">");
@@ -1376,6 +1380,9 @@ impl PageRenderer<'_, '_> {
         );
         let mut fragment = None;
         if standalone {
+            if let Some(guide) = guide_navigation {
+                guide.adjacent(&mut html, site, route);
+            }
             html.push_str("</main>");
             if home.is_none() && layout == PageLayout::Docs {
                 html.push_str(&renderer.page_navigation());

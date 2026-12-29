@@ -34,7 +34,8 @@ pub(super) fn document_defaults(
     }
     for entry in entries {
         match entry.key.value.as_str() {
-            "crossref" | "cap-location" | "fig-cap-location" | "tbl-cap-location" => {}
+            "bread-crumbs" | "page-navigation" | "crossref" | "cap-location"
+            | "fig-cap-location" | "tbl-cap-location" => {}
             // Shared page metadata is validated for every authored format.
             "variables" => {
                 if matches!(entry.value, MetadataValue::Mapping { .. }) {

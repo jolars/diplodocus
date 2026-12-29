@@ -1,3 +1,4 @@
+  page-navigation: true
   sidebar:
     /sidebar/:
       - text: Introduction

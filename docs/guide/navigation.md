@@ -32,6 +32,38 @@ Use repository-relative `.md` or `.qmd` paths for source files, such as
 Set `text` to give a link a custom label, as with **Project overview**. The
 current page's group opens automatically.
 
+## Breadcrumbs and previous and next links
+
+Nested guide pages show their sidebar path above the title. For example,
+the sidebar above gives the second page the path **Introduction** ›
+**Getting started**. A group with a landing page links to it. A group
+without a link appears as plain text.
+
+To add **Previous** and **Next** links below each article, enable
+`page-navigation` in `diplodocus.yaml`. To hide breadcrumbs across the site,
+set `bread-crumbs` to `false`.
+
+```yaml
+presentation:
+  page-navigation: true
+  bread-crumbs: false
+```
+
+Links follow sidebar order, including pages inside collapsed groups. The
+last page in one group links to the first page in the next group within
+the same sidebar. API entries and pages missing from the sidebar are skipped.
+
+For a single QMD page, set either option in its front matter. Use
+`_metadata.yml` to apply the same settings to a directory. For example,
+a landing page can hide its own links while remaining in the reading order.
+
+```yaml
+---
+page-navigation: false
+bread-crumbs: false
+---
+```
+
 ## Control automatic navigation
 
 Collections include every page in the sidebar by default. For a generated catalog

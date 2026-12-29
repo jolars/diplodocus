@@ -295,22 +295,135 @@ fn package_label<'a>(site: &Site<'_>, package: &'a Package) -> &'a str {
     }
 }
 
-pub(super) fn contextual(html: &mut String, site: &Site<'_>, route: &str) {
+/// Follow the same traversal that emits the sidebar, including collapsed groups.
+/// Only the current path and its immediate neighbors are needed for this page.
+#[derive(Default)]
+pub(super) struct GuideNavigation {
+    parents: Vec<(String, Option<String>)>,
+    breadcrumbs: String,
+    previous: Option<(String, String)>,
+    next: Option<(String, String)>,
+    current: bool,
+    paginate: bool,
+    show_path: bool,
+}
+
+impl GuideNavigation {
+    fn new(site: &Site<'_>, route: &str) -> Self {
+        let page = &site.pages[route];
+        let guide = page.guide.as_ref();
+        let authored = page
+            .resolved
+            .is_some_and(|doc| doc.collection_path.is_some())
+            && site.home(route).is_none();
+        Self {
+            show_path: authored
+                && guide
+                    .and_then(|g| g.bread_crumbs)
+                    .or(site.presentation.bread_crumbs)
+                    .unwrap_or(true),
+            paginate: authored
+                && guide
+                    .and_then(|g| g.page_navigation)
+                    .or(site.presentation.page_navigation)
+                    .unwrap_or(false),
+            ..Self::default()
+        }
+    }
+
+    fn visit(&mut self, site: &Site<'_>, route: &str, destination: &str, label: &str) {
+        if destination == route {
+            if !self.current && self.show_path && !self.parents.is_empty() {
+                let html = &mut self.breadcrumbs;
+                html.push_str(r#"<nav class="breadcrumbs" aria-label="Breadcrumb"><ol>"#);
+                for (title, link) in &self.parents {
+                    html.push_str("<li>");
+                    if let Some(link) = link.as_deref().filter(|link| *link != route) {
+                        write!(
+                            html,
+                            r#"<a href="{}">{}</a>"#,
+                            escape(&site.url(route, link)),
+                            escape(title)
+                        )
+                        .unwrap();
+                    } else {
+                        html.push_str(&escape(title));
+                    }
+                    html.push_str("</li>");
+                }
+                write!(
+                    html,
+                    r#"<li aria-current="page">{}</li></ol></nav>"#,
+                    escape(label)
+                )
+                .unwrap();
+            }
+            self.current = true;
+        } else if self.paginate
+            && self.next.is_none()
+            && site.pages.get(destination).is_some_and(|page| {
+                page.resolved
+                    .is_some_and(|doc| doc.collection_path.is_some())
+            })
+            && site.home(destination).is_none()
+            && site.sidebar_for_route(destination).map(|(key, _)| key)
+                == site.sidebar_for_route(route).map(|(key, _)| key)
+        {
+            let neighbor = if self.current {
+                &mut self.next
+            } else {
+                &mut self.previous
+            };
+            *neighbor = Some((destination.to_owned(), label.to_owned()));
+        }
+    }
+
+    pub(super) fn breadcrumbs(&self) -> &str {
+        &self.breadcrumbs
+    }
+
+    pub(super) fn adjacent(&self, html: &mut String, site: &Site<'_>, route: &str) {
+        if !self.current || (self.previous.is_none() && self.next.is_none()) {
+            return;
+        }
+        html.push_str(r#"<nav class="guide-pages" aria-label="Page navigation">"#);
+        for (link, rel, direction, arrow) in [
+            (&self.previous, "prev", "Previous", "←"),
+            (&self.next, "next", "Next", "→"),
+        ] {
+            if let Some((destination, title)) = link {
+                write!(html, r#"<a rel="{rel}" href="{}"><span><span aria-hidden="true">{arrow}</span>{direction}</span>{}</a>"#, escape(&site.url(route, destination)), escape(title)).unwrap();
+            }
+        }
+        html.push_str("</nav>");
+    }
+}
+
+pub(super) fn contextual(html: &mut String, site: &Site<'_>, route: &str) -> GuideNavigation {
+    let mut guide = GuideNavigation::new(site, route);
     if let Some((_, items)) = site.sidebar_for_route(route) {
-        sidebar_items(html, site, route, items, "", true);
+        sidebar_items(html, site, route, items, "", &mut guide);
         if let Some(owner) = site.pages[route].owner.as_deref()
             && !sidebar_includes_api(items, owner)
         {
             package_api_pages(html, site, route, owner);
         }
-        return;
+        return guide;
     }
     if let Some(owner) = site.pages[route].owner.as_deref() {
-        package_pages(html, site, route, owner);
+        package_pages(html, site, route, owner, &mut guide);
     } else if let Some(section) = site.project_section(route) {
-        document_groups(html, site, route, None, &section.label, section.prefix());
+        document_groups(
+            html,
+            site,
+            route,
+            None,
+            &section.label,
+            section.prefix(),
+            &mut guide,
+        );
     } else {
-        document_groups(html, site, route, None, "Guide", "");
+        document_groups(html, site, route, None, "Guide", "", &mut guide);
         let concepts = site
             .pages
             .iter()
@@ -324,6 +437,7 @@ pub(super) fn contextual(html: &mut String, site: &Site<'_>, route: &str) {
             .collect::<Vec<_>>();
         group(html, site, route, "Shared concepts", &concepts);
     }
+    guide
 }
 
 fn sidebar_items(
@@ -332,13 +446,18 @@ fn sidebar_items(
     route: &str,
     items: &[SidebarItem],
     parent: &str,
-    top: bool,
+    guide: &mut GuideNavigation,
 ) {
+    let top = parent.is_empty();
     for (index, item) in items.iter().enumerate() {
         let label = item.text.as_deref().unwrap_or_else(|| {
             let link = item.link.as_ref().expect("validated sidebar link");
             &site.pages[link.as_str()].title
         });
+        if let Some(link) = &item.link {
+            guide.visit(site, route, link.as_str(), label);
+        }
+        let title = label;
         let label = escape(label);
         let key = format!("{parent}{index}");
         if top {
@@ -395,7 +514,12 @@ fn sidebar_items(
                 );
                 package_api_items(html, site, route, id);
             } else {
-                sidebar_items(html, site, route, &item.items, &format!("{key}."), false);
+                guide.parents.push((
+                    title.to_owned(),
+                    item.link.as_ref().map(|l| l.as_str().to_owned()),
+                ));
+                sidebar_items(html, site, route, &item.items, &format!("{key}."), guide);
+                guide.parents.pop();
             }
             html.push_str("</ul>");
             if item.collapsed.is_some() {
@@ -454,6 +578,7 @@ fn document_groups(
     owner: Option<&str>,
     label: &str,
     base: &str,
+    guide: &mut GuideNavigation,
 ) {
     let overview = if let Some(id) = owner {
         site.package_overview(id)
@@ -471,6 +596,7 @@ fn document_groups(
         );
         root.push((overview.clone(), title));
     }
+    let mut indexes = BTreeMap::new();
     let mut groups: BTreeMap<&str, Vec<(String, String)>> = BTreeMap::new();
     for (destination, page) in &site.pages {
         if destination == &overview
@@ -496,7 +622,10 @@ fn document_groups(
         } else {
             path
         };
-        if let Some((directory, _)) = path.split_once('/') {
+        if let Some((directory, rest)) = path.split_once('/') {
+            if rest == "index.html" {
+                indexes.insert(directory, destination.as_str());
+            }
             groups
                 .entry(directory)
                 .or_default()
@@ -505,13 +634,17 @@ fn document_groups(
             root.push((destination.clone(), page.title.clone()));
         }
     }
+    for (path, _) in &root {
+        if let Some(page) = site.pages.get(path) {
+            guide.visit(site, route, path, &page.title);
+        }
+    }
     group(html, site, route, label, &root);
     for (directory, mut pages) in groups {
-        let overview = format!("{base}{directory}/index.html");
-        let label = site
-            .pages
-            .get(&overview)
-            .filter(|_| !site.generated_articles_index(&overview))
+        let overview = indexes.get(directory).copied();
+        let label = overview
+            .filter(|path| !site.generated_articles_index(path))
+            .map(|path| &site.pages[path])
             .map(|page| page.title.clone())
             .unwrap_or_else(|| {
                 let name = directory.replace(['-', '_'], " ");
@@ -521,12 +654,27 @@ fn document_groups(
                     .map(|first| first.to_uppercase().collect::<String>() + chars.as_str())
                     .unwrap_or_default()
             });
-        pages.sort_by_key(|(path, _)| (path != &overview, path.clone()));
+        // A stable sort keeps the remaining pages in route order.
+        pages.sort_by_key(|(path, _)| Some(path.as_str()) != overview);
+        guide
+            .parents
+            .push((label.clone(), overview.map(str::to_owned)));
         for (path, title) in &mut pages {
-            if path == &overview {
+            if Some(path.as_str()) == overview {
                 *title = "Overview".into();
             }
+            guide.visit(
+                site,
+                route,
+                path,
+                if path == route {
+                    title
+                } else {
+                    &site.pages[path].title
+                },
+            );
         }
+        guide.parents.pop();
         group(html, site, route, &label, &pages);
     }
 }
@@ -554,7 +702,13 @@ pub(super) fn group(
     html.push_str("</ul></section>");
 }
 
-fn package_pages(html: &mut String, site: &Site<'_>, route: &str, id: &str) {
+fn package_pages(
+    html: &mut String,
+    site: &Site<'_>,
+    route: &str,
+    id: &str,
+    guide: &mut GuideNavigation,
+) {
     let package = &site.workspace.packages[id];
     if package.visibility == crate::configuration::PackageVisibility::Hidden {
         return;
@@ -566,6 +720,7 @@ fn package_pages(html: &mut String, site: &Site<'_>, route: &str, id: &str) {
         Some(id),
         "Overview",
         &format!("{}/", site.package_root(id)),
+        guide,
     );
     package_api_pages(html, site, route, id);
 }

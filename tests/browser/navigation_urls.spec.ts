@@ -239,7 +239,7 @@ for (const style of ["file", "clean"]) {
       }
       await expect(page.locator(".brand")).toHaveAttribute("href", `${origin}${homePath}`);
       await expect(page.locator(".brand-logo")).toHaveAttribute("src", logoSource!);
-      await expect(page.locator(".contextual-nav").getByRole("link", { name: "Overview", exact: true, includeHidden: true })).toHaveAttribute("href", `${origin}${nestedPath}`);
+      await expect(page.locator(".contextual-nav").getByRole("group", { name: "Guide", exact: true, includeHidden: true }).getByRole("link", { name: "Overview", exact: true, includeHidden: true })).toHaveAttribute("href", `${origin}${nestedPath}`);
       await openSection("Reference");
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Reference");
       await expect(page).toHaveTitle("Reference · URL navigation");

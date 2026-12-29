@@ -21,6 +21,8 @@ pub(crate) struct GuideMetadata {
     pub code_overflow: Option<crate::ir::CodeOverflow>,
     pub toc: bool,
     pub toc_depth: Option<usize>,
+    pub bread_crumbs: Option<bool>,
+    pub page_navigation: Option<bool>,
     pub number_sections: Option<bool>,
     pub number_depth: usize,
 }
@@ -97,6 +99,8 @@ impl GuideMetadata {
             code_overflow: None,
             toc: true,
             toc_depth: None,
+            bread_crumbs: None,
+            page_navigation: None,
             number_sections: None,
             number_depth: 6,
         };
@@ -148,11 +152,13 @@ impl GuideMetadata {
                     }
                     "must be wrap or scroll"
                 }
-                "code-tools" | "toc" | "number-sections" => {
+                "code-tools" | "toc" | "number-sections" | "bread-crumbs" | "page-navigation" => {
                     if let Some(enabled) = scalar.boolean() {
                         match option {
                             "code-tools" => guide.code_tools = enabled,
                             "toc" => guide.toc = enabled,
+                            "bread-crumbs" => guide.bread_crumbs = Some(enabled),
+                            "page-navigation" => guide.page_navigation = Some(enabled),
                             _ => guide.number_sections = Some(enabled),
                         }
                         continue;

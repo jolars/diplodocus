@@ -364,6 +364,8 @@ or HTML.
 | `sections` | list | `[]` | Additional project navbar sections after Guide. |
 | `header` | mapping | `{}` | API navigation and repository links in the navbar. |
 | `sidebar` | list or mapping | Automatic directory grouping | Authored navigation order and groups. |
+| `bread-crumbs` | boolean | `true` | Show the sidebar path above nested guide titles. |
+| `page-navigation` | boolean | `false` | Link to the previous and next guide pages in sidebar order. |
 | `assets` | list | `[]` | Public files retained at explicit publication paths. |
 | `icons` | list | `[]` | Icon and manifest links on every complete HTML page. |
 | `logo` | mapping | Unset | Homepage hero image and fallback navbar logo. |

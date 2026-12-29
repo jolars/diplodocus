@@ -901,3 +901,77 @@ body:has(.documentation-drawer[open]) {
     width: min(22rem, calc(100vw - 2rem));
   }
 }
+
+.breadcrumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .6rem;
+  margin: 0 0 .75rem;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: .875rem;
+  line-height: 1.5;
+}
+
+.breadcrumbs li {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: .6rem;
+}
+
+.breadcrumbs li + li::before {
+  content: "";
+  flex: none;
+  width: .38rem;
+  height: .38rem;
+  border-block-start: 1.5px solid var(--muted);
+  border-inline-end: 1.5px solid var(--muted);
+  transform: translateY(-.1rem) rotate(45deg);
+}
+
+.breadcrumbs [aria-current=page] {
+  background: none;
+  font-weight: 500;
+}
+
+.breadcrumbs a {
+  padding: 0;
+}
+
+.guide-pages {
+  clear: both;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 3rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  line-height: 1.45;
+}
+
+.guide-pages a {
+  padding: .5rem;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.guide-pages a > span {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  margin-bottom: .2rem;
+  color: var(--muted);
+  font-size: .875rem;
+  font-weight: 400;
+}
+
+.guide-pages [rel=next] {
+  grid-column: 2;
+  text-align: end;
+}
+
+.guide-pages [rel=next] > span {
+  flex-direction: row-reverse;
+}

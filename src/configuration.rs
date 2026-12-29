@@ -275,6 +275,12 @@ pub struct PresentationDefaults {
     /// Authored navigation trees; omission keeps automatic directory grouping.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sidebar: Option<SidebarConfiguration>,
+    /// Show the sidebar hierarchy above nested guide titles (default true).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bread_crumbs: Option<bool>,
+    /// Link to adjacent guide pages below the article (default false).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_navigation: Option<bool>,
     /// Optional homepage hero image and fallback navbar logo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub logo: Option<LogoDefaults>,

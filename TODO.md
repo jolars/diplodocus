@@ -185,7 +185,7 @@ The gaps below concern writing and rendering guides for the web.
 
 ### 4. Guide navigation
 
-- [ ] Derive [breadcrumbs and previous and next links](https://quarto.org/docs/websites/website-navigation.html)
+- [x] Derive [breadcrumbs and previous and next links](https://quarto.org/docs/websites/website-navigation.html)
   from the guide navigation order.
 - [ ] Preview [draft pages](https://quarto.org/docs/websites/website-drafts.html)
   marked with `draft: true` and exclude them from published sites.

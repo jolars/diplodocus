@@ -119,3 +119,20 @@ test.describe("without JavaScript", () => {
     await expect(nav.locator('[aria-current="page"]')).toBeVisible();
   });
 });
+
+test("guide links follow nested sidebar order across groups", async ({ page }, info) => {
+  await page.goto("/sidebar/nav.html");
+  const path = page.getByRole("navigation", { name: "Breadcrumb", exact: true });
+  const pager = page.getByRole("navigation", { name: "Page navigation", exact: true });
+  await expect(path.locator("li")).toHaveText(["Reference", "Default Theme", "Advanced", "Nav"]);
+  await expect(pager.locator('[rel="prev"]')).toContainText("Advanced");
+  await expect(pager.locator('[rel="next"]')).toContainText("Sidebar");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await capture(page, info, "guide-navigation");
+  await pager.locator('[rel="next"]').click();
+  await expect(path.locator('[aria-current="page"]')).toHaveText("Sidebar");
+  await expect(pager.locator('[rel="next"]')).toContainText("Extra topic");
+  await path.getByRole("link", { name: "Advanced" }).click();
+  await expect(path.locator('[aria-current="page"]')).toHaveText("Advanced");
+  await expect(pager.locator('[rel="next"]')).toContainText("Nav");
+});

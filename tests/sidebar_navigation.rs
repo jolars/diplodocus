@@ -146,6 +146,11 @@ fn directory_sidebars_choose_the_longest_prefix_and_preserve_automatic_fallback(
 "#,
         "file",
     );
+    root.write(
+        "diplodocus.yaml",
+        root.read("diplodocus.yaml")
+            .replace("presentation:", "presentation:\n  page-navigation: true"),
+    );
     let loaded = snapshot(&root);
     let rendered = render_site(&Site::new(&loaded).unwrap()).unwrap();
     let intro = sidebar(&rendered, "intro/start.html");
@@ -159,6 +164,9 @@ fn directory_sidebars_choose_the_longest_prefix_and_preserve_automatic_fallback(
     let automatic = sidebar(&rendered, "index.html");
     assert!(automatic.contains("aria-label=\"Guide\""));
     assert!(automatic.contains("Getting started"));
+    // The automatic sidebar also lists pages with their own sidebars, but the
+    // reading sequence must not jump to a different navigation context.
+    assert!(!article(&rendered, "index.html").contains("guide-pages"));
 }
 
 #[test]
@@ -416,4 +424,92 @@ fn sidebar_configuration_round_trips_and_rejects_unknown_fields_and_bad_types() 
             "{tree}"
         );
     }
+}
+
+fn article<'a>(site: &'a RenderedSite, route: &str) -> &'a str {
+    std::str::from_utf8(&site.files()[route].bytes)
+        .unwrap()
+        .split_once("<main id=\"main\">")
+        .unwrap()
+        .1
+        .split_once("</main>")
+        .unwrap()
+        .0
+}
+
+#[test]
+fn guide_links_use_sidebar_labels_and_skip_unlisted_pages() {
+    for style in ["file", "clean"] {
+        let root = workspace(TREE, style);
+        root.write("diplodocus.yaml", root.read("diplodocus.yaml")
+            .replace("presentation:", "presentation:\n  page-navigation: true")
+            + "  - id: notes\n    repository: docs\n    path: notes\n    mount: extras\n    format: qmd\n");
+        root.write("notes/topic.qmd", "# Topic\n");
+        let storage = tempfile::tempdir().unwrap();
+        let db = storage.path().join("sidebar.sqlite");
+        snapshot(&root).publish(&db).unwrap();
+        drop(root);
+        let loaded = Snapshot::load(db).unwrap();
+        let rendered = render_site(&Site::new(&loaded).unwrap()).unwrap();
+        let first = article(&rendered, "intro/index.html");
+        assert!(!first.contains("breadcrumbs"));
+        assert!(!first.contains("rel=\"prev\""));
+        let start = if style == "file" {
+            "start.html"
+        } else {
+            "start"
+        };
+        assert!(first.contains(&format!("rel=\"next\" href=\"{start}\"")));
+        let nested = article(&rendered, "extras/topic.html");
+        assert!(nested.contains("Introduction &amp; basics</a></li><li>Default Theme</li><li>Nested group</li><li aria-current=\"page\">Nested topic"));
+        assert!(nested.contains("Previous</span>Overview</a>"));
+        assert!(nested.contains("Next</span>Reference overview</a>"));
+        assert!(!article(&rendered, "reference/index.html").contains("rel=\"next\""));
+        let omitted = article(&rendered, "intro/deep/topic.html");
+        assert!(!omitted.contains("guide-pages"));
+        assert!(!omitted.contains("breadcrumbs"));
+    }
+}
+
+#[test]
+fn automatic_guide_navigation_uses_visible_index_first_and_quarto_overrides() {
+    let root = support::TestWorkspace::new();
+    root.write(
+        "diplodocus.yaml",
+        "project: {name: Guide}
+content:
+  - {path: docs, mount: '', format: qmd}
+  - {path: other, mount: hidden, format: qmd, navigation: none}
+",
+    );
+    root.write("docs/index.qmd", "# Home\n");
+    root.write("docs/intro/_metadata.yml", "page-navigation: true\n");
+    root.write("docs/intro/index.qmd", "# Introduction\n");
+    root.write("docs/intro/a.qmd", "# First lesson\n");
+    root.write(
+        "docs/intro/b.qmd",
+        "---\nbread-crumbs: false\npage-navigation: false\n---\n\n# Second lesson\n",
+    );
+    root.write("docs/last/topic.qmd", "# Last\n");
+    root.write(
+        "other/hidden.qmd",
+        "---\npage-navigation: true\n---\n\n# Hidden\n",
+    );
+    let loaded = snapshot(&root);
+    let rendered = render_site(&Site::new(&loaded).unwrap()).unwrap();
+    let first = article(&rendered, "intro/a.html");
+    assert!(first.contains(
+        "<li><a href=\"index.html\">Introduction</a></li><li aria-current=\"page\">First lesson"
+    ));
+    assert!(first.contains("rel=\"prev\" href=\"index.html\""));
+    assert!(first.contains("rel=\"next\" href=\"b.html\""));
+    assert!(article(&rendered, "intro/index.html").contains("rel=\"prev\" href=\"../index.html\""));
+    for route in ["intro/b.html", "hidden/hidden.html", "index.html"] {
+        let page = article(&rendered, route);
+        assert!(!page.contains("breadcrumbs"), "{route}");
+        assert!(!page.contains("guide-pages"), "{route}");
+    }
+    let last = article(&rendered, "last/topic.html");
+    assert!(last.contains("<li>Last</li>"));
+    assert!(!last.contains("guide-pages"));
 }

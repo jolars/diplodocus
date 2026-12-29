@@ -282,6 +282,8 @@ fn metadata_policy_rejects_unknown_keys_and_bad_types() {
         "code-tools: 'true'",
         "callout-icon: yes",
         "callout-appearance: unknown",
+        "bread-crumbs: 'false'",
+        "page-navigation: yes",
         "number-sections: yes",
         "number-depth: 7",
         "execute: {eval: \"true\"}",

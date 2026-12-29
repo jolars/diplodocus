@@ -1816,10 +1816,10 @@ test("page TOC stays close to content when the window narrows", async ({ page },
     // Measure both positions together while responsive disclosure changes settle.
     await expect.poll(() => page.evaluate(() => {
       const summary = document.querySelector(".page-toc summary")!.getBoundingClientRect();
-      const title = document.querySelector("main h1")!.getBoundingClientRect();
-      const gap = title.top - summary.bottom;
+      const first = document.querySelector("main .breadcrumbs, main h1")!.getBoundingClientRect();
+      const gap = first.top - summary.bottom;
       return gap >= 0 && gap <= 40;
-    }), { message: `TOC-to-title spacing at ${width}px` }).toBe(true);
+    }), { message: `TOC-to-content spacing at ${width}px` }).toBe(true);
     if (width > 760) {
       const title = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
       expect(await textLeft(".page-toc summary"), `TOC-to-title alignment at ${width}px`).toBeCloseTo(title.x, 1);
@@ -1871,7 +1871,12 @@ test("page titles stay aligned across guides, package overviews, and APIs", asyn
       await expect(heading).toHaveCount(1);
       await expect(heading).toBeVisible();
       const title = (await heading.boundingBox())!;
-      expect(title.y, `Title position at ${width}px on ${path}`).toBeCloseTo(baseline.y, 1);
+      const trail = await page.evaluate(() => document.querySelector("main .breadcrumbs ol")?.getBoundingClientRect().toJSON());
+      if (trail) {
+        expect(trail.y, `Breadcrumb position at ${width}px on ${path}`).toBeCloseTo(baseline.y, 1);
+      }
+      const offset = trail ? trail.height + 12 : 0;
+      expect(title.y, `Title position at ${width}px on ${path}`).toBeCloseTo(baseline.y + offset, 1);
       await fitsViewport(page);
       if (width === 1000 || width === 390) {
         await capture(page, info, `title-alignment-${name}`, true, false);
