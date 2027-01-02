@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.24.1](https://github.com/jolars/diplodocus/compare/v0.24.0...v0.24.1) (2027-01-02)
+
+### Bug Fixes
+
+- **deps:** update cargo dependencies (#94) ([`5990b6b`](https://github.com/jolars/diplodocus/commit/5990b6b9c8382ba10c22745a59a0a831b4d4b1b5))
+
 ## [0.24.0](https://github.com/jolars/diplodocus/compare/v0.23.1...v0.24.0) (2026-12-29)
 
 ### Features
